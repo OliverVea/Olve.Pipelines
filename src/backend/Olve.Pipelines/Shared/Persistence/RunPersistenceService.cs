@@ -21,7 +21,7 @@ namespace Olve.Pipelines.Shared.Persistence;
 /// <code>
 /// pipeline-versions.json              version metadata (no manifests)
 /// versions/&lt;p&gt;/&lt;n&gt;/manifest.json      one manifest per version, written once (immutable)
-/// pipeline-state.json                 activations (Active/Draining), sequences, blocked steps, queued run starts, poll values, secret expiries
+/// pipeline-state.json                 activations (Active/Draining), sequences, blocked steps, queued run starts, poll values, secret expiries, disables
 /// runs.json                           which runs exist: (id, pipeline, number)
 /// runs/&lt;p&gt;/&lt;n&gt;/run.json              one run + all its attempts (incl. capped outputs)
 /// pipeline-config.json                config snapshot metadata
@@ -55,6 +55,7 @@ public class RunPersistenceService(
     EntityStore<ConfigSnapshot> configs,
     AttachmentStore<Pipeline, PendingVersion> pendingVersions,
     AttachmentStore<Pipeline, PipelineSecretExpiries> secretExpiries,
+    AttachmentStore<Pipeline, PipelineAvailability> availability,
     StorageOptions storageOptions,
     IPersistenceReadiness readiness,
     ILogger<RunPersistenceService> logger,
@@ -107,6 +108,8 @@ public class RunPersistenceService(
         blocked.OnRemoved.Subscribe(_ => MarkDirty(_stateDirty));
         secretExpiries.OnSet.Subscribe(_ => MarkDirty(_stateDirty));
         secretExpiries.OnRemoved.Subscribe(_ => MarkDirty(_stateDirty));
+        availability.OnSet.Subscribe(_ => MarkDirty(_stateDirty));
+        availability.OnRemoved.Subscribe(_ => MarkDirty(_stateDirty));
         pendingStarts.OnSet.Subscribe(_ => MarkDirty(_stateDirty));
         pendingStarts.OnRemoved.Subscribe(_ => MarkDirty(_stateDirty));
         entityVersions.OnSet.Subscribe(_ => MarkDirty(_stateDirty));
@@ -459,7 +462,8 @@ public class RunPersistenceService(
             PollTriggers: pollTriggers.GetAll().Select(kv => new PollTriggerStatesEntry(kv.Key, kv.Value)).ToArray(),
             BlockedSteps: blocked.GetAll().Select(kv => new PipelineBlockedStepsEntry(kv.Key, kv.Value)).ToArray(),
             PendingVersions: pendingVersions.GetAll().Select(kv => new PendingVersionEntry(kv.Key, kv.Value)).ToArray(),
-            SecretExpiries: secretExpiries.GetAll().Select(kv => new PipelineSecretExpiriesEntry(kv.Key, kv.Value)).ToArray());
+            SecretExpiries: secretExpiries.GetAll().Select(kv => new PipelineSecretExpiriesEntry(kv.Key, kv.Value)).ToArray(),
+            Availability: availability.GetAll().Select(kv => new PipelineAvailabilityEntry(kv.Key, kv.Value)).ToArray());
 
     private ConfigSnapshotIndexSnapshot BuildConfigIndex() =>
         new(configs.List()
@@ -542,6 +546,8 @@ public class RunPersistenceService(
             blocked.Set(entry.PipelineId, entry.Blocked);
         foreach (var entry in state?.SecretExpiries ?? [])
             secretExpiries.Set(entry.PipelineId, entry.Expiries);
+        foreach (var entry in state?.Availability ?? [])
+            availability.Set(entry.PipelineId, entry.Availability);
         foreach (var entry in state?.Gates ?? [])
             blocked.Set(entry.PipelineId, entry.Gates);
         foreach (var entry in state?.PendingStarts ?? [])

@@ -5,7 +5,7 @@
 > steps, handlers, sequential stages of parallel steps, `when` blocks, push/poll/webhook triggers). On each
 > commit the service compiles the definition in a sandboxed Job into a new version, and runs each
 > step as a Kubernetes Job. You drive binding, secrets and operations (trigger, rerun, continue,
-> cancel, blocking steps, version switch) with the `pl` CLI or the web UI.
+> cancel, blocking steps, disabling a pipeline, version switch) with the `pl` CLI or the web UI.
 
 All documentation pages below are served as raw Markdown at the listed URLs. Fetch them
 directly (no auth, no repo clone needed) and parse the raw text.
@@ -18,7 +18,7 @@ directly (no auth, no repo clone needed) and parse the raw text.
 - [Local Development](/docs/local-development.md): `pl dev describe | validate | run | pipeline`, running a step in its real image, the local pool.
 - [Pipeline Config](/docs/configuration.md): Typed per-instance config (`config(…)`, `secretRef`, `ctx.config`), the YAML document and its snapshots, pending versions until config is satisfied, runs pinning config, defaults, `pl config get|set|history|rollback|check`.
 - [Binding, Reconcile & Versions](/docs/binding-and-reconcile.md): The binding, the GitHub token's permissions per feature, how changes are noticed (poll + webhook), how a commit becomes a version, switch and rollback, reading the status.
-- [Runs & Operations](/docs/runs-and-operations.md): Runs, attempts, supersede, de-duplication, rerun/continue/cancel, outputs and files, how a step runs, storage, retention.
+- [Runs & Operations](/docs/runs-and-operations.md): Runs, attempts, supersede, de-duplication, rerun/continue/cancel, disabling a pipeline, outputs and files, how a step runs, storage, retention.
 - [The pl CLI](/docs/cli.md): Installing `pl`, profiles and login, every command.
 - [API](/docs/openapi.json): The API contract as OpenAPI: every operation and schema, which need a token, the error model, the live event stream.
 - [Running an Instance](/docs/self-hosting.md): Requirements (GitHub, Kubernetes, x86-64, gVisor), server configuration keys, logging, a throwaway local instance with Docker Compose, letting it deploy itself.

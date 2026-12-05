@@ -39,7 +39,7 @@ public class ChangeEventRegistrationTests
         var broadcaster = new ChangeBroadcaster(d.Time, NullLogger<ChangeBroadcaster>.Instance);
         var registration = new ChangeEventRegistration(
             d.PipelineEvents, d.RunEvents, d.AttemptEvents, d.VersionEvents, new PipelineConfigBindingEvents(),
-            d.Activations, d.BlockedSteps, d.PendingVersions, d.PendingStarts, d.PollTriggers, d.ConfigSnapshotStore,
+            d.Activations, d.BlockedSteps, d.PendingVersions, d.PendingStarts, d.PollTriggers, d.Availability, d.ConfigSnapshotStore,
             secrets, pullEvents, new CiRunEvents(), new CiAttemptEvents(), queueEvents, broadcaster);
         if (registration.Run().TryPickProblems(out var problems))
             throw new InvalidOperationException(string.Join("; ", problems));
@@ -80,6 +80,8 @@ public class ChangeEventRegistrationTests
         d.PendingStarts.Set(p, new PendingRunStart("{}", new RunTrigger(RunTriggerKind.Manual), DateTimeOffset.UnixEpoch));
         d.PendingStarts.Remove(p);
         d.PollTriggers.Set(p, new PollTriggerStates(new Dictionary<string, PollTriggerState>()));
+        TestRunDomain.Pick(d.AvailabilityService.Disable(p, "Parked", null, "oliver"));
+        TestRunDomain.Pick(d.AvailabilityService.Enable(p, "oliver"));
         w.Secrets.OnChanged.Invoke(p);
         w.S.AddVersion();
         w.Pulls.Observe(p, "main", Ci.PullRequestFixtures.Pull(updatedAt: DateTimeOffset.UnixEpoch), DateTimeOffset.UnixEpoch);
@@ -89,7 +91,7 @@ public class ChangeEventRegistrationTests
         w.Pulls.Observe(p, "main", Ci.PullRequestFixtures.Pull(@base: "release", updatedAt: DateTimeOffset.UnixEpoch.AddSeconds(2)), DateTimeOffset.UnixEpoch);
 
         await Assert.That(Drain(w.Subscription)).IsEquivalentTo(
-            ["blocked", "blocked", "queued", "queued", "poll", "secrets", "version", "pull", "pull", "ci-queue", "pull"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+            ["blocked", "blocked", "queued", "queued", "poll", "availability", "availability", "secrets", "version", "pull", "pull", "ci-queue", "pull"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
 
     [Test]

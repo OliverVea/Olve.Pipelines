@@ -39,6 +39,7 @@ internal sealed class TestRunDomain
         ConfigSnapshotStore = new EntityStore<ConfigSnapshot>([]);
         PendingVersions = new AttachmentStore<Pipeline, PendingVersion>(Pipelines);
         SecretExpiries = new AttachmentStore<Pipeline, PipelineSecretExpiries>(Pipelines);
+        Availability = new AttachmentStore<Pipeline, PipelineAvailability>(Pipelines);
 
         var ids = new IdProvider();
         PipelineService = new PipelineService(Pipelines, ids);
@@ -56,6 +57,8 @@ internal sealed class TestRunDomain
     public AttachmentStore<Pipeline, PendingVersion> PendingVersions { get; }
     public AttachmentStore<Pipeline, PipelineSecretExpiries> SecretExpiries { get; }
     public PipelineSecretExpiryService SecretExpiryService => new(SecretExpiries, Time);
+    public AttachmentStore<Pipeline, PipelineAvailability> Availability { get; }
+    public PipelineAvailabilityService AvailabilityService => new(Availability, Pipelines, Time);
     public ConfigSnapshotService ConfigSnapshots { get; }
 
     /// <summary>Harness settings the gate reads (the step ServiceAccount); tests replace it with <c>with</c>.</summary>
@@ -131,6 +134,8 @@ internal sealed class TestRunDomain
         services.AddSingleton(ConfigSnapshots);
         services.AddSingleton(Harness);
         services.AddSingleton(PendingVersions);
+        services.AddSingleton(Availability);
+        services.AddTransient<PipelineAvailabilityService>();
         services.AddTransient<ConfigActivationService>();
         services.AddTransient<StepBlockService>();
         services.AddTransient<StageScheduler>();
@@ -167,7 +172,7 @@ internal sealed class TestRunDomain
     public RunViewService Views => new(RunService, AttemptService, VersionService, ActivationService, Plans,
         new StepBlockService(BlockedSteps, Pipelines, SchedulingLock));
 
-    public PipelineHealthService Health => new(RunService, Views, ActivationService, new StepBlockService(BlockedSteps, Pipelines, SchedulingLock), PendingVersions, SecretExpiryService);
+    public PipelineHealthService Health => new(RunService, Views, ActivationService, new StepBlockService(BlockedSteps, Pipelines, SchedulingLock), PendingVersions, SecretExpiryService, AvailabilityService);
 
     public Pipeline CreatePipeline(string name = "p") => Pick(PipelineService.Create(name));
 

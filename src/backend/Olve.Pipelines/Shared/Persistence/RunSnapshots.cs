@@ -32,7 +32,7 @@ public record PipelineVersionMetadata(
 
 /// <summary>
 /// <c>pipeline-state.json</c>: per-pipeline operational state (active version/switch, number sequences,
-/// blocked steps, the run start queued during a drain, entity-version history, poll-trigger last values, secret expiries).
+/// blocked steps, the run start queued during a drain, entity-version history, poll-trigger last values, secret expiries, disables and their history).
 /// Optional members may be missing from older files (null on load); <see cref="Gates"/> is the former name
 /// of <see cref="BlockedSteps"/>, read but no longer written.
 /// </summary>
@@ -45,7 +45,10 @@ public record PipelineStateSnapshot(
     PollTriggerStatesEntry[]? PollTriggers = null,
     PipelineBlockedStepsEntry[]? BlockedSteps = null,
     PendingVersionEntry[]? PendingVersions = null,
-    PipelineSecretExpiriesEntry[]? SecretExpiries = null);
+    PipelineSecretExpiriesEntry[]? SecretExpiries = null,
+    PipelineAvailabilityEntry[]? Availability = null);
+
+public record PipelineAvailabilityEntry(Id<Pipeline> PipelineId, PipelineAvailability Availability);
 
 public record PipelineSecretExpiriesEntry(Id<Pipeline> PipelineId, PipelineSecretExpiries Expiries);
 

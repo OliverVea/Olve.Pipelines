@@ -63,7 +63,7 @@ public class RunPersistenceServiceTests
         var readiness = new PersistenceReadiness();
         var service = new RunPersistenceService(
             domain.Versions, domain.Runs, domain.Attempts, domain.Activations, domain.Sequences, domain.BlockedSteps, domain.PendingStarts, domain.EntityVersions, domain.PollTriggers,
-            domain.ConfigSnapshotStore, domain.PendingVersions, domain.SecretExpiries,
+            domain.ConfigSnapshotStore, domain.PendingVersions, domain.SecretExpiries, domain.Availability,
             new StorageOptions("test-bucket", Mode: mode), readiness,
             NullLogger<RunPersistenceService>.Instance, store);
         return new Node(domain, service, readiness);
@@ -155,7 +155,7 @@ public class RunPersistenceServiceTests
         var node = CreateNode(store);
         var service = new RunPersistenceService(
             node.Domain.Versions, node.Domain.Runs, node.Domain.Attempts, node.Domain.Activations, node.Domain.Sequences, node.Domain.BlockedSteps, node.Domain.PendingStarts, node.Domain.EntityVersions, node.Domain.PollTriggers,
-            node.Domain.ConfigSnapshotStore, node.Domain.PendingVersions, node.Domain.SecretExpiries,
+            node.Domain.ConfigSnapshotStore, node.Domain.PendingVersions, node.Domain.SecretExpiries, node.Domain.Availability,
             new StorageOptions("test-bucket"), new PersistenceReadiness(), NullLogger<RunPersistenceService>.Instance, store)
         { SaveTimeout = TimeSpan.FromMilliseconds(1) };
         await service.StartingAsync(CancellationToken.None);
@@ -440,6 +440,32 @@ public class RunPersistenceServiceTests
         await Assert.That(blocked!.BlockedSteps).IsEquivalentTo(["deploy-prod"]);
         await Assert.That(b.Domain.PendingStarts.TryGet(pipeline.Id, out var pending)).IsTrue();
         await Assert.That(pending).IsEqualTo(queued);
+    }
+
+    // Catches: a restart enabling a disabled pipeline, forgetting its enable-at time, or losing its audit.
+    [Test]
+    public async Task Restart_RestoresADisableAndItsHistory()
+    {
+        var store = new FakeObjectStore();
+        var a = await StartNode(store);
+        var pipeline = a.Domain.CreatePipeline();
+        var enableAt = a.Domain.Time.GetUtcNow().AddDays(30);
+        await Assert.That(a.Domain.AvailabilityService.Disable(pipeline.Id, "Parked", enableAt, "oliver")).Succeeded();
+        a.Domain.AvailabilityService.RecordSkip(pipeline.Id, SkippedTriggerKinds.Push, "push", "abc123");
+        await a.Service.StoppingAsync(CancellationToken.None);
+        a.Service.Dispose();
+
+        var b = CreateNode(store);
+        await b.Service.StartingAsync(CancellationToken.None);
+
+        var disabled = b.Domain.AvailabilityService.Current(pipeline.Id);
+        await Assert.That(disabled).IsNotNull();
+        await Assert.That(disabled!.Reason).IsEqualTo("Parked");
+        await Assert.That(disabled.By).IsEqualTo("oliver");
+        await Assert.That(disabled.EnableAt).IsEqualTo(enableAt);
+        await Assert.That(disabled.SkippedCount).IsEqualTo(1);
+        await Assert.That(disabled.Skipped.Single().Detail).IsEqualTo("abc123");
+        await Assert.That(b.Domain.AvailabilityService.History(pipeline.Id).Single().Reason).IsEqualTo("Parked");
     }
 
     // Catches: step and model versions renumbered after a restart, marking every change wrongly.

@@ -8,6 +8,7 @@ namespace Olve.Pipelines.Pipelines;
 /// <item><see cref="Unhealthy"/> — nothing running; the latest settled run failed.</item>
 /// <item><see cref="Healthy"/> — nothing running; the latest settled run succeeded (skipped steps are not faults).</item>
 /// <item><see cref="Idle"/> — no settled run and nothing running.</item>
+/// <item><see cref="Disabled"/> — the pipeline is disabled; it wins over the others, also while runs in progress finish.</item>
 /// </list>
 /// </summary>
 public static class PipelineStatus
@@ -17,4 +18,5 @@ public static class PipelineStatus
     public const string RunningUnhealthy = "Running (Unhealthy)";
     public const string Unhealthy = "Unhealthy";
     public const string Idle = "Idle";
+    public const string Disabled = "Disabled";
 }

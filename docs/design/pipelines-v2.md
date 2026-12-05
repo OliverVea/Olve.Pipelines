@@ -487,10 +487,17 @@ The service never executes TypeScript itself.
   step; unblocking resumes held runs. A block is an operator hold, operational state rather than
   config, so it survives version switches and reconcile. It is not an approval mechanism; *gate*
   means a step in the pipeline that decides whether a run goes on (tests, approval, visual review).
+- **Disabled pipelines** (`PipelineAvailabilityService`) start no new runs: run starts, run reruns,
+  step reruns and continues are refused, and automatic trigger events are skipped before their
+  `map-trigger` Job and recorded, answered like an ignored event so the push and poll cursors move on
+  and nothing is replayed on enable. Runs in progress finish. A pipeline is disabled while
+  `now < enableAt`; `PipelineEnableAtService` records the automatic enable. Operational state, not
+  config: reconcile, switches and pull request CI carry on. Health reports `Disabled` first.
 
 ### 5.4 Persistence
 
-Runs, pools, attempts, pipeline versions, activations, blocked steps and queued run starts are
+Runs, pools, attempts, pipeline versions, activations, blocked steps, queued run starts and disables
+(with their history) are
 persisted and survive a restart, including the instance redeploying itself mid-run: the executor
 reattaches to its Jobs by name.
 
@@ -688,7 +695,7 @@ Every non-2xx answer but 401/403 (empty) has one body, `ApiProblem`:
 `not-found | conflict | invalid | unavailable | internal`.
 
 - Domain code returns typed problems (`Shared/Problems`): `NotFoundProblem` (404), `ConflictProblem`
-  (409: inactive version, blocked step, active attempts, superseded, already exists),
+  (409: inactive version, blocked step, disabled pipeline, active attempts, superseded, already exists),
   `ValidationProblem` (400) and `UnavailableProblem` (503: Kubernetes, Garage, GitHub). Validation and
   conflict problems may carry a `field` (`input.sha`). A plain `ResultProblem` is 400.
 - **Status precedence** 404 > 409 > 503 > 400: a missing resource or a conflicting state can't be

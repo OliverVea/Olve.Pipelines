@@ -109,6 +109,9 @@ public sealed record ChangeEvent(Id<Pipeline> PipelineId, Contract.ChangeEvent P
     public static ChangeEvent CiQueue(Id<Pipeline> pipelineId)
         => new(pipelineId, new Contract.CiQueueChanged { PipelineId = pipelineId.Value.Value });
 
+    public static ChangeEvent Availability(Id<Pipeline> pipelineId, bool disabled)
+        => new(pipelineId, new Contract.AvailabilityChanged { PipelineId = pipelineId.Value.Value, Disabled = disabled });
+
     public static ChangeEvent Poll(Id<Pipeline> pipelineId)
         => new(pipelineId, new Contract.PollChanged { PipelineId = pipelineId.Value.Value });
 

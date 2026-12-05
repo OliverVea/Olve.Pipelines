@@ -25,6 +25,7 @@ import {
   ciPath,
 } from '../styles/ui.js';
 import { expiryText } from '../model/secrets.js';
+import { disabledTitle, shortDay } from '../model/availability.js';
 import { pullTags } from '../model/ci.js';
 import { toActivation } from '../model/versions.js';
 import { LiveController } from '../api/events.js';
@@ -307,6 +308,16 @@ export class PipelineListView extends LitElement {
         border-color: color-mix(in srgb, var(--color-primary) 50%, transparent);
       }
 
+      .pipeline-row.disabled .pr-graph {
+        opacity: 0.45;
+      }
+      .tag.reason {
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
       .pc-empty {
         font-size: 0.8rem;
         color: var(--color-text-muted);
@@ -450,7 +461,10 @@ export class PipelineListView extends LitElement {
 
   private _renderRow(p: Pipeline) {
     return html`
-      <div class="pipeline-row" @click=${(e: MouseEvent) => this._cardClick(e, p)}>
+      <div
+        class="pipeline-row ${p.health?.disabled ? 'disabled' : ''}"
+        @click=${(e: MouseEvent) => this._cardClick(e, p)}
+      >
         <div class="pr-status">
           <a
             class="pc-title"
@@ -553,6 +567,13 @@ export class PipelineListView extends LitElement {
             <relative-time .value=${last.finishedAt ?? last.createdAt}></relative-time
           ></span>`
         : html`<span>never run</span>`}
+      ${h.disabled
+        ? html`<span class="tag reason" title=${disabledTitle(h.disabled)}
+              >${h.disabled.reason}</span
+            >${h.disabled.enableAt
+              ? html`<span class="tag">until ${shortDay(h.disabled.enableAt)}</span>`
+              : nothing}`
+        : nothing}
       ${a.kind === 'draining'
         ? html`<span class="tag warn">switching v${a.from} → v${a.to}</span>`
         : nothing}

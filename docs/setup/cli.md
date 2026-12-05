@@ -56,6 +56,9 @@ pl pipeline reliability <pipeline> [--runs <n>]        # failure rates, flakines
 pl pipeline versions <pipeline>                        # > marks the version runs start on
 pl pipeline manifest <pipeline> [--version <n>] [--json]
 pl pipeline switch <pipeline> <version> [--cancel-running]   # rollback = an older version
+pl pipeline disable <pipeline> --reason <text> [--until <2027-01-25|timestamp|90m|12h|30d|2w>]   # no new runs start
+pl pipeline enable <pipeline> [--push]                 # --push also runs the branch head, as a push would
+pl pipeline disable-history <pipeline>                 # who disabled and enabled it, when and why
 
 # runs. Addresses: <pipeline>#<run>[/<step>[@<attempt>]]; a matrix cell is a step: '<pipeline>#<run>/<step>[os=linux,arch=x64]' (quote it: [...] is a shell glob)
 pl trigger <pipeline> [--input <json|@file|@->] [--field k=v ...]   # prints <pipeline>#<run>

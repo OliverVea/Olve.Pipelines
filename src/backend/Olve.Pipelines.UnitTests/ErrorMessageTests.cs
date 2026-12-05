@@ -282,6 +282,17 @@ public class ErrorMessageTests
             s.D.PendingVersions.Set(s.Pipeline.Id, new PendingVersion(s.Version.Id, 1, DateTimeOffset.UnixEpoch, ["secret A not set", "secret B not set"], []));
             return s.D.Starts.Start(s.Pipeline.Id, SchedulerScenario.Input(), new RunTrigger(RunTriggerKind.Manual)).Problems;
         }),
+        ["start a run of a disabled pipeline"] = Conflict("Pipeline 'olve-pipelines' is disabled: Parked until spring.", () =>
+        {
+            var s = new SchedulerScenario();
+            TestRunDomain.Pick(s.D.AvailabilityService.Disable(s.Pipeline.Id, "Parked until spring.", null, "oliver"));
+            return s.D.Starts.Start(s.Pipeline.Id, SchedulerScenario.Input(), new RunTrigger(RunTriggerKind.Manual)).Problems;
+        }),
+        ["disable without a reason"] = Invalid("reason: A reason is required.", () =>
+        {
+            var s = new SchedulerScenario();
+            return s.D.AvailabilityService.Disable(s.Pipeline.Id, " ", null, "oliver").Problems;
+        }),
         ["launch a step the version lacks"] = Plain("Version 1 has no step 'gone'.", () => Started((s, run) => s.D.Launches.Get(TestRunDomain.Pick(s.D.AttemptService.Schedule(run.Id, "gone")).Id).Problems)),
         ["block without a step name"] = Plain("Step name is required.", () => Wired(d => d.GateService.Block(NoPipeline, " ").Problems)),
 

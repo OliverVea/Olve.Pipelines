@@ -109,6 +109,63 @@ public class PushTriggerService(
         return Result.Success();
     }
 
+    /// <summary>Why the branch head can't be pushed now: no binding, or the current version declares no <c>onPush</c>.</summary>
+    public Result CanPushHead(Id<Pipeline> pipelineId)
+    {
+        using var scope = sp.CreateScope();
+        var services = scope.ServiceProvider;
+        var name = services.GetRequiredService<PipelineService>().TryGet(pipelineId, out var p) ? p.Name : pipelineId.ToString();
+        if (services.GetRequiredService<PipelineConfigBindingService>().GetByPipelineId(pipelineId).TryPickProblems(out _, out _))
+            return new ConflictProblem("Pipeline '{0}' has no binding, so there is no branch head to run.", name);
+        if (services.GetRequiredService<RunInputService>().GetTarget(pipelineId).TryPickProblems(out _, out var target)
+            || !target.Manifest.Triggers.OfType<PushTrigger>().Any())
+            return new ConflictProblem("Pipeline '{0}' declares no push trigger (onPush).", name);
+        return Result.Success();
+    }
+
+    /// <summary>Fires the push trigger for the bound branch's head in the background, whatever the push cursor says (de-dup applies).</summary>
+    public void RequestPushHead(Id<Pipeline> pipelineId) => _ = Task.Run(async () =>
+    {
+        try
+        {
+            await PushHeadAsync(pipelineId, _lifetime.Token);
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Pushing the branch head of pipeline '{PipelineId}' failed", pipelineId);
+        }
+    });
+
+    internal async Task PushHeadAsync(Id<Pipeline> pipelineId, CancellationToken ct)
+    {
+        using var scope = sp.CreateScope();
+        var services = scope.ServiceProvider;
+        var bindingService = services.GetRequiredService<PipelineConfigBindingService>();
+        if (bindingService.GetByPipelineId(pipelineId).TryPickProblems(out _, out var binding))
+            return;
+        var headResult = await services.GetRequiredService<IConfigSource>().GetBranchHeadAsync(binding, ct);
+        if (headResult.TryPickProblems(out var problems, out var branchHead))
+        {
+            logger.LogProblems(LogLevel.Warning, problems, "Push head: could not read branch head for '{Repo}@{Branch}'", binding.Repo, binding.Branch);
+            return;
+        }
+
+        var head = branchHead.Sha;
+        var origin = new RunOrigin(time.GetUtcNow(), "poll", PushSha: head);
+        await services.GetRequiredService<IConfigLock>().RunIfConfigCurrentAsync(pipelineId, async () =>
+        {
+            logger.LogInformation("Push head: firing the push trigger of '{Repo}@{Branch}' for {Sha}", binding.Repo, binding.Branch, head);
+            var fired = await services.GetRequiredService<IPushTriggerHandler>().FireAsync(binding, head, ct, origin with { ConfigReadyAt = time.GetUtcNow() });
+            if (fired.TryPickProblems(out var fireProblems))
+                logger.LogProblems(LogLevel.Warning, fireProblems, "Push trigger of pipeline '{PipelineId}' for {Sha} did not start a run", pipelineId, head);
+            else
+                LogIfFailed(bindingService.SetLastPushSha(binding.Id, head), binding);
+        }, ct);
+    }
+
     private async Task DetectAsync(IServiceProvider services, Id<Pipeline> pipelineId, string head, RunOrigin origin, CancellationToken ct)
     {
         var bindingService = services.GetRequiredService<PipelineConfigBindingService>();

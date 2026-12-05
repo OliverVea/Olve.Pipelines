@@ -12,12 +12,15 @@ namespace Olve.Pipelines.Pipelines.Triggers;
 /// binary of the version a run would bind to → the mapped input (from the result block in the pod log) →
 /// server-side validation → <see cref="RunStartService.Start"/> with the automatic trigger kind. De-dup
 /// uses the default key (the canonical hash of the mapped input), so the same commit arriving by push and
-/// by poll yields one run. A webhook mapper may ignore its event (returns null): nothing starts.
+/// by poll yields one run. A webhook mapper may ignore its event (returns null): nothing starts. A disabled
+/// pipeline skips the event before any Job runs (recorded, answered like an ignored event, so the push and poll
+/// cursors move on and nothing is replayed on enable).
 /// Async I/O boundary; transient.
 /// </summary>
 public class TriggerMappingService(
     RunInputService inputs,
     RunStartService starts,
+    PipelineAvailabilityService availability,
     HarnessJobFactory factory,
     HarnessJobControl control,
     IHarnessStorage storage,
@@ -31,10 +34,16 @@ public class TriggerMappingService(
     public static string EventKey(Id<Pipeline> pipelineId, Id<TriggerEvent> eventId)
         => $"triggers/{pipelineId.Value.Value:N}/{eventId.Value.Value:N}/event.json";
 
-    /// <returns>The run start outcome, or null when the trigger's mapper ignored the event.</returns>
+    /// <returns>The run start outcome, or null when the trigger's mapper ignored the event or the pipeline is disabled.</returns>
     public async Task<Result<RunStartOutcome?>> MapAndStartAsync(
         Id<Pipeline> pipelineId, string triggerName, RunTriggerKind kind, string eventJson, CancellationToken ct, RunOrigin? origin = null)
     {
+        if (availability.RecordSkip(pipelineId, SkippedKind(kind), triggerName, SkippedDetail(kind, eventJson)))
+        {
+            logger.LogInformation("Trigger '{TriggerName}' of pipeline '{PipelineId}' ({TriggerKind}) skipped: the pipeline is disabled",
+                triggerName, pipelineId, kind);
+            return (RunStartOutcome?)null;
+        }
         if (inputs.GetTarget(pipelineId).TryPickProblems(out var problems, out var target))
             return Result.Failure<RunStartOutcome?>(problems);
         if (target.Manifest.Triggers.All(t => t.Name != triggerName))
@@ -65,6 +74,32 @@ public class TriggerMappingService(
         logger.LogInformation("Trigger '{TriggerName}' of pipeline '{PipelineId}' ({TriggerKind}) mapped on version {VersionNumber}: {Outcome} (run #{RunNumber})",
             triggerName, pipelineId, kind, target.Version.Number, started.GetType().Name, RunNumber(started));
         return started;
+    }
+
+    private static string SkippedKind(RunTriggerKind kind) => kind switch
+    {
+        RunTriggerKind.Push => SkippedTriggerKinds.Push,
+        RunTriggerKind.Poll => SkippedTriggerKinds.Poll,
+        _ => SkippedTriggerKinds.Webhook,
+    };
+
+    /// <summary>The pushed commit or the polled value, from the event the service built.</summary>
+    private static string? SkippedDetail(RunTriggerKind kind, string eventJson)
+    {
+        var field = kind switch
+        {
+            RunTriggerKind.Push => "after",
+            RunTriggerKind.Poll => "value",
+            _ => null,
+        };
+        try
+        {
+            return field is null ? null : (JsonNode.Parse(eventJson) as JsonObject)?[field]?.ToString();
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return null;
+        }
     }
 
     private static int? RunNumber(RunStartOutcome outcome) => outcome switch

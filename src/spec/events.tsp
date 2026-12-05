@@ -140,6 +140,13 @@ model CiQueueChanged {
   @format("uuid") pipelineId: string;
 }
 
+/** The pipeline was disabled (also: its reason or enable-at changed, or it skipped a trigger) or enabled. */
+model AvailabilityChanged {
+  type: "availability";
+  @format("uuid") pipelineId: string;
+  disabled: boolean;
+}
+
 /** A poll trigger saw a new value. */
 model PollChanged {
   type: "poll";
@@ -167,6 +174,7 @@ union ChangeEvent {
   @TypeSpec.Events.contentType("application/json") queued: QueuedChanged,
   @TypeSpec.Events.contentType("application/json") secrets: SecretsChanged,
   @TypeSpec.Events.contentType("application/json") poll: PollChanged,
+  @TypeSpec.Events.contentType("application/json") availability: AvailabilityChanged,
   @TypeSpec.Events.contentType("application/json") `ci-run`: CiRunChanged,
   @TypeSpec.Events.contentType("application/json") `ci-attempt`: CiAttemptChanged,
   @TypeSpec.Events.contentType("application/json") pull: PullChanged,

@@ -82,6 +82,7 @@ shows the latest attempt whatever its status; output and files use the latest su
 | Output, files, logs | `pl step output\|files\|file\|logs <address>` (`logs --follow`) | Run view → step |
 | A step's history | `pl step history <pipeline>/<step>` | `/pipeline/<id>/step/<name>/runs` |
 | Health | `pl pipeline health <pipeline>`, `pl pipeline list` | Pipeline list |
+| Disable a pipeline | `pl pipeline disable <pipeline> --reason <text> [--until <when>]`, `pl pipeline enable <pipeline> [--push]`, `pl pipeline disable-history <pipeline>` | Pipeline list and pipeline page show it (no buttons) |
 | Reliability of the steps | `pl pipeline reliability <pipeline>` | `/pipeline/<id>/reliability` |
 
 - **Trigger.** The body is the pipeline input. `--field` values are typed by the active version's
@@ -120,6 +121,41 @@ shows the latest attempt whatever its status; output and files use the latest su
   for, the UI offers a form only for inputs a person may answer, and `pl wait` exits 3 only then.
 - **Continue and rerun need the run's version to be active.** After a switch, re-trigger instead.
 - **Continue and step rerun keep the run's config snapshot.** To use newer config, start a new run.
+
+## Disabling a pipeline
+
+Disable a pipeline that should not deploy for a while: a project that is parked, or a target that is
+down for maintenance. A disabled pipeline starts no new runs; everything else keeps working.
+
+```bash
+pl pipeline disable "Olve.AiRpg" --reason "Parked while it isn't being developed" --until 30d
+pl pipeline enable "Olve.AiRpg"            # or wait for --until
+pl pipeline enable "Olve.AiRpg" --push     # and run the branch head now
+pl pipeline disable-history "Olve.AiRpg"
+```
+
+- **The reason is required.** `--until` (a date, a timestamp, or `90m`, `12h`, `30d`, `2w` from now)
+  enables the pipeline by itself at that time, also across restarts; without it, the pipeline stays
+  disabled until someone enables it. Disabling a disabled pipeline replaces its reason and `--until`.
+- **Triggers are skipped, not queued.** Pushes, poll and webhook triggers are recorded as skipped
+  (the push's commit, the polled value) and never replayed: enabling doesn't run what arrived
+  meanwhile. `pl pipeline enable --push` starts a run for the bound branch's head, as a push would.
+  A webhook delivery is still accepted (2xx), so its sender doesn't retry it.
+- **Explicit starts are refused** with the reason (409): `pl trigger`, `pl run rerun`,
+  `pl step rerun` and `pl run continue`.
+- **Runs in progress finish.** Their stages keep scheduling, automatic retries apply, and unblocking a
+  step or answering a step's input resumes them. Cancel them as usual if they must stop.
+- **Everything else carries on**: reconcile (so the active version stays current), `pl pipeline
+  switch`, config and secrets, and pull request CI with its previews and merge queue. `olve/ci` is a
+  required check, so refusing CI would leave every pull request unmergeable; a merged pull request is
+  a push, and that is skipped.
+- **Visible everywhere.** Health says `Disabled` (never `Unhealthy`, also while a run finishes), with
+  the reason, who disabled it and when, the enable-at time and what was skipped. `pl pipeline list`
+  adds a DISABLED column; the web UI shows it on the pipeline list and the pipeline page.
+- **Audit.** `pl pipeline disable-history` lists every disable and enable: who, when, the reason, the
+  enable-at time and how many triggers were skipped. An enable at the enable-at time is recorded as
+  by `enable-at`.
+- Anyone who may trigger the pipeline may disable and enable it.
 
 ## Matrix runs
 

@@ -43,6 +43,7 @@ import {
 } from '../model/versions.js';
 import { LiveController, forPipeline } from '../api/events.js';
 import { expiryText } from '../model/secrets.js';
+import { disabledText, skippedText } from '../model/availability.js';
 import { pullsCell } from '../model/ci.js';
 import './clamped-text.js';
 import './relative-time.js';
@@ -80,6 +81,9 @@ export class PipelineHeader extends LitElement {
         flex-direction: column;
         gap: 0.35rem;
         margin-top: 0.5rem;
+      }
+      .alert.off {
+        color: var(--color-text-muted);
       }
       .alert {
         padding: 0.4rem 0.75rem;
@@ -206,6 +210,8 @@ export class PipelineHeader extends LitElement {
       .map((s) => s.name);
     const failed = b?.result === 'Error';
     const pulls = pullsCell(h?.ci);
+    const disabled = h?.disabled;
+    const skipped = disabled ? skippedText(disabled) : null;
     return html`<div class="status">
         <div class="cell">
           <span class="label">Version</span>
@@ -274,12 +280,17 @@ export class PipelineHeader extends LitElement {
             </div>`
           : nothing}
       </div>
-      ${unset.length ||
+      ${disabled ||
+      unset.length ||
       h?.expiringSecrets?.length ||
       h?.pending?.version != null ||
       (failed && b?.problems?.length) ||
       this._waiting.length
         ? html`<div class="alerts">
+            ${disabled
+              ? html`<div class="alert off">${disabledText(disabled, new Date())}</div>`
+              : nothing}
+            ${skipped ? html`<div class="alert off">${skipped}</div>` : nothing}
             ${this._waiting.map(
               (w) =>
                 html`<a

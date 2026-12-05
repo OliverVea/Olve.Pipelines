@@ -33,7 +33,7 @@ public class TriggerMappingServiceTests
             new StubS3CredentialsProvider(), TimeProvider.System);
         var control = new HarnessJobControl(k8s, k8s, new KubernetesOptions("runners"), time ?? TimeProvider.System, new PodChangeSignals(time ?? TimeProvider.System), NullLogger<HarnessJobControl>.Instance);
         var inputs = new RunInputService(s.D.ActivationService, s.D.VersionService, s.D.Plans, s.D.Starts, s.D.Continuations);
-        var service = new TriggerMappingService(inputs, s.D.Starts, new HarnessJobFactory(presigner, new HarnessOptions()), control, storage,
+        var service = new TriggerMappingService(inputs, s.D.Starts, s.D.AvailabilityService, new HarnessJobFactory(presigner, new HarnessOptions()), control, storage,
             new HarnessOptions(), TimeProvider.System, new IdProvider(), NullLogger<TriggerMappingService>.Instance)
         { PollInterval = TimeSpan.Zero };
         return new Harness(service, k8s, storage, s);
@@ -41,6 +41,22 @@ public class TriggerMappingServiceTests
 
     private static Task<Olve.Results.Result<RunStartOutcome?>> Map(Harness h, string trigger = "poll") =>
         h.Service.MapAndStartAsync(h.S.Pipeline.Id, trigger, RunTriggerKind.Poll, """{"value":"v1"}""", CancellationToken.None);
+
+    // Catches: a disabled pipeline replaying its skipped triggers on enable (the caller's cursor moves only on success),
+    // or launching a map-trigger Job for every event while disabled.
+    [Test]
+    public async Task WhileDisabled_TheEventIsSkippedAndRecorded_WithoutAJob()
+    {
+        var h = Build($$"""{"status":"succeeded","output":{{SchedulerScenario.Input()}}}""");
+        TestRunDomain.Pick(h.S.D.AvailabilityService.Disable(h.S.Pipeline.Id, "Parked", null, "oliver"));
+
+        await Assert.That(TestRunDomain.Pick(await Map(h))).IsNull();
+
+        await Assert.That(h.K8s.CreateJobCalls).IsEqualTo(0);
+        await Assert.That(h.S.D.RunService.ListByPipeline(h.S.Pipeline.Id)).IsEmpty();
+        var skipped = h.S.D.AvailabilityService.Current(h.S.Pipeline.Id)!.Skipped.Single();
+        await Assert.That((skipped.Kind, skipped.Trigger, skipped.Detail)).IsEqualTo((SkippedTriggerKinds.Poll, "poll", "v1"));
+    }
 
     [Test]
     public async Task MappedInput_StartsAnAutomaticRun_AndCleansUp()

@@ -37,6 +37,8 @@ public abstract record RunStartOutcome
 /// </list>
 /// <item><b>Config.</b> A run pins the latest config snapshot and records its effective config for the
 /// version (defaults applied). A held active version (a secret its config references is unset) starts nothing.</item>
+/// <item><b>Disabled.</b> A disabled pipeline starts nothing (<see cref="PipelineAvailabilityService"/>); a start
+/// queued during a switch is dropped as a skipped trigger.</item>
 /// Input is assumed validated against the input model already; it is stored verbatim.
 /// </summary>
 public class RunStartService(
@@ -48,6 +50,7 @@ public class RunStartService(
     ConfigSnapshotService configSnapshots,
     RunPlanCache plans,
     RunSchedulingLock schedulingLock,
+    PipelineAvailabilityService availability,
     TimeProvider timeProvider,
     ILogger<RunStartService> logger)
 {
@@ -70,13 +73,18 @@ public class RunStartService(
 
     /// <summary>Starts a request that was queued while draining (called on switch completion).</summary>
     internal Result<RunStartOutcome> StartQueued(Id<Pipeline> pipelineId, PendingRunStart queued)
-        => StartCore(pipelineId, queued.Input, queued.Trigger, queued.RerunOf);
+    {
+        availability.RecordSkip(pipelineId, SkippedTriggerKinds.Queued, null, null);
+        return StartCore(pipelineId, queued.Input, queued.Trigger, queued.RerunOf);
+    }
 
     private Result<RunStartOutcome> StartCore(Id<Pipeline> pipelineId, string inputJson, RunTrigger trigger, Id<Run>? rerunOf)
         => schedulingLock.Run<Result<RunStartOutcome>>(() =>
     {
         if (!pipelines.Contains(pipelineId))
             return new NotFoundProblem("Pipeline '{0}' not found.", pipelineId);
+        if (availability.EnsureEnabled(pipelineId).TryPickProblems(out var disabled))
+            return disabled;
         if (!StageScheduler.TryParseInput(inputJson, out var input))
             return new ResultProblem("Run input must be a JSON object.");
 

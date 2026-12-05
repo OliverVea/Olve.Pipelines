@@ -33,6 +33,7 @@ const TONES: Record<Lowercase<Status>, Tone> = {
   'not-run': 'idle',
   excluded: 'idle',
   idle: 'idle',
+  disabled: 'off',
 };
 
 const normalise = (status: MaybeStatus) =>

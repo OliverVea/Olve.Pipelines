@@ -81,6 +81,35 @@ public static class PipelineViews
         Pending = h.Pending is null ? null : ToApi(h.Pending),
         ExpiringSecrets = [.. (h.ExpiringSecrets ?? []).Select(e => new Api.ExpiringSecret { Name = e.Name, ExpiresAt = e.ExpiresAt, Expired = e.Expired })],
         Ci = h.Ci is { } ci ? new Api.CiHealth { Open = ci.Open, Failing = ci.Failing, Running = ci.Running, Queued = ci.Queued } : null,
+        Disabled = h.Disabled is null ? null : ToApi(h.Disabled),
+    };
+
+    public static Api.PipelineDisabled ToApi(PipelineDisable d) => new()
+    {
+        Reason = d.Reason,
+        By = d.By,
+        At = d.At,
+        EnableAt = d.EnableAt,
+        SkippedCount = d.SkippedCount,
+        Skipped = [.. d.Skipped.Select(k => new Api.SkippedTrigger { Kind = SkippedKind(k.Kind), Trigger = k.Trigger, At = k.At, Detail = k.Detail })],
+    };
+
+    public static Api.PipelineAvailabilityEvent ToApi(AvailabilityEvent e) => new()
+    {
+        Change = e.Disabled ? Api.AvailabilityChange.Disabled : Api.AvailabilityChange.Enabled,
+        By = e.By,
+        At = e.At,
+        Reason = e.Reason,
+        EnableAt = e.EnableAt,
+        SkippedCount = e.SkippedCount,
+    };
+
+    private static Api.SkippedTriggerKind SkippedKind(string kind) => kind switch
+    {
+        SkippedTriggerKinds.Push => Api.SkippedTriggerKind.Push,
+        SkippedTriggerKinds.Poll => Api.SkippedTriggerKind.Poll,
+        SkippedTriggerKinds.Webhook => Api.SkippedTriggerKind.Webhook,
+        _ => Api.SkippedTriggerKind.Queued,
     };
 
     public static Api.RunSummary ToApi(RunSummary r) => new()
@@ -158,6 +187,7 @@ public static class PipelineViews
         PipelineStatus.RunningHealthy => Api.PipelineStatus.RunningHealthy,
         PipelineStatus.RunningUnhealthy => Api.PipelineStatus.RunningUnhealthy,
         PipelineStatus.Unhealthy => Api.PipelineStatus.Unhealthy,
+        PipelineStatus.Disabled => Api.PipelineStatus.Disabled,
         _ => Api.PipelineStatus.Idle,
     };
 }

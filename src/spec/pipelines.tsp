@@ -50,11 +50,12 @@ enum PipelineStatus {
   RunningUnhealthy: "Running (Unhealthy)",
   Unhealthy: "Unhealthy",
   Idle: "Idle",
+  Disabled: "Disabled",
 }
 
 /**
- * Health of a pipeline over its runs: running when any run is Running, else from the latest
- * settled run (cancelled and superseded runs say nothing about health).
+ * Health of a pipeline over its runs: `Disabled` while the pipeline is disabled, else running when any run is
+ * Running, else from the latest settled run (cancelled and superseded runs say nothing about health).
  */
 model PipelineHealth {
   status: PipelineStatus;
@@ -84,6 +85,87 @@ model PipelineHealth {
 
   /** Open pull requests and their CI; null when the pipeline declares no CI. */
   ci?: CiHealth | null;
+
+  /** Set while the pipeline is disabled: no new runs start. */
+  disabled?: PipelineDisabled | null;
+}
+
+/** Why and until when a pipeline is disabled, and what it skipped meanwhile. */
+model PipelineDisabled {
+  reason: string;
+
+  /** Who disabled it. */
+  by: string;
+
+  at: utcDateTime;
+
+  /** When it enables itself; null = until someone enables it. */
+  enableAt: utcDateTime | null;
+
+  /** How many trigger events were skipped since it was disabled. */
+  skippedCount: int32;
+
+  /** The latest skipped trigger events, newest first (at most 20). */
+  skipped: SkippedTrigger[];
+}
+
+enum SkippedTriggerKind {
+  Push: "push",
+  Poll: "poll",
+  Webhook: "webhook",
+
+  /** A run start queued during a switch, dropped when the switch completed. */
+  Queued: "queued",
+}
+
+/** A trigger event a disabled pipeline skipped. It is not replayed on enable. */
+model SkippedTrigger {
+  kind: SkippedTriggerKind;
+
+  /** The trigger's name; null for a queued start. */
+  trigger: string | null;
+
+  at: utcDateTime;
+
+  /** The pushed commit, or the polled value. */
+  detail: string | null;
+}
+
+model DisablePipeline {
+  /** Why it is disabled; shown wherever its state shows. */
+  reason: string;
+
+  /** When it enables itself (in the future); omitted = until someone enables it. */
+  enableAt?: utcDateTime;
+}
+
+model EnablePipeline {
+  /** Also start a run for the bound branch's head now, as a push would (de-dup applies). */
+  push?: boolean;
+}
+
+enum AvailabilityChange {
+  Disabled: "disabled",
+  Enabled: "enabled",
+}
+
+/** One disable or enable of a pipeline. */
+model PipelineAvailabilityEvent {
+  change: AvailabilityChange;
+
+  /** Who did it; `enable-at` when it enabled itself at its enable-at time. */
+  by: string;
+
+  at: utcDateTime;
+
+  /** The reason given on disable; null on enable. */
+  reason: string | null;
+
+  /** The enable-at time given on disable; null on enable. */
+  enableAt: utcDateTime | null;
+
+  /** On enable: how many trigger events were skipped while it was disabled; null on disable. */
+  skippedCount: int32 | null;
 }
 
 /** Counts of open pull requests into `main` by their latest CI run, and the merge queue's length. */
@@ -161,4 +243,32 @@ interface Pipelines {
   /** A pipeline's health over its runs, its activation, blocked steps and held runs. */
   @summary("Get a pipeline's health")
   @get @route("{pipelineId}/health") health(@path @format("uuid") pipelineId: string): PipelineHealth | NotFound;
+
+  /**
+   * No new runs start until it is enabled: push, poll and webhook events are skipped (and not replayed on
+   * enable); manual starts, run reruns, step reruns and continues are refused. Runs in progress finish; pull
+   * request CI and reconcile carry on. Disabling a disabled pipeline replaces its reason and enable-at time.
+   */
+  @summary("Disable a pipeline")
+  @post @route("{pipelineId}/disable") disable(
+    @path @format("uuid") pipelineId: string,
+    @body body: DisablePipeline,
+  ): PipelineDisabled | NotFound | BadRequest | ServiceUnavailable;
+
+  /**
+   * New runs start again. With `push`, also starts a run for the bound branch's head as a push would (de-dup
+   * applies); without a binding or `onPush` that is a conflict and nothing changes. Enabling an enabled pipeline
+   * changes nothing else.
+   */
+  @summary("Enable a pipeline")
+  @post @route("{pipelineId}/enable") enable(
+    @path @format("uuid") pipelineId: string,
+    @body body: EnablePipeline,
+  ): OkResponse | NotFound | Conflict | ServiceUnavailable;
+
+  /** Every disable and enable of the pipeline, newest first. */
+  @summary("Get a pipeline's disable history")
+  @get @route("{pipelineId}/availability") availability(
+    @path @format("uuid") pipelineId: string,
+  ): PipelineAvailabilityEvent[] | NotFound;
 }

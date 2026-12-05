@@ -21,6 +21,7 @@ namespace Olve.Pipelines.Pipelines.Scheduling;
 /// fields) plus the <c>when</c> fields enclosing it.</item>
 /// </list>
 /// Continuing also retries the not-yet-completed stages' failed/cancelled steps (via <see cref="Run.ResumedAt"/>).
+/// Both are refused while the pipeline is disabled: they start new work.
 /// </summary>
 public class RunContinuationService(
     RunService runs,
@@ -30,6 +31,7 @@ public class RunContinuationService(
     PipelineActivationService activations,
     StageScheduler scheduler,
     RunSchedulingLock schedulingLock,
+    PipelineAvailabilityService availability,
     ILogger<RunContinuationService> logger)
 {
     /// <summary>
@@ -40,6 +42,8 @@ public class RunContinuationService(
     {
         if (!runs.TryGet(runId, out var run))
             return new NotFoundProblem("Run '{0}' not found.", runId);
+        if (availability.EnsureEnabled(run.PipelineId).TryPickProblems(out var disabled))
+            return disabled;
         if (RequireActiveVersion(run) is { } versionProblem)
             return versionProblem;
         if (plans.ForRun(run).TryPickProblems(out var planProblems, out var plan))
@@ -109,6 +113,8 @@ public class RunContinuationService(
             return new NotFoundProblem("Run '{0}' not found.", runId);
         if (run.Status is RunStatus.Superseded)
             return new ConflictProblem("Run #{0} was superseded by a newer run and cannot be continued.", run.Number);
+        if (availability.EnsureEnabled(run.PipelineId).TryPickProblems(out var disabled))
+            return disabled;
         if (RequireActiveVersion(run) is { } versionProblem)
             return versionProblem;
         if (attempts.HasActiveAttempts(run.Id))

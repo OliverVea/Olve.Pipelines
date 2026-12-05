@@ -8,7 +8,7 @@ namespace Olve.Pipelines.Pipelines;
 
 /// <summary>
 /// Health of a pipeline over its runs. <see cref="Status"/> is a <see cref="PipelineStatus"/>
-/// value: running when any run is Running, else from the latest settled run (Succeeded/Failed —
+/// value: disabled while the pipeline is disabled, else running when any run is Running, else from the latest settled run (Succeeded/Failed —
 /// cancelled and superseded runs say nothing about health, and a run that skipped steps still succeeded).
 /// </summary>
 /// <param name="LastRun">The newest run, whatever its status.</param>
@@ -18,6 +18,7 @@ namespace Olve.Pipelines.Pipelines;
 /// <param name="Pending">A version waiting for its config or secrets (or the active one, held), with the reasons.</param>
 /// <param name="ExpiringSecrets">Secrets expired or expiring within <see cref="PipelineSecretExpiryService.Warning"/>, soonest first.</param>
 /// <param name="Ci">Open pull requests and the merge queue; null when the pipeline declares no CI.</param>
+/// <param name="Disabled">Set while the pipeline is disabled.</param>
 public record PipelineHealth(
     string Status,
     RunSummary? LastRun,
@@ -29,7 +30,8 @@ public record PipelineHealth(
     RunSummary[] HeldRuns,
     PendingVersionInfo? Pending = null,
     ExpiringSecret[]? ExpiringSecrets = null,
-    Ci.CiHealth? Ci = null);
+    Ci.CiHealth? Ci = null,
+    PipelineDisable? Disabled = null);
 
 /// <summary>Computes <see cref="PipelineHealth"/>. Stateless query; transient.</summary>
 public class PipelineHealthService(
@@ -39,6 +41,7 @@ public class PipelineHealthService(
     StepBlockService blocks,
     AttachmentStore<Pipeline, PendingVersion> pendingVersions,
     PipelineSecretExpiryService secretExpiries,
+    PipelineAvailabilityService availability,
     Ci.CiHealthService? ci = null)
 {
     public PipelineHealth Get(Id<Pipeline> pipelineId)
@@ -47,9 +50,10 @@ public class PipelineHealthService(
         var running = all.Where(r => r.Status is RunStatus.Running).ToList();
         var lastSettled = all.FirstOrDefault(r => r.Status is RunStatus.Succeeded or RunStatus.Failed);
         var activation = activations.TryGet(pipelineId, out var a) ? a : null;
+        var disabled = availability.Current(pipelineId);
 
         return new PipelineHealth(
-            Compute(running.Count > 0, lastSettled?.Status),
+            disabled is null ? Compute(running.Count > 0, lastSettled?.Status) : PipelineStatus.Disabled,
             all.Count > 0 ? views.Summarize(all[0]) : null,
             lastSettled is null ? null : views.Summarize(lastSettled),
             running.Count,
@@ -59,7 +63,8 @@ public class PipelineHealthService(
             running.Where(r => r.HeldAt is not null).Select(views.Summarize).ToArray(),
             PendingInfo(pendingVersions, activation, pipelineId),
             secretExpiries.Expiring(pipelineId),
-            ci?.Get(pipelineId));
+            ci?.Get(pipelineId),
+            disabled);
     }
 
     /// <summary>The pending version of a pipeline as the health and binding views show it.</summary>

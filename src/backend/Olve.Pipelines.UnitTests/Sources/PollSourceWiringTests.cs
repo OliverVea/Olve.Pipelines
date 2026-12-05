@@ -23,12 +23,13 @@ public class PollSourceWiringTests
 
         var providers = provider.GetServices<IPollSourceProvider>().ToList();
 
-        await Assert.That(providers.Count).IsEqualTo(6);
+        await Assert.That(providers.Count).IsEqualTo(7);
         await Assert.That(providers.OfType<ExternalInputPollService>().Count()).IsEqualTo(1);
         await Assert.That(providers.OfType<RunSweep>().Count()).IsEqualTo(1);
         await Assert.That(providers.OfType<PushTriggerService>().Count()).IsEqualTo(1);
         await Assert.That(providers.OfType<PollTriggerService>().Count()).IsEqualTo(1);
         await Assert.That(providers.OfType<PullRequestPollService>().Count()).IsEqualTo(1);
+        await Assert.That(providers.OfType<Olve.Pipelines.Pipelines.PipelineEnableAtService>().Count()).IsEqualTo(1);
         await Assert.That(ReferenceEquals(providers.OfType<DeployPollService>().Single(), provider.GetRequiredService<DeployPollService>())).IsTrue();
     }
 }

@@ -200,6 +200,10 @@ public static class ServiceConfiguration
         services.AddSingleton<RunPlanCache>();
         services.AddSingleton<AttachmentStore<Pipeline, PipelineBlockedSteps>>();
         services.AddSingleton<AttachmentStore<Pipeline, PipelineSecretExpiries>>();
+        services.AddSingleton<AttachmentStore<Pipeline, PipelineAvailability>>();
+        services.AddTransient<PipelineAvailabilityService>();
+        services.AddSingleton<PipelineEnableAtService>();
+        services.AddSingleton<IPollSourceProvider>(sp => sp.GetRequiredService<PipelineEnableAtService>());
         services.AddSingleton<AttachmentStore<Pipeline, PendingRunStart>>();
         services.AddSingleton<AttachmentStore<Pipeline, PollTriggerStates>>();
         services.AddTransient<StepBlockService>();

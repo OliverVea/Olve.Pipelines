@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { Pipeline } from '@olve/api';
+import { parseUntil } from '../src/commands/pipeline';
 import { ID, fakeFetch, health, pl } from './helpers';
 
 const alpha = (overrides: Partial<Pipeline> = {}): Pipeline => ({
@@ -296,5 +297,119 @@ describe('pipeline health', () => {
     expect(out.stdout).toContain(
       'secrets:     OLD expired 2026-10-20, NPM_TOKEN expires 2026-11-05\n',
     );
+  });
+});
+
+describe('pipeline disable and enable', () => {
+  const disabled = {
+    reason: 'Parked while it is not developed',
+    by: 'oliver',
+    at: '2026-10-28T11:00:00Z',
+    enableAt: '2026-11-27T12:00:00Z',
+    skippedCount: 3,
+    skipped: [
+      {
+        kind: 'push' as const,
+        trigger: 'push',
+        at: '2026-10-28T11:30:00Z',
+        detail: 'abcdef1234567890',
+      },
+    ],
+  };
+
+  test('disable sends the reason and --until from now; the reason is required', async () => {
+    const { fetch, requests } = fakeFetch((req) =>
+      req.method === 'POST' ? { body: disabled } : { body: [alpha()] },
+    );
+    const result = await pl(
+      ['pipeline', 'disable', 'alpha', '--reason', disabled.reason, '--until', '30d'],
+      { fetch },
+    );
+    expect(result.code).toBe(0);
+    expect(requests[1]!.path).toBe(`/api/pipelines/${ID}/disable`);
+    expect(requests[1]!.body).toEqual({
+      reason: disabled.reason,
+      enableAt: '2026-11-27T12:00:00.000Z',
+    });
+    expect(result.stdout).toContain('Disabled pipeline alpha until');
+
+    const missing = await pl(['pipeline', 'disable', 'alpha'], { fetch });
+    expect(missing.code).not.toBe(0);
+    expect(missing.stderr).toContain('--reason is required');
+  });
+
+  test.each([
+    ['2w', '2026-11-11T12:00:00.000Z'],
+    ['90m', '2026-10-28T13:30:00.000Z'],
+    ['2027-01-25', '2027-01-25T00:00:00.000Z'],
+  ])('--until %s', (text, iso) => {
+    expect(parseUntil(text, new Date('2026-10-28T12:00:00Z')).toISOString()).toBe(iso);
+  });
+
+  test('--until refuses the past and nonsense', () => {
+    const now = new Date('2026-10-28T12:00:00Z');
+    expect(() => parseUntil('2020-01-01', now)).toThrow('is not in the future');
+    expect(() => parseUntil('soon', now)).toThrow('--until must be');
+  });
+
+  test('list and health say Disabled, why, by whom and until when', async () => {
+    const pipeline = alpha({ health: health({ status: 'Disabled', disabled }) });
+    const { fetch } = fakeFetch((req) =>
+      req.path === '/api/pipelines' ? { body: [pipeline] } : { body: pipeline.health },
+    );
+    const list = await pl(['pipeline', 'list'], { fetch });
+    expect(list.stdout).toContain('DISABLED');
+    expect(list.stdout).toContain('Parked while it is not developed (by oliver');
+    const h = await pl(['pipeline', 'health', 'alpha'], { fetch });
+    expect(h.stdout).toContain('status:      Disabled');
+    expect(h.stdout).toContain('disabled:    Parked while it is not developed');
+    expect(h.stdout).toContain('skipped:     3 (newest: push abcdef1)');
+  });
+
+  test('enable reports what was skipped and points at --push', async () => {
+    const { fetch, requests } = fakeFetch((req) =>
+      req.path === '/api/pipelines'
+        ? { body: [alpha()] }
+        : req.method === 'POST'
+          ? { body: null }
+          : { body: health({ status: 'Disabled', disabled }) },
+    );
+    const result = await pl(['pipeline', 'enable', 'alpha'], { fetch });
+    expect(result.code).toBe(0);
+    expect(requests.at(-1)!.body).toEqual({ push: false });
+    expect(result.stdout).toContain('Enabled pipeline alpha.');
+    expect(result.stdout).toContain(
+      '`pl pipeline enable alpha --push` runs the branch head.',
+    );
+  });
+
+  test('disable-history lists who did what', async () => {
+    const { fetch } = fakeFetch((req) =>
+      req.path === '/api/pipelines'
+        ? { body: [alpha()] }
+        : {
+            body: [
+              {
+                change: 'enabled',
+                by: 'enable-at',
+                at: '2026-11-27T12:00:00Z',
+                reason: null,
+                enableAt: null,
+                skippedCount: 3,
+              },
+              {
+                change: 'disabled',
+                by: 'oliver',
+                at: disabled.at,
+                reason: disabled.reason,
+                enableAt: disabled.enableAt,
+                skippedCount: null,
+              },
+            ],
+          },
+    );
+    const result = await pl(['pipeline', 'disable-history', 'alpha'], { fetch });
+    expect(result.stdout).toContain('enable-at');
+    expect(result.stdout).toContain('Parked while it is not developed');
   });
 });

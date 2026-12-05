@@ -133,7 +133,7 @@ export class PipelineListView extends LitElement {
       }
 
       .section {
-        margin: 1.25rem 0 0.6rem;
+        margin: 0 0 0.6rem;
         font-size: 0.8rem;
         font-weight: 600;
         letter-spacing: 0.06em;
@@ -141,8 +141,8 @@ export class PipelineListView extends LitElement {
         color: var(--color-text-muted);
       }
 
-      .section:first-of-type {
-        margin-top: 0;
+      .rows + .section {
+        margin-top: 1.25rem;
       }
 
       @media (max-width: 640px) {
@@ -445,18 +445,35 @@ export class PipelineListView extends LitElement {
     `;
   }
 
+  /** Favorites, other pipelines, then disabled ones (most recently disabled first). */
   private _renderLists() {
-    const starred = this._pipelines.filter((p) => this._favorites.has(p.id ?? ''));
     const rows = (list: Pipeline[]) =>
       html`<div class="rows">${list.map((p) => this._renderRow(p))}</div>`;
-    if (!starred.length) return rows(this._pipelines);
-    const rest = this._pipelines.filter((p) => !this._favorites.has(p.id ?? ''));
-    return html`<h3 class="section">Favorites</h3>
-      ${rows(starred)}
-      ${rest.length
-        ? html`<h3 class="section">Other pipelines</h3>
-            ${rows(rest)}`
-        : nothing}`;
+    const active = this._pipelines.filter((p) => !p.health?.disabled);
+    const disabled = this._pipelines
+      .filter((p) => p.health?.disabled)
+      .sort(
+        (a, b) =>
+          Date.parse(b.health?.disabled?.at ?? '') -
+          Date.parse(a.health?.disabled?.at ?? ''),
+      );
+    const starred = active.filter((p) => this._favorites.has(p.id ?? ''));
+    const rest = active.filter((p) => !this._favorites.has(p.id ?? ''));
+    const top = starred.length
+      ? html`<h3 class="section">Favorites</h3>
+          ${rows(starred)}
+          ${rest.length
+            ? html`<h3 class="section">Other pipelines</h3>
+                ${rows(rest)}`
+            : nothing}`
+      : rest.length
+        ? rows(rest)
+        : nothing;
+    return html`${top}
+    ${disabled.length
+      ? html`<h3 class="section">Disabled pipelines</h3>
+          ${rows(disabled)}`
+      : nothing}`;
   }
 
   private _renderRow(p: Pipeline) {

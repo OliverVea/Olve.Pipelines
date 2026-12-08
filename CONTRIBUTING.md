@@ -73,6 +73,7 @@ cd src/spec && bun install && bun run build                    # The contract al
 cd src/sdk && bun install && bun run check                         # SDK: prettier, type-check, compile-fail cases, runtime tests
 cd src/frontend && npm install && npm run build                    # Frontend (tsc + vite)
 cd src/cli && bun install && bun test                              # pl (src/cli/README.md)
+cd src/olve && bun install && bun test                             # olve, the shared sign-in (src/olve/README.md)
 ```
 
 The server build compiles the contract when it changed (Olve.TypeSpec's `TypeSpecContract` target:

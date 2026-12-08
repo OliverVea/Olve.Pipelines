@@ -117,6 +117,8 @@ public class CliDistributionTests
     [Test]
     [Arguments("pl-linux-x64", true)]
     [Arguments("pl-win-x64.exe", true)]
+    [Arguments("olve-linux-x64", true)]
+    [Arguments("olve-win-x64.exe", true)]
     [Arguments("output.json", false)]
     [Arguments("../pl-linux-x64", false)]
     public async Task OnlyAllowListedAssetsResolve(string asset, bool allowed)

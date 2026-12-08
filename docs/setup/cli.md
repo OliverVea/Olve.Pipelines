@@ -19,6 +19,8 @@ pl --version                                                                    
 Every instance also serves the `pl` it was deployed with, which always matches its API: the same
 scripts from the instance (`curl -fsSL https://<instance>/install.sh | sh`), or the binaries alone at
 `/download/pl-linux-x64` and `/download/pl-win-x64.exe` (single executables; nothing else to install).
+The scripts also install `olve`, the shared sign-in of the Olve CLIs (`/download/olve-linux-x64`,
+`/download/olve-win-x64.exe`).
 `PL_API_URL` makes the repo's script fetch from an instance. From source (needs Bun):
 `cd src/spec && bun install && bun run build`, then `cd src/cli && bun install && bun run build`
 (writes `artifacts/cli/pl`).
@@ -37,6 +39,12 @@ command (the profile's token is sent only to the server it logged in to), `--tok
 directly. There is no default instance: without a URL from any of them, a command that calls the API
 asks for one. Global flags and options (`--profile`, `--api-url`, `--token`, `--json`, `--verbose`) may come
 before or after the command.
+
+An instance whose OIDC authority is the central Dex (`https://auth.ovea.pro/dex`, beta
+`https://auth-beta.ovea.pro/dex`) has no `pl` login of its own: `pl login` records it in the profile and in
+the shared Olve session (`~/.olve`), and says to run `olve login` until that session covers it. Commands
+then use a token `olve`'s session mints for Olve.Pipelines alone; `olve logout` signs out. An instance
+with its bundled Dex keeps its own `pl login`.
 
 Exit codes: `0` success, `1` the operation failed, `2` usage error (unknown command or option, missing
 argument), `130` cancelled with Ctrl-C; `pl wait` adds its own (below).

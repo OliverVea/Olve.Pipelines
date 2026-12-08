@@ -39,6 +39,7 @@ export const CliBinary = model(
   z.object({
     version: z.string(),
     binary: fileRef(),
+    olve: fileRef(),
   }),
 );
 
@@ -48,6 +49,8 @@ export const CliRelease = model(
     version: z.string(),
     linuxX64: fileRef(),
     winX64: fileRef(),
+    olveLinuxX64: fileRef().optional(),
+    olveWinX64: fileRef().optional(),
   }),
 );
 

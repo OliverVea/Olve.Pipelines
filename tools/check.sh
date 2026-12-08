@@ -28,7 +28,7 @@ prettier=src/sdk/node_modules/.bin/prettier
 TS_GLOBS=("src/sdk/src/**/*.ts" "src/sdk/tests/**/*.ts" "src/sdk/scripts/*.ts" ".pipelines/**/*.ts")
 
 # ── which projects changed ──
-declare -A want=([sdk]=1 [pipelines]=1 [frontend]=1 [spec]=1 [cli]=1 [dotnet]=1)
+declare -A want=([sdk]=1 [pipelines]=1 [frontend]=1 [spec]=1 [cli]=1 [olve]=1 [dotnet]=1)
 if [ $changed = 1 ]; then
   base=$(git rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' 2>/dev/null || echo origin/main)
   files=$( { git diff --name-only "$base" -- ; git ls-files --others --exclude-standard; } | sort -u)
@@ -40,6 +40,7 @@ if [ $changed = 1 ]; then
       src/deploy/compose/deployer/*) want[deployer]=1 ;;
       src/frontend/*) want[frontend]=1; want[spec]=1 ;;
       src/cli/*) want[cli]=1; want[spec]=1 ;;
+      src/olve/*) want[olve]=1; want[cli]=1; want[spec]=1 ;;
       src/client/*) want[frontend]=1; want[cli]=1; want[spec]=1 ;;
       src/spec/*) want[spec]=1; want[frontend]=1; want[cli]=1; want[dotnet]=1 ;;
       src/*|tools/*|Directory.*|global.json|*.slnx) want[dotnet]=1 ;;
@@ -55,6 +56,7 @@ fi
 [ -x "$prettier" ] || { echo "src/sdk/node_modules missing: run (cd src/sdk && bun install)" >&2; exit 2; }
 [ -z "${want[frontend]:-}" ] || [ -d src/frontend/node_modules ] || { echo "src/frontend/node_modules missing: run (cd src/frontend && npm install)" >&2; exit 2; }
 [ -z "${want[cli]:-}" ] || [ -d src/cli/node_modules ] || { echo "src/cli/node_modules missing: run (cd src/cli && bun install)" >&2; exit 2; }
+[ -z "${want[olve]:-}" ] || [ -d src/olve/node_modules ] || { echo "src/olve/node_modules missing: run (cd src/olve && bun install)" >&2; exit 2; }
 
 run() { # run <name> <command...>
   local name=$1; shift
@@ -92,6 +94,7 @@ if [ $fix = 1 ]; then
   [ -z "${want[sdk]:-}${want[pipelines]:-}" ] || { "$prettier" --write "${TS_GLOBS[@]}" >/dev/null; (cd src/sdk && bun scripts/gen-manifest-schema.ts >/dev/null); }
   [ -z "${want[frontend]:-}" ] || (cd src/frontend && npm run -s format >/dev/null && npx eslint --fix src/ >/dev/null) || true
   [ -z "${want[cli]:-}" ] || (cd src/cli && bun run format >/dev/null) || true
+  [ -z "${want[olve]:-}" ] || (cd src/olve && bun run format >/dev/null) || true
   [ -z "${want[dotnet]:-}" ] || dotnet format Olve.Pipelines.slnx --no-restore -v quiet
 fi
 
@@ -128,6 +131,10 @@ if [ -n "${want[cli]:-}" ]; then
   run "cli: prettier"                bash -c 'cd src/cli && bun run format:check'
   run "cli: typecheck"                 bash -c 'cd src/cli && bun run typecheck'
   [ $full = 0 ] || run "cli: tests"    bash -c 'cd src/cli && bun test'
+fi
+# The shared sign-in's CLI, copied from Olve.Template.Api (src/olve/README.md).
+if [ -n "${want[olve]:-}" ]; then
+  run "olve: prettier + typecheck + tests" bash -c 'cd src/olve && bun run format:check && bun run typecheck && bun run test'
 fi
 if [ -n "${want[dotnet]:-}" ]; then
   run "dotnet: build"                  dotnet build Olve.Pipelines.slnx --nologo -v quiet

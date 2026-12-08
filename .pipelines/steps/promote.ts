@@ -60,7 +60,9 @@ export const promote = implement(
     if (!token) throw new Error('GHCR_TOKEN is not set');
     const image = publish.server.release[0]?.repository ?? server.repository;
     const lines = [
-      `\`pl\` ${cli.version}: \`pl-linux-x64\` and \`pl-win-x64.exe\` below.`,
+      cli.olveLinuxX64
+        ? `\`pl\` ${cli.version}: \`pl-linux-x64\` and \`pl-win-x64.exe\` below, with \`olve\` (the shared sign-in) beside them.`
+        : `\`pl\` ${cli.version}: \`pl-linux-x64\` and \`pl-win-x64.exe\` below.`,
       '',
       `- Server image: \`${image}:${server.tag}\` (\`${server.digest}\`)`,
       ...(sdk ? [`- SDK: \`${sdk.name}@${sdk.version}\` on npm`] : []),
@@ -74,7 +76,11 @@ export const promote = implement(
       name: `Olve.Pipelines ${cli.version}`,
       body: lines.join('\n'),
       prerelease: github.prerelease,
-      assets: [await ctx.files.fetch(cli.linuxX64), await ctx.files.fetch(cli.winX64)],
+      assets: await Promise.all(
+        [cli.linuxX64, cli.winX64, cli.olveLinuxX64, cli.olveWinX64]
+          .filter((f) => f !== undefined)
+          .map((f) => ctx.files.fetch(f)),
+      ),
     });
   },
 );

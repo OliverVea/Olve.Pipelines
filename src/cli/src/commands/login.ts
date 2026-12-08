@@ -13,8 +13,15 @@ import {
   type Discovery,
   type TokenSet,
 } from '../auth/oidc';
+import {
+  isSharedIssuer,
+  loginCommandFor,
+  normalizeIssuer,
+  noteAudience,
+  sessionPath,
+} from '../../../olve/src/session';
 import { renderQr } from '../auth/terminal-qr';
-import { CliError } from '../errors';
+import { CliError, ExitCode } from '../errors';
 import { saveProfile, type LoginFlow } from '../profiles';
 import type { Command, CommandContext } from '../registry';
 
@@ -46,7 +53,12 @@ several logins side by side (the profile is 'default' unless given), e.g.
 Then \`pl pipeline list --profile beta\`; \`pl profile list\` shows them.
 
 A profile remembers its instance and the flow its last login forced, so logging in again
-needs only \`pl login --profile beta\`; a new --api-url, --device or --browser replaces them.`,
+needs only \`pl login --profile beta\`; a new --api-url, --device or --browser replaces them.
+
+An instance that signs in through the central Dex (its OIDC authority is that Dex,
+e.g. https://auth.ovea.pro/dex) uses the shared Olve session instead: \`pl login\` records
+the instance in the profile and in ~/.olve, and says to run \`olve login\` when that session
+does not cover the instance yet. pl then takes its tokens from \`olve\`'s session.`,
   async run(ctx) {
     const frontend = await call(instanceFrontendConfig({ client: ctx.api }));
     if (!frontend.oidcAuthority || !frontend.oidcClientId) {
@@ -63,6 +75,8 @@ needs only \`pl login --profile beta\`; a new --api-url, --device or --browser r
           : 'This server exposes no frontend OIDC config (Auth:FrontendAuthority/Audience unset) — cannot log in. Use --token instead.',
       );
     }
+    if (isSharedIssuer(frontend.oidcAuthority, ctx.env))
+      return sharedLogin(ctx, frontend.oidcAuthority, frontend.oidcClientId);
     const scope = `${frontend.oidcScopes || DEFAULT_SCOPES} offline_access`;
     const discovery = await discover(ctx.fetch, frontend.oidcAuthority);
 
@@ -111,6 +125,34 @@ needs only \`pl login --profile beta\`; a new --api-url, --device or --browser r
     });
   },
 };
+
+/**
+ * An instance on the central Dex: the profile points at the shared Olve session, which `olve login`
+ * owns. Records the instance there, so the next `olve login` covers it.
+ */
+function sharedLogin(ctx: CommandContext, authority: string, clientId: string): void {
+  const issuer = normalizeIssuer(authority);
+  ctx.profile.apiUrl = ctx.apiUrl;
+  ctx.profile.shared = { issuer, audience: clientId };
+  ctx.profile.auth = null;
+  saveProfile(ctx.configPath, ctx.profile);
+  const { covered, user } = noteAudience(sessionPath(ctx.env), issuer, clientId);
+  const login = loginCommandFor(issuer);
+  ctx.out.emit(
+    { apiUrl: ctx.apiUrl, authority: issuer, shared: true, covered, user },
+    () => {
+      if (covered)
+        ctx.out.line(
+          `${ctx.apiUrl} signs in through the Olve session for ${issuer}; signed in${user ? ` as ${user}` : ''}.`,
+        );
+    },
+  );
+  if (covered) return;
+  ctx.stderr(
+    `${ctx.apiUrl} signs in through the Olve session for ${issuer}, which does not cover it yet. Run \`${login}\`.`,
+  );
+  ctx.exitCode = ExitCode.Failure;
+}
 
 /** Authorization code + PKCE with the redirect to a loopback listener on one of the allowed ports. */
 async function browserFlow(

@@ -1,3 +1,4 @@
+import { rmSync } from 'node:fs';
 import { cells, implement, step } from '@olivervea/pipelines';
 import { CLI_FILES, OLVE_FILES } from './build-cli';
 import { PUBLISH, REGISTRY_SECRETS } from '../config';
@@ -21,14 +22,17 @@ export const publishCli = implement(
     const release = async (platform: keyof typeof CLI_FILES) => {
       const build = builds.find((b) => `${b.cell.os}-${b.cell.arch}` === platform);
       if (!build) throw new Error(`build-cli has no ${platform} cell`);
-      const file = await ctx.output.file(await ctx.files.fetch(build.output.binary), {
-        name: CLI_FILES[platform],
-      });
+      // Each binary is ~100 MB and the step's scratch space ~1 GiB: drop a fetched copy once it is re-emitted.
+      const emit = async (ref: typeof build.output.binary, name: string) => {
+        const fetched = await ctx.files.fetch(ref);
+        const file = await ctx.output.file(fetched, { name });
+        rmSync(fetched, { force: true });
+        return file;
+      };
+      const file = await emit(build.output.binary, CLI_FILES[platform]);
       if (file.sha256 !== build.output.binary.sha256)
         throw new Error(`the released ${CLI_FILES[platform]} differs from the build`);
-      const olve = await ctx.output.file(await ctx.files.fetch(build.output.olve), {
-        name: OLVE_FILES[platform],
-      });
+      const olve = await emit(build.output.olve, OLVE_FILES[platform]);
       if (olve.sha256 !== build.output.olve.sha256)
         throw new Error(`the released ${OLVE_FILES[platform]} differs from the build`);
       return { version: build.output.version, file, olve };

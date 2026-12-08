@@ -86,7 +86,7 @@ services:
         condition: service_completed_successfully
 
   dex:
-    image: dexidp/dex:v2.43.1
+    image: dexidp/dex:v2.45.1
     network_mode: service:edge
     command: ["dex", "serve", "/etc/dex/dex.yaml"]
     volumes:

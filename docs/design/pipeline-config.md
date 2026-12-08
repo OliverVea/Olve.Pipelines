@@ -476,7 +476,7 @@ Dex client credentials for telemetry (§12).
 
 **Since (2026-10-26).** The server enforces `allow` (`Auth:Allow:*`, 403 outside it). The chart
 bundles Dex (`dex.*`, off by default; on in the prod and beta overlays) served under
-`https://<host>/dex`: `dexidp/dex:v2.43.1`, sqlite on a kept 1Gi PVC, a GitHub connector whose
+`https://<host>/dex`: `dexidp/dex:v2.45.1`, sqlite on a kept 1Gi PVC, a GitHub connector whose
 credentials come from the Secret `olve-pipelines-dex`, one public client `olve-pipelines` with
 redirect URIs `https://<host>/callback` and `/device/callback`. Two gaps: a public client with
 listed redirect URIs rejects `pl`'s random loopback port, so only `pl login --device` works against

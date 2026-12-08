@@ -105,7 +105,9 @@ garage:
 # GitHub app credentials come from githubSecret (keys github-client-id, github-client-secret).
 dex:
   enabled: false
-  image: "dexidp/dex:v2.43.1"
+  # v2.45.1, not v2.46.x: v2.46.0 and v2.46.1 hang the token endpoint on the second refresh with sqlite
+  # storage (dexidp/dex#5017).
+  image: "dexidp/dex:v2.45.1"
   issuer: ""
   clientId: olve-pipelines
   githubSecret: olve-pipelines-dex

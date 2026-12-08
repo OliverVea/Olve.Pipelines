@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   checkSpa,
+  config,
   httpHealthCheck,
   implement,
   model,
@@ -30,6 +31,7 @@ import { recordConfigRefs } from '../../src/core/config-refs.ts';
 import { chartDependencies, helmPullCommand } from '../../src/library/helm-deploy-ssh.ts';
 import {
   BUILD_RECIPE,
+  buildRecipe,
   contentTagOf,
   dockerConfigJson,
   KANIKO_BUILD_FLAGS,
@@ -2439,5 +2441,126 @@ describe('testHandler', () => {
     ).rejects.toThrow(
       'testHandler expects implement(…): a step that carries its implementation',
     );
+  });
+});
+
+describe('steps.imageBuild: build args', () => {
+  const k = () => {
+    const tree = tmp('kaniko-args-tree');
+    writeFileSync(join(tree, 'Dockerfile'), 'FROM scratch\nARG VERSION\n');
+    const calls: string[][] = [];
+    const exec: Ctx['exec'] = async (argv) => {
+      calls.push([...argv]);
+      if (argv[0] === '/kaniko/executor') {
+        const flag = (n: string) =>
+          argv.find((a) => a.startsWith(`--${n}=`))?.slice(n.length + 3);
+        const tarPath = flag('tar-path');
+        if (tarPath) writeFileSync(tarPath, 'image tar');
+        writeFileSync(flag('digest-file')!, 'sha256:' + 'cd'.repeat(32));
+      }
+    };
+    const http = {
+      fetch: async (_: string, init?: RequestInit) =>
+        new Response(init?.method === 'HEAD' ? null : '{}', {
+          status: init?.method === 'HEAD' ? 404 : 200,
+        }),
+    } as unknown as Ctx['http'];
+    return { tree, calls, ctx: { exec, http, files: { fetch: async () => tree } } };
+  };
+  const argsOf = (calls: string[][]) =>
+    calls
+      .find((c) => c[0] === '/kaniko/executor')!
+      .filter((a) => a.startsWith('--build-arg'));
+  const base = {
+    name: 'build',
+    description: '',
+    repository: 'app',
+    registryMap: {},
+  } as const;
+
+  // Catches: a pipeline without build args building differently, or its manifest changing (a new step version).
+  test('without them, the settings and the kaniko command are as before', async () => {
+    const step = steps.imageBuild(base);
+    expect(settingsOf(step)).toEqual({ repository: 'app' });
+    const kk = k();
+    await testHandler(step, { source }, { ctx: kk.ctx });
+    expect(argsOf(kk.calls)).toEqual([]);
+  });
+
+  test('buildArgs and versionArg reach kaniko; versionArg gets the run version', async () => {
+    const step = steps.imageBuild({
+      ...base,
+      buildArgs: { CHANNEL: 'beta' },
+      versionArg: 'VERSION',
+    });
+    expect(settingsOf(step)).toEqual({
+      repository: 'app',
+      buildArgs: { CHANNEL: 'beta' },
+      versionArg: 'VERSION',
+    });
+    const kk = k();
+    const r = await testHandler(step, { source }, { ctx: kk.ctx });
+    expect(r.status).toBe('succeeded');
+    expect(argsOf(kk.calls)).toEqual([
+      '--build-arg=CHANNEL=beta',
+      '--build-arg=VERSION=0.0.0-test',
+    ]);
+  });
+
+  test('buildArgs may come from config', async () => {
+    const BUILD = config(
+      'build',
+      'Build args.',
+      z.object({ args: z.record(z.string(), z.string()) }),
+    );
+    const step = steps.imageBuild({ ...base, buildArgs: BUILD.args });
+    const kk = k();
+    await testHandler(
+      step,
+      { source },
+      {
+        ctx: kk.ctx,
+        config: { build: { args: { CHANNEL: 'prod' } } },
+      },
+    );
+    expect(argsOf(kk.calls)).toEqual(['--build-arg=CHANNEL=prod']);
+  });
+
+  test.each<[string, Record<string, unknown>, string]>([
+    [
+      'versionArg with contentTag',
+      {
+        repository: 'registry.example.com/app',
+        push: true,
+        contentTag: true,
+        versionArg: 'VERSION',
+      },
+      "imageBuild 'build': versionArg changes every run, so it can't go with contentTag",
+    ],
+    [
+      'versionArg also in buildArgs',
+      { buildArgs: { VERSION: 'x' }, versionArg: 'VERSION' },
+      "imageBuild 'build': versionArg 'VERSION' is also in buildArgs; give it once",
+    ],
+    [
+      'an invalid ARG name',
+      { buildArgs: { 'NOT-AN-ARG': 'x' } },
+      "imageBuild 'build': build arg 'NOT-AN-ARG' is not a valid ARG name",
+    ],
+  ])('refused: %s', (_, def, error) => {
+    expect(() => steps.imageBuild({ ...base, ...def } as never)).toThrow(error);
+  });
+
+  // Catches: a content-tagged image reused across different build args, or every existing tag changing.
+  test('contentTag: build args change the tag; none leaves it as it was', () => {
+    const dir = tmp('content-tag-args');
+    writeFileSync(join(dir, 'Dockerfile'), 'FROM scratch\n');
+    const tagOf = (args?: Record<string, string>) =>
+      contentTagOf(dir, tmp('content-tag-args-work'), buildRecipe(args));
+    expect(buildRecipe()).toBe(BUILD_RECIPE);
+    expect(buildRecipe({})).toBe(BUILD_RECIPE);
+    expect(tagOf({ A: '1' })).not.toBe(tagOf());
+    expect(tagOf({ A: '1' })).not.toBe(tagOf({ A: '2' }));
+    expect(tagOf({ A: '1', B: '2' })).toBe(tagOf({ B: '2', A: '1' }));
   });
 });

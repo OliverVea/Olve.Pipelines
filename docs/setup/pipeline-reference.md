@@ -286,7 +286,7 @@ a step only one pipeline needs stays a custom step there.
 | Step | Image | Input → output | Config |
 |---|---|---|---|
 | `steps.gitHubSource` | `alpine:3.22` | `{ repo: "owner/name", sha }` (plain schema: **needs a mapper**) → `Source` | `token?: Secret` (private repos; raises the rate limit), `apiUrl?` (GitHub Enterprise) |
-| `steps.imageBuild` | `gcr.io/kaniko-project/executor:v1.24.0-debug`, pinned by digest | `{ source: Source }` → `BuiltImage`, or `PushedImage` with `push` | `repository`, `context?` (dir in the source with the `Dockerfile`), `push?`, `contentTag?` (with `push`), `registryMap?` (base-image pull-through caches; none by default), `cacheRepo?` (layer cache: unchanged layers are reused; default `<repository>/cache` with `push`, none for a tarball, `false` = off), `stallTimeoutSeconds?` (default 300, 0 = off), `retries?`, `registryAuth?` (`{ username, password: Secret }`, or a config reference whose password is a `secretRef` named in `secrets`), `insecureRegistry?`, `secrets?`, `enabled?` (false skips the step) |
+| `steps.imageBuild` | `gcr.io/kaniko-project/executor:v1.24.0-debug`, pinned by digest | `{ source: Source }` → `BuiltImage`, or `PushedImage` with `push` | `repository`, `context?` (dir in the source with the `Dockerfile`), `push?`, `contentTag?` (with `push`), `registryMap?` (base-image pull-through caches; none by default), `cacheRepo?` (layer cache: unchanged layers are reused; default `<repository>/cache` with `push`, none for a tarball, `false` = off), `stallTimeoutSeconds?` (default 300, 0 = off), `retries?`, `registryAuth?` (`{ username, password: Secret }`, or a config reference whose password is a `secretRef` named in `secrets`), `insecureRegistry?`, `secrets?`, `enabled?` (false skips the step), `buildArgs?` (kaniko `--build-arg`s), `versionArg?` (a build arg set to the run's version) |
 | `steps.helmDeployOverSsh` | `alpine:3.22` | `{ source: Source, image: BuiltImage }` (per `images`; `PushedImage` with `fromRegistry`) → `HelmRelease` | `host` (`user@host`), `hostKey` (the host's public key, or `false`), `sshKey`, `release`, `namespace`, `chart` (dir in the source), `values?`, `set?`, `images?` (`{}`: the chart alone), `fromRegistry?`, `imageRefs?`, `deployments?`, `rolloutTimeoutSeconds?`, `dependencies?`, `helmWait?`, `atomic?`, `healthUrl?`, `link?` (the public URL the step links to after the deploy); or the target form: `target` (an ssh `deployTarget()` value, with `host` and `hostKey`; its optional `url` is where step pods reach the release, for the health check and `HelmRelease.url`, and its optional `link` the public URL the step links to), `sshKey`, `chart`, `inlineValues?`, `secrets?` (what `secretRef`s in `inlineValues` name), `images?` (`PushedImage`), `imageRefs?` (`optional(PushedImage)`), `deployments?`, `rolloutTimeoutSeconds?`, `healthPath?` |
 | `steps.helmDeployInCluster` | `alpine/helm:4.3.2` | `{ source: Source, image: PushedImage }` (per `images`; `imageRefs` are `optional(PushedImage)`) → `HelmRelease` | `target` (an inCluster `helmTarget()` value; its optional `link` is the public URL the step links to), `chart`, `inlineValues?`, `secrets?`, `images?`, `imageRefs?`, `rolloutTimeoutSeconds?`, `healthPath?`; declares `clusterAccess` |
 | `steps.composeDeploy` | `alpine:3.22` | `{ image: PushedImage }` → `HelmRelease` (`release` = the service, `namespace` = `compose`) | `target` (a compose `deployTarget()` value), `token` (the secret the target's `token` names), `timeoutSeconds?` |
@@ -313,9 +313,18 @@ config are reserved.
   With **`contentTag: true`** the tag is `src-<hash>` of the build context's content and the build
   recipe (the pinned kaniko image and its flags), and the build is skipped when the registry already
   has that tag; the output's `cached` is then `true`. A new SDK that changes the recipe rebuilds each
-  such image once:
+  such image once.
+  **`buildArgs`** passes the Dockerfile's `ARG`s (kaniko `--build-arg`), as literals or a config
+  reference; with `contentTag` they join the hashed recipe. **`versionArg`** names one more build arg
+  that gets the run's version stamp, so the image can report the version it was deployed as
+  (`versionArg: "VERSION"` with `ARG VERSION` in the Dockerfile). It changes every run, so it can't go
+  with `contentTag`:
 
   ```ts
+  export const build = steps.imageBuild({
+    name: "build", description: "…", repository: "registry.example.com/app/api", push: true,
+    versionArg: "VERSION",
+  });
   export const buildFigures = steps.imageBuild({
     name: "build-figures", description: "…", repository: "registry.example.com/app/figure-service",
     context: "services/figure-service", push: true, contentTag: true,

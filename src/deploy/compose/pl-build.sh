@@ -1,11 +1,11 @@
 #!/bin/sh
-# Builds pl from the checkout for /download (pl-linux-x64, pl-win-x64.exe), the way the build-cli step
-# does. Works on a copy so the checkout's node_modules and artifacts/ stay untouched.
+# Builds pl and olve from the checkout for /download (pl-linux-x64, pl-win-x64.exe, olve-linux-x64,
+# olve-win-x64.exe), the way the build-cli step does. Works on a copy so the checkout's node_modules and artifacts/ stay untouched.
 set -eu
 rm -rf /tmp/src
 mkdir -p /tmp/src
 cd /repo
-tar --exclude='*/node_modules' -cf - .prettierrc src/spec src/cli | tar -xf - -C /tmp/src
+tar --exclude='*/node_modules' -cf - .prettierrc src/spec src/cli src/olve | tar -xf - -C /tmp/src
 cd /tmp/src/src/spec
 bun install --frozen-lockfile
 bun run build
@@ -15,5 +15,12 @@ for target in linux-x64:pl-linux-x64 windows-x64:pl-win-x64.exe; do
   bun build src/main.ts --compile --minify --target="bun-${target%%:*}" \
     --define 'process.env.PL_VERSION="0.0.0-local"' --outfile "/dist/${target#*:}"
 done
+cd /tmp/src/src/olve
+bun install --frozen-lockfile
+for target in linux-x64:olve-linux-x64 windows-x64:olve-win-x64.exe; do
+  bun build src/main.ts --compile --minify --target="bun-${target%%:*}" \
+    --define 'process.env.OLVE_VERSION="0.0.0-local"' --outfile "/dist/${target#*:}"
+done
 /dist/pl-linux-x64 --version
-echo "pl built into /dist"
+/dist/olve-linux-x64 --version
+echo "pl and olve built into /dist"

@@ -26,6 +26,8 @@ public static class CliDistribution
     {
         "pl-linux-x64",
         "pl-win-x64.exe",
+        "olve-linux-x64",
+        "olve-win-x64.exe",
     };
 
     /// <summary>The default instance written in <c>install.sh</c> / <c>install.ps1</c>.</summary>

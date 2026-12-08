@@ -72,10 +72,11 @@ See [docs/setup/self-hosting.md](docs/setup/self-hosting.md).
 The `pl` binaries are built and served by this repo's own pipeline — no GitHub Releases.
 
 The `build-cli` step of `.pipelines/pipeline.ts` (image `oven/bun`) checks
-`src/cli` (prettier, tsc, `bun test`) and compiles `pl` with `bun build --compile` for `bun-linux-x64`
-and `bun-windows-x64`, with the run's version stamp defined in (`pl --version`). `publish-cli`
-re-emits both as **output files** (`pl-linux-x64`, `pl-win-x64.exe`; output
-model `CliRelease`). No storage credentials in the step pod: the files travel in the normal result
+`src/cli` and `src/olve` (prettier, tsc, `bun test`) and compiles `pl` and `olve` (the shared sign-in,
+a copy of Olve.Template.Api's) with `bun build --compile` for `bun-linux-x64` and `bun-windows-x64`,
+with the run's version stamp defined in (`pl --version`). `publish-cli` re-emits them as **output
+files** (`pl-linux-x64`, `pl-win-x64.exe`, `olve-linux-x64`, `olve-win-x64.exe`; output model
+`CliRelease`). No storage credentials in the step pod: the files travel in the normal result
 upload into `runs/<p>/<run>/publish-cli/<attempt>/files/`. The app serves the latest successful
 `publish-cli` attempt of the pipeline named by `Distribution__CliPipeline` (`values-v2-prod.yaml`:
 "Olve.Pipelines v2"; unset → 404) anonymously at `GET|HEAD /download/{asset}`

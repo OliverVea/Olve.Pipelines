@@ -1,5 +1,5 @@
 import { cells, implement, step } from '@olivervea/pipelines';
-import { CLI_FILES } from './build-cli';
+import { CLI_FILES, OLVE_FILES } from './build-cli';
 import { PUBLISH, REGISTRY_SECRETS } from '../config';
 import * as M from '../models';
 
@@ -7,7 +7,7 @@ export const publishCli = implement(
   step({
     name: 'publish-cli',
     description:
-      "Releases this run's pl build: the instance serves it at /download once the run is promoted.",
+      "Releases this run's pl and olve builds: the instance serves them at /download once the run is promoted.",
     image: 'alpine:3.22',
     input: { builds: cells(M.CliBinary) },
     output: M.CliRelease,
@@ -26,11 +26,22 @@ export const publishCli = implement(
       });
       if (file.sha256 !== build.output.binary.sha256)
         throw new Error(`the released ${CLI_FILES[platform]} differs from the build`);
-      return { version: build.output.version, file };
+      const olve = await ctx.output.file(await ctx.files.fetch(build.output.olve), {
+        name: OLVE_FILES[platform],
+      });
+      if (olve.sha256 !== build.output.olve.sha256)
+        throw new Error(`the released ${OLVE_FILES[platform]} differs from the build`);
+      return { version: build.output.version, file, olve };
     };
     const linux = await release('linux-x64');
     const windows = await release('windows-x64');
-    ctx.log('released pl', { version: linux.version });
-    return { version: linux.version, linuxX64: linux.file, winX64: windows.file };
+    ctx.log('released pl and olve', { version: linux.version });
+    return {
+      version: linux.version,
+      linuxX64: linux.file,
+      winX64: windows.file,
+      olveLinuxX64: linux.olve,
+      olveWinX64: windows.olve,
+    };
   },
 );

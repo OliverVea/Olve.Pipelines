@@ -7,6 +7,7 @@ import {
   parseArgs,
   unknownOptions,
 } from './args';
+import { OlveSessionError, sessionPath, sessionToken } from '../../olve/src/session';
 import { createApi } from './api';
 import { commands as defaultCommands } from './commands';
 import { CliError, ExitCode, UsageError, describe, isClosedPipe } from './errors';
@@ -179,6 +180,21 @@ export async function run(
       await refreshIfExpiring(path, profile, { fetch: fetchFn, log, now });
 
     const token = async () => {
+      if (resolved.shared) {
+        const { issuer, audience } = resolved.shared;
+        try {
+          const result = await sessionToken(sessionPath(io.env), issuer, audience, {
+            fetch: fetchFn,
+            now,
+            log,
+          });
+          if (!result.ok) throw new CliError(result.problem);
+          return result.token;
+        } catch (error) {
+          if (error instanceof OlveSessionError) throw new CliError(error.message);
+          throw error;
+        }
+      }
       if (!resolved.owned) return resolved.token;
       await refreshIfExpiring(path, profile, { fetch: fetchFn, log, now });
       return resolveToken(parsed, io.env, profile, apiUrl).token;

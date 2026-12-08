@@ -26,6 +26,7 @@ export const profileCommands: Command[] = [
           name: p.name,
           apiUrl: p.apiUrl ?? null,
           loggedIn: !!p.auth?.accessToken,
+          shared: p.shared?.issuer ?? null,
           expiresAt: p.auth?.expiresAt ?? null,
           selected: p.name === selected,
         }));
@@ -42,11 +43,13 @@ export const profileCommands: Command[] = [
             infos.map((i) => [
               (i.selected ? '* ' : '  ') + i.name,
               i.apiUrl ?? '(no instance)',
-              i.loggedIn
-                ? i.expiresAt
-                  ? `yes, token until ${utc(i.expiresAt)}`
-                  : 'yes'
-                : 'no',
+              i.shared
+                ? `olve session (${i.shared})`
+                : i.loggedIn
+                  ? i.expiresAt
+                    ? `yes, token until ${utc(i.expiresAt)}`
+                    : 'yes'
+                  : 'no',
             ]),
           ),
         );

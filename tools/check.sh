@@ -56,7 +56,8 @@ fi
 [ -x "$prettier" ] || { echo "src/sdk/node_modules missing: run (cd src/sdk && bun install)" >&2; exit 2; }
 [ -z "${want[frontend]:-}" ] || [ -d src/frontend/node_modules ] || { echo "src/frontend/node_modules missing: run (cd src/frontend && npm install)" >&2; exit 2; }
 [ -z "${want[cli]:-}" ] || [ -d src/cli/node_modules ] || { echo "src/cli/node_modules missing: run (cd src/cli && bun install)" >&2; exit 2; }
-[ -z "${want[olve]:-}" ] || [ -d src/olve/node_modules ] || { echo "src/olve/node_modules missing: run (cd src/olve && bun install)" >&2; exit 2; }
+# pl imports src/olve/ (its login signs in through olve's signIn), so the cli needs olve's dependencies too.
+[ -z "${want[olve]:-}${want[cli]:-}" ] || [ -d src/olve/node_modules ] || { echo "src/olve/node_modules missing: run (cd src/olve && bun install)" >&2; exit 2; }
 
 run() { # run <name> <command...>
   local name=$1; shift

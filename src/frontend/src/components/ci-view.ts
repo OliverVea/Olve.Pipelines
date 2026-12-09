@@ -203,25 +203,31 @@ export class CiView extends LitElement {
     return html`<tr>
       <td>
         <div class="change">
-          ${href
-            ? html`<a class="title" href=${href} @click=${navClick}>${p.title}</a>`
-            : html`<span class="title">${p.title}</span>`}
+          ${
+            href
+              ? html`<a class="title" href=${href} @click=${navClick}>${p.title}</a>`
+              : html`<span class="title">${p.title}</span>`
+          }
           <span class="branch">#${p.number} · ${p.branch}</span>
         </div>
       </td>
       <td>${ciStatus(pullStatus(p))}</td>
       <td class="hide-phone">${run ? stepStrip(run.steps) : nothing}</td>
       <td class="hide-phone mono">
-        ${run
-          ? commit
-            ? html`<a href=${commit} target="_blank">${shortSha(p.headSha)}</a>`
-            : shortSha(p.headSha)
-          : nothing}
+        ${
+          run
+            ? commit
+              ? html`<a href=${commit} target="_blank">${shortSha(p.headSha)}</a>`
+              : shortSha(p.headSha)
+            : nothing
+        }
       </td>
       <td class="num">
-        ${run && href
-          ? html`<a href=${href} @click=${navClick}><b>#${run.number}</b></a>`
-          : '—'}
+        ${
+          run && href
+            ? html`<a href=${href} @click=${navClick}><b>#${run.number}</b></a>`
+            : '—'
+        }
       </td>
       <td class="hide-phone">
         ${run ? html`<relative-time .value=${run.createdAt}></relative-time>` : nothing}
@@ -281,14 +287,16 @@ export class CiView extends LitElement {
     return html`<tr>
       <td>
         <div class="change">
-          ${run
-            ? html`<a
-                class="title"
-                href=${ciRunPath(this.pipelineId, run.number)}
-                @click=${navClick}
-                >${e.title}</a
-              >`
-            : html`<span class="title">${e.title}</span>`}
+          ${
+            run
+              ? html`<a
+                  class="title"
+                  href=${ciRunPath(this.pipelineId, run.number)}
+                  @click=${navClick}
+                  >${e.title}</a
+                >`
+              : html`<span class="title">${e.title}</span>`
+          }
           <span class="branch">#${e.pull} · ${e.branch}</span>
         </div>
       </td>
@@ -297,24 +305,30 @@ export class CiView extends LitElement {
         ${run && e.state !== 'queued' ? stepStrip(run.steps) : nothing}
       </td>
       <td class="num">
-        ${run && e.state !== 'queued'
-          ? html`<a href=${ciRunPath(this.pipelineId, run.number)} @click=${navClick}
-              ><b>#${run.number}</b></a
-            >`
-          : '—'}
+        ${
+          run && e.state !== 'queued'
+            ? html`<a href=${ciRunPath(this.pipelineId, run.number)} @click=${navClick}
+                ><b>#${run.number}</b></a
+              >`
+            : '—'
+        }
       </td>
       <td class="hide-phone">
-        ${run && e.state !== 'queued'
-          ? html`<relative-time .value=${run.createdAt}></relative-time>`
-          : nothing}
+        ${
+          run && e.state !== 'queued'
+            ? html`<relative-time .value=${run.createdAt}></relative-time>`
+            : nothing
+        }
       </td>
       <td class="why hide-phone">
-        ${why && 'split' in why
-          ? html`after a split of
-              <a href=${ciRunPath(this.pipelineId, why.split)} @click=${navClick}
-                >#${why.split}</a
-              >`
-          : (why?.text ?? nothing)}
+        ${
+          why && 'split' in why
+            ? html`after a split of
+                <a href=${ciRunPath(this.pipelineId, why.split)} @click=${navClick}
+                  >#${why.split}</a
+                >`
+            : (why?.text ?? nothing)
+        }
       </td>
     </tr>`;
   }

@@ -141,15 +141,17 @@ export class StageGraph extends LitElement {
     const rel = this._related(m);
     const vertical = this._orientation === 'vertical';
     return html`${this._bar()}
-    ${vertical
-      ? html`<div class="vflow lv-${this._level}">
-          ${this._rows(m.stages, rel, { n: 0 })}
-        </div>`
-      : html`<div class="flow lv-${this._level}">
-          <div class="scroller">
-            <div class="row">${this._stages(m.stages, rel)}</div>
-          </div>
-        </div>`}
+    ${
+      vertical
+        ? html`<div class="vflow lv-${this._level}">
+            ${this._rows(m.stages, rel, { n: 0 })}
+          </div>`
+        : html`<div class="flow lv-${this._level}">
+            <div class="scroller">
+              <div class="row">${this._stages(m.stages, rel)}</div>
+            </div>
+          </div>`
+    }
     ${this._hovercard()}`;
   }
 
@@ -409,9 +411,9 @@ export class StageGraph extends LitElement {
       role="button"
       tabindex="0"
       data-step=${step.name}
-      aria-label="${step.name}${st ? `, ${statusLabel(st.status)}` : ''}${blocked
-        ? ', blocked'
-        : ''}"
+      aria-label="${step.name}${st ? `, ${statusLabel(st.status)}` : ''}${
+        blocked ? ', blocked' : ''
+      }"
       @mouseenter=${ev.enter}
       @mouseleave=${ev.leave}
       @focus=${ev.enter}
@@ -420,17 +422,21 @@ export class StageGraph extends LitElement {
       @keydown=${ev.key}
     >
       <span class="dot"></span><span class="label">${step.name}</span>
-      ${matrixOf(step)
-        ? html`<span class="cnt" title="cells finished"
-            >${progressOf(
-              st?.cells ??
-                matrixOf(step)!.cells.map(() => ({ status: 'not-run' as const })),
-            )}</span
-          >`
-        : nothing}
-      ${(st?.attemptCount ?? 0) > 1
-        ? html`<span class="att">@${st!.latestAttempt}</span>`
-        : nothing}
+      ${
+        matrixOf(step)
+          ? html`<span class="cnt" title="cells finished"
+              >${progressOf(
+                st?.cells ??
+                  matrixOf(step)!.cells.map(() => ({ status: 'not-run' as const })),
+              )}</span
+            >`
+          : nothing
+      }
+      ${
+        (st?.attemptCount ?? 0) > 1
+          ? html`<span class="att">@${st!.latestAttempt}</span>`
+          : nothing
+      }
       ${blocked ? html`<span class="mark" title="blocked">${LOCK}</span>` : nothing}
     </div>`;
   }
@@ -451,20 +457,24 @@ export class StageGraph extends LitElement {
     const held = st?.heldRuns ?? [];
     return html`<div class="hovercard t-${tone}" role="tooltip">
       <div class="hc-name">
-        ${c.step}${st && st.status !== 'not-run'
-          ? html`<span class="badge">${statusLabel(st.status)}</span>`
-          : nothing}
+        ${c.step}${
+          st && st.status !== 'not-run'
+            ? html`<span class="badge">${statusLabel(st.status)}</span>`
+            : nothing
+        }
       </div>
       <div class="hc-meta">${meta.map((x) => html`<span>${x}</span>`)}</div>
       ${this._hoverCells(c.step, st)}
       ${st?.reason ? html`<div class="reason">${st.reason}</div>` : nothing}
-      ${blocked
-        ? html`<div class="block-note">
-            blocked${held.length
-              ? ` · holding ${held.map((n) => `#${n}`).join(', ')}`
-              : ''}
-          </div>`
-        : nothing}
+      ${
+        blocked
+          ? html`<div class="block-note">
+              blocked${
+                held.length ? ` · holding ${held.map((n) => `#${n}`).join(', ')}` : ''
+              }
+            </div>`
+          : nothing
+      }
     </div>`;
   }
 
@@ -527,59 +537,69 @@ export class StageGraph extends LitElement {
         >
           ${step.name}
         </button>
-        ${st && st.status !== 'not-run'
-          ? st.logsHref
-            ? html`<a
-                class="badge"
-                href=${st.logsHref}
-                @click=${this._link}
-                @keydown=${this._link}
-                >${statusLabel(st.status)}</a
-              >`
-            : html`<span class="badge">${statusLabel(st.status)}</span>`
-          : nothing}
+        ${
+          st && st.status !== 'not-run'
+            ? st.logsHref
+              ? html`<a
+                  class="badge"
+                  href=${st.logsHref}
+                  @click=${this._link}
+                  @keydown=${this._link}
+                  >${statusLabel(st.status)}</a
+                >`
+              : html`<span class="badge">${statusLabel(st.status)}</span>`
+            : nothing
+        }
       </div>
       <div class="meta">
         ${!st || st.status === 'not-run' ? html`<span>never run</span>` : nothing}
         ${st?.runNumber ? this._run(st) : nothing}
-        ${st?.runNumber && at
-          ? html`<span title=${new Date(at).toLocaleString()}
-              >${formatRelative(new Date(at))}</span
-            >`
-          : nothing}
+        ${
+          st?.runNumber && at
+            ? html`<span title=${new Date(at).toLocaleString()}
+                >${formatRelative(new Date(at))}</span
+              >`
+            : nothing
+        }
         ${duration ? html`<span>${duration}</span>` : nothing}
         ${this.stepControls ? this._cancel(step.name, st) : nothing}
         ${this.stepControls ? this._retry(step.name, st) : nothing}
         ${this.stepControls ? this._lock(step.name, blocked) : nothing}
       </div>
-      ${st?.links?.length
-        ? html`<div class="tile-links">${stepLinks(st.links)}</div>`
-        : nothing}
-      ${matrixOf(step)
-        ? html`<matrix-cells
-            compact
-            .matrix=${matrixOf(step)}
-            .cells=${st?.cells ?? null}
-            .step=${step.name}
-            @cell-select=${(e: CustomEvent<{ cell: Record<string, string> }>) => {
-              e.stopPropagation();
-              this._card = null;
-              this.dispatchEvent(
-                new CustomEvent('step-select', {
-                  detail: { step: step.name, cell: e.detail.cell },
-                }),
-              );
-            }}
-          ></matrix-cells>`
-        : nothing}
+      ${
+        st?.links?.length
+          ? html`<div class="tile-links">${stepLinks(st.links)}</div>`
+          : nothing
+      }
+      ${
+        matrixOf(step)
+          ? html`<matrix-cells
+              compact
+              .matrix=${matrixOf(step)}
+              .cells=${st?.cells ?? null}
+              .step=${step.name}
+              @cell-select=${(e: CustomEvent<{ cell: Record<string, string> }>) => {
+                e.stopPropagation();
+                this._card = null;
+                this.dispatchEvent(
+                  new CustomEvent('step-select', {
+                    detail: { step: step.name, cell: e.detail.cell },
+                  }),
+                );
+              }}
+            ></matrix-cells>`
+          : nothing
+      }
       ${st?.reason ? html`<div class="reason">${st.reason}</div>` : nothing}
-      ${blocked
-        ? html`<div class="block-note">
-            blocked${held.length
-              ? ` · holding ${held.map((n) => `#${n}`).join(', ')}`
-              : ''}
-          </div>`
-        : nothing}
+      ${
+        blocked
+          ? html`<div class="block-note">
+              blocked${
+                held.length ? ` · holding ${held.map((n) => `#${n}`).join(', ')}` : ''
+              }
+            </div>`
+          : nothing
+      }
       ${(this.cases?.[step.name] ?? []).map(
         (c) =>
           html`<div class="case" title="picked by the config">

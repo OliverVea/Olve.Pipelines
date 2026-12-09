@@ -156,12 +156,10 @@ function complete(schema: () => JsonSchema | null) {
       if (!values.length) return null;
       return {
         from: ctx.pos - valueMatch[2].length,
-        options: values.map(
-          (v): Completion => ({
-            label: typeof v === 'string' ? v : JSON.stringify(v),
-            type: 'enum',
-          }),
-        ),
+        options: values.map((v): Completion => ({
+          label: typeof v === 'string' ? v : JSON.stringify(v),
+          type: 'enum',
+        })),
       };
     }
     const keyMatch = /^\s*(?:-\s+)?([A-Za-z0-9_$-]*)$/.exec(before);
@@ -171,16 +169,14 @@ function complete(schema: () => JsonSchema | null) {
     if (!props.size) return null;
     return {
       from: ctx.pos - keyMatch[1].length,
-      options: [...props].map(
-        ([name, p]): Completion => ({
-          label: name,
-          apply: `${name}: `,
-          type: 'property',
-          detail:
-            p.default !== undefined ? `default ${JSON.stringify(p.default)}` : undefined,
-          info: typeof p.description === 'string' ? p.description : undefined,
-        }),
-      ),
+      options: [...props].map(([name, p]): Completion => ({
+        label: name,
+        apply: `${name}: `,
+        type: 'property',
+        detail:
+          p.default !== undefined ? `default ${JSON.stringify(p.default)}` : undefined,
+        info: typeof p.description === 'string' ? p.description : undefined,
+      })),
     };
   };
 }

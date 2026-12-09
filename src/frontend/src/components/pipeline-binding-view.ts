@@ -144,16 +144,20 @@ export class PipelineBindingView extends LitElement {
     const b = this._binding;
     return html`
       <pipeline-header .pipelineId=${this.pipelineId} tab="binding"></pipeline-header>
-      ${this._errors.length
-        ? html`<div class="errors" role="alert">
-            ${this._errors.map((e) => html`<p>${e}</p>`)}
-          </div>`
-        : nothing}
-      ${b
-        ? html`${this._renderSource(b)} ${this._renderCredentials(b)}`
-        : this._loaded
-          ? html`<p class="muted">This pipeline isn't bound to a repository.</p>`
-          : html`<p class="muted">Loading…</p>`}
+      ${
+        this._errors.length
+          ? html`<div class="errors" role="alert">
+              ${this._errors.map((e) => html`<p>${e}</p>`)}
+            </div>`
+          : nothing
+      }
+      ${
+        b
+          ? html`${this._renderSource(b)} ${this._renderCredentials(b)}`
+          : this._loaded
+            ? html`<p class="muted">This pipeline isn't bound to a repository.</p>`
+            : html`<p class="muted">Loading…</p>`
+      }
     `;
   }
 
@@ -174,34 +178,42 @@ export class PipelineBindingView extends LitElement {
           Reconcile now
         </button>
       </div>
-      ${s
-        ? html`<p class="status">
-              ${s.reconcileInProgress
-                ? html`Reconciling <code>${shortSha(s.reconcileSha)}</code>…`
-                : s.result === 'Error'
-                  ? html`<span class="bad"
-                        >Reconcile failed at
-                        <code>${shortSha(s.reconcileSha)}</code></span
-                      >
-                      <relative-time .value=${s.lastSyncTime}></relative-time>`
-                  : s.result === 'Success'
-                    ? html`Synced at
-                        <code>${shortSha(s.lastReconciledSha)}</code> (version
-                        ${s.reconciledVersion})
-                        <relative-time .value=${s.lastSyncTime}></relative-time>`
-                    : 'Waiting for the first sync.'}
-            </p>
-            ${s.result === 'Error' && s.problems?.length
-              ? html`<ul class="problems">
-                  ${s.problems.map((x) => html`<li>${x}</li>`)}
-                </ul>`
-              : nothing}
-            ${s.warnings?.length
-              ? html`<ul class="warnings">
-                  ${s.warnings.map((x) => html`<li>${x}</li>`)}
-                </ul>`
-              : nothing}`
-        : nothing}
+      ${
+        s
+          ? html`<p class="status">
+                ${
+                  s.reconcileInProgress
+                    ? html`Reconciling <code>${shortSha(s.reconcileSha)}</code>…`
+                    : s.result === 'Error'
+                      ? html`<span class="bad"
+                            >Reconcile failed at
+                            <code>${shortSha(s.reconcileSha)}</code></span
+                          >
+                          <relative-time .value=${s.lastSyncTime}></relative-time>`
+                      : s.result === 'Success'
+                        ? html`Synced at
+                            <code>${shortSha(s.lastReconciledSha)}</code> (version
+                            ${s.reconciledVersion})
+                            <relative-time .value=${s.lastSyncTime}></relative-time>`
+                        : 'Waiting for the first sync.'
+                }
+              </p>
+              ${
+                s.result === 'Error' && s.problems?.length
+                  ? html`<ul class="problems">
+                      ${s.problems.map((x) => html`<li>${x}</li>`)}
+                    </ul>`
+                  : nothing
+              }
+              ${
+                s.warnings?.length
+                  ? html`<ul class="warnings">
+                      ${s.warnings.map((x) => html`<li>${x}</li>`)}
+                    </ul>`
+                  : nothing
+              }`
+          : nothing
+      }
     </section>`;
   }
 

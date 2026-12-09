@@ -69,48 +69,52 @@ export class AttemptFiles extends LitElement {
 
   render() {
     return html`<h4 class="sheet-h">Files</h4>
-      ${this._error
-        ? html`<p class="error">${this._error}</p>`
-        : this._files === null
-          ? html`<span class="muted">Loading…</span>`
-          : this._files.length === 0
-            ? html`<span class="muted">No files.</span>`
-            : html`<div class="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Path</th>
-                      <th class="num">Size</th>
-                      <th>Modified</th>
-                      <th></th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    ${this._files.map(
-                      (f) =>
-                        html`<tr>
-                          <td class="mono">${f.path}</td>
-                          <td class="num">${formatSize(f.size)}</td>
-                          <td>
-                            ${f.lastModified
-                              ? html`<relative-time
-                                  .value=${f.lastModified}
-                                ></relative-time>`
-                              : ''}
-                          </td>
-                          <td>
-                            <button
-                              class="btn small"
-                              @click=${() => this._download(f.path ?? '')}
-                            >
-                              Download
-                            </button>
-                          </td>
-                        </tr>`,
-                    )}
-                  </tbody>
-                </table>
-              </div>`}`;
+      ${
+        this._error
+          ? html`<p class="error">${this._error}</p>`
+          : this._files === null
+            ? html`<span class="muted">Loading…</span>`
+            : this._files.length === 0
+              ? html`<span class="muted">No files.</span>`
+              : html`<div class="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Path</th>
+                        <th class="num">Size</th>
+                        <th>Modified</th>
+                        <th></th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      ${this._files.map(
+                        (f) =>
+                          html`<tr>
+                            <td class="mono">${f.path}</td>
+                            <td class="num">${formatSize(f.size)}</td>
+                            <td>
+                              ${
+                                f.lastModified
+                                  ? html`<relative-time
+                                      .value=${f.lastModified}
+                                    ></relative-time>`
+                                  : ''
+                              }
+                            </td>
+                            <td>
+                              <button
+                                class="btn small"
+                                @click=${() => this._download(f.path ?? '')}
+                              >
+                                Download
+                              </button>
+                            </td>
+                          </tr>`,
+                      )}
+                    </tbody>
+                  </table>
+                </div>`
+      }`;
   }
 }
 

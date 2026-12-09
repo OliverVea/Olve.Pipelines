@@ -331,49 +331,55 @@ export class PipelineDetailView extends LitElement {
         </button>
       </pipeline-header>
 
-      ${this._triggerOpen && (this._rerunOf === null || this._rerunInput)
-        ? html`<section class="panel">
-            <trigger-panel
-              .initial=${this._rerunInput}
-              .rerunOf=${this._rerunOf}
-              .pipelineId=${this.pipelineId}
-              .manifest=${this._active?.manifest ?? null}
-              .versionNumber=${currentVersion(this._activation)}
-              @close=${() => this._closeTrigger()}
-            ></trigger-panel>
-          </section>`
-        : nothing}
+      ${
+        this._triggerOpen && (this._rerunOf === null || this._rerunInput)
+          ? html`<section class="panel">
+              <trigger-panel
+                .initial=${this._rerunInput}
+                .rerunOf=${this._rerunOf}
+                .pipelineId=${this.pipelineId}
+                .manifest=${this._active?.manifest ?? null}
+                .versionNumber=${currentVersion(this._activation)}
+                @close=${() => this._closeTrigger()}
+              ></trigger-panel>
+            </section>`
+          : nothing
+      }
 
       <section class="graph">
-        ${this._effective && !this._effective.ok
-          ? html`<p class="muted">
-              v${this._active?.number} branches on config, and the current config doesn't
-              pick its branches: ${this._effective.reason}
-            </p>`
-          : nothing}
-        ${m
-          ? html`<stage-graph
-              .manifest=${m}
-              .cases=${this._effective?.ok ? this._effective.cases : null}
-              .states=${states}
-              .blocked=${this._blocked}
-              .selected=${sheet ? this._step : ''}
-              stepControls
-              @block-toggle=${(e: CustomEvent<{ step: string; block: boolean }>) =>
-                this._setBlocked(e.detail.step, e.detail.block)}
-              @step-retry=${(e: CustomEvent<{ step: string }>) =>
-                this._retry(e.detail.step)}
-              @step-cancel=${(e: CustomEvent<{ step: string }>) =>
-                this._cancel(e.detail.step)}
-              @step-select=${(e: CustomEvent<{ step: string }>) =>
-                this._select(e.detail.step)}
-            ></stage-graph>`
-          : this._loaded
+        ${
+          this._effective && !this._effective.ok
             ? html`<p class="muted">
-                No active version yet. One appears once reconcile has described the
-                pipeline.
+                v${this._active?.number} branches on config, and the current config
+                doesn't pick its branches: ${this._effective.reason}
               </p>`
-            : html`<p class="muted">Loading…</p>`}
+            : nothing
+        }
+        ${
+          m
+            ? html`<stage-graph
+                .manifest=${m}
+                .cases=${this._effective?.ok ? this._effective.cases : null}
+                .states=${states}
+                .blocked=${this._blocked}
+                .selected=${sheet ? this._step : ''}
+                stepControls
+                @block-toggle=${(e: CustomEvent<{ step: string; block: boolean }>) =>
+                  this._setBlocked(e.detail.step, e.detail.block)}
+                @step-retry=${(e: CustomEvent<{ step: string }>) =>
+                  this._retry(e.detail.step)}
+                @step-cancel=${(e: CustomEvent<{ step: string }>) =>
+                  this._cancel(e.detail.step)}
+                @step-select=${(e: CustomEvent<{ step: string }>) =>
+                  this._select(e.detail.step)}
+              ></stage-graph>`
+            : this._loaded
+              ? html`<p class="muted">
+                  No active version yet. One appears once reconcile has described the
+                  pipeline.
+                </p>`
+              : html`<p class="muted">Loading…</p>`
+        }
         ${sheet ? nothing : errors} ${this._renderRetiredBlocks()}
       </section>
       ${sheet ? this._renderSheet(m, states.get(this._step), errors) : nothing}
@@ -398,19 +404,25 @@ export class PipelineDetailView extends LitElement {
       @step-select=${(e: CustomEvent<{ step: string }>) => this._select(e.detail.step)}
     >
       <span slot="actions" style="display:contents">
-        ${st?.logsHref
-          ? html`<a class="btn small" href=${st.logsHref} @click=${navClick}>Logs</a>`
-          : nothing}
-        ${st?.cancellable
-          ? html`<button class="btn small danger" @click=${() => this._cancel(step)}>
-              Cancel
-            </button>`
-          : nothing}
-        ${st?.retryable
-          ? html`<button class="btn small" @click=${() => this._retry(step)}>
-              Rerun
-            </button>`
-          : nothing}
+        ${
+          st?.logsHref
+            ? html`<a class="btn small" href=${st.logsHref} @click=${navClick}>Logs</a>`
+            : nothing
+        }
+        ${
+          st?.cancellable
+            ? html`<button class="btn small danger" @click=${() => this._cancel(step)}>
+                Cancel
+              </button>`
+            : nothing
+        }
+        ${
+          st?.retryable
+            ? html`<button class="btn small" @click=${() => this._retry(step)}>
+                Rerun
+              </button>`
+            : nothing
+        }
         <button class="btn small" @click=${() => this._setBlocked(step, !st?.blocked)}>
           ${st?.blocked ? 'Unblock' : 'Block'}
         </button>
@@ -426,15 +438,17 @@ export class PipelineDetailView extends LitElement {
         <dl class="kv">
           <dt>Run</dt>
           <dd>
-            ${st?.runNumber
-              ? html`<a
-                  href=${st.runHref ?? runPath(this.pipelineId, st.runNumber)}
-                  @click=${navClick}
-                  >#${st.runNumber}${(st.attemptCount ?? 0) > 1
-                    ? `@${st.latestAttempt}`
-                    : ''}</a
-                >`
-              : '—'}
+            ${
+              st?.runNumber
+                ? html`<a
+                    href=${st.runHref ?? runPath(this.pipelineId, st.runNumber)}
+                    @click=${navClick}
+                    >#${st.runNumber}${
+                      (st.attemptCount ?? 0) > 1 ? `@${st.latestAttempt}` : ''
+                    }</a
+                  >`
+                : '—'
+            }
           </dd>
           <dt>${st?.finishedAt ? 'Finished' : 'Started'}</dt>
           <dd><relative-time .value=${at}></relative-time></dd>
@@ -443,32 +457,36 @@ export class PipelineDetailView extends LitElement {
           <dt>Attempts</dt>
           <dd>${st?.attemptCount ?? 0}</dd>
         </dl>
-        ${history[0]?.phases?.active != null
-          ? html`<h4 class="sheet-h">Where the time went</h4>
-              <phase-bar legend .phases=${history[0].phases}></phase-bar>`
-          : nothing}
-        ${history.length
-          ? html`<h4 class="sheet-h">
-                Recent runs
-                <a href=${stepRunsPath(this.pipelineId, step)} @click=${navClick}
-                  >all runs</a
-                >
-              </h4>
-              <div class="hist">
-                ${history.map(
-                  (h) =>
-                    html`<a
-                      href="${runPath(
-                        this.pipelineId,
-                        h.runNumber,
-                      )}?step=${encodeURIComponent(step)}&attempt=${h.attemptNumber}"
-                      title="#${h.runNumber}@${h.attemptNumber} ${statusLabel(h.status)}"
-                      @click=${navClick}
-                      ><span class="cube t-${toneOf(h.status)}"></span
-                    ></a>`,
-                )}
-              </div>`
-          : nothing}
+        ${
+          history[0]?.phases?.active != null
+            ? html`<h4 class="sheet-h">Where the time went</h4>
+                <phase-bar legend .phases=${history[0].phases}></phase-bar>`
+            : nothing
+        }
+        ${
+          history.length
+            ? html`<h4 class="sheet-h">
+                  Recent runs
+                  <a href=${stepRunsPath(this.pipelineId, step)} @click=${navClick}
+                    >all runs</a
+                  >
+                </h4>
+                <div class="hist">
+                  ${history.map(
+                    (h) =>
+                      html`<a
+                        href="${runPath(
+                          this.pipelineId,
+                          h.runNumber,
+                        )}?step=${encodeURIComponent(step)}&attempt=${h.attemptNumber}"
+                        title="#${h.runNumber}@${h.attemptNumber} ${statusLabel(h.status)}"
+                        @click=${navClick}
+                        ><span class="cube t-${toneOf(h.status)}"></span
+                      ></a>`,
+                  )}
+                </div>`
+            : nothing
+        }
       </div>
       ${errors}
     </step-sheet>`;

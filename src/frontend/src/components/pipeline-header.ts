@@ -180,18 +180,22 @@ export class PipelineHeader extends LitElement {
     return html`<div class="line">
         <h2>${this._name}</h2>
         <favorite-star .pipelineId=${this.pipelineId}></favorite-star>
-        ${this._health
-          ? html`<span class="st t-${toneOf(this._health.status)}"
-              ><span class="dot"></span>${statusLabel(this._health.status)}</span
-            >`
-          : nothing}
+        ${
+          this._health
+            ? html`<span class="st t-${toneOf(this._health.status)}"
+                ><span class="dot"></span>${statusLabel(this._health.status)}</span
+              >`
+            : nothing
+        }
         <span class="spacer"></span>
         <slot name="actions"></slot>
         <i class="br"></i>
       </div>
-      ${this._description
-        ? html`<clamped-text class="desc" .text=${this._description}></clamped-text>`
-        : nothing}
+      ${
+        this._description
+          ? html`<clamped-text class="desc" .text=${this._description}></clamped-text>`
+          : nothing
+      }
       ${pipelineTabs(this.pipelineId, this.tab, !!this._binding, !!this._health?.ci)}
       ${this.tab === 'overview' ? this._renderStatus() : nothing}`;
   }
@@ -215,131 +219,153 @@ export class PipelineHeader extends LitElement {
     return html`<div class="status">
         <div class="cell">
           <span class="label">Version</span>
-          ${a.kind === 'active'
-            ? html`<a
-                class="value"
-                href=${versionsPath(this.pipelineId)}
-                @click=${navClick}
-                >v${a.version}</a
-              >`
-            : a.kind === 'draining'
-              ? html`<span class="value warn">v${a.from} → v${a.to}</span>`
-              : html`<span class="value muted">none</span>`}
+          ${
+            a.kind === 'active'
+              ? html`<a
+                  class="value"
+                  href=${versionsPath(this.pipelineId)}
+                  @click=${navClick}
+                  >v${a.version}</a
+                >`
+              : a.kind === 'draining'
+                ? html`<span class="value warn">v${a.from} → v${a.to}</span>`
+                : html`<span class="value muted">none</span>`
+          }
           <span class="sub">${a.kind === 'draining' ? 'switching' : 'active'}</span>
         </div>
         <div class="cell">
           <span class="label">Last run</span>
-          ${last
-            ? html`<a
-                  class="value st t-${toneOf(last.status ?? '')}"
-                  href=${runPath(this.pipelineId, last.number)}
-                  @click=${navClick}
-                  ><span class="dot"></span>#${last.number}</a
-                >
-                <span class="sub"
-                  >${statusLabel(last.status ?? '')} ·
-                  <relative-time
-                    .value=${last.finishedAt ?? last.createdAt}
-                  ></relative-time
-                ></span>`
-            : html`<span class="value muted">none yet</span>`}
+          ${
+            last
+              ? html`<a
+                    class="value st t-${toneOf(last.status ?? '')}"
+                    href=${runPath(this.pipelineId, last.number)}
+                    @click=${navClick}
+                    ><span class="dot"></span>#${last.number}</a
+                  >
+                  <span class="sub"
+                    >${statusLabel(last.status ?? '')} ·
+                    <relative-time
+                      .value=${last.finishedAt ?? last.createdAt}
+                    ></relative-time
+                  ></span>`
+              : html`<span class="value muted">none yet</span>`
+          }
         </div>
-        ${this._critical?.runs?.length
-          ? html`<div class="cell">
-              <span class="label">Critical path</span>
-              <a
-                class="value"
-                href=${criticalPathPath(this.pipelineId)}
-                @click=${navClick}
-                >${formatSeconds(
-                  median(this._critical.runs.map((r) => r.seconds ?? 0)),
-                )}</a
-              >
-              <span class="sub">median of ${this._critical.runs.length} runs</span>
-            </div>`
-          : nothing}
-        ${running || held
-          ? html`<div class="cell">
-              <span class="label">Active</span>
-              <a class="value" href=${runsPath(this.pipelineId)} @click=${navClick}
-                >${running} running</a
-              >
-              <span class="sub ${held ? 'warn' : ''}">${held} held</span>
-            </div>`
-          : nothing}
-        ${pulls
-          ? html`<div class="cell">
-              <span class="label">Pull requests</span>
-              <a
-                class="value st t-${pulls.tone}"
-                href=${ciPath(this.pipelineId)}
-                @click=${navClick}
-                ><span class="dot"></span>${pulls.value}</a
-              >
-              <span class="sub">${pulls.sub}</span>
-            </div>`
-          : nothing}
+        ${
+          this._critical?.runs?.length
+            ? html`<div class="cell">
+                <span class="label">Critical path</span>
+                <a
+                  class="value"
+                  href=${criticalPathPath(this.pipelineId)}
+                  @click=${navClick}
+                  >${formatSeconds(
+                    median(this._critical.runs.map((r) => r.seconds ?? 0)),
+                  )}</a
+                >
+                <span class="sub">median of ${this._critical.runs.length} runs</span>
+              </div>`
+            : nothing
+        }
+        ${
+          running || held
+            ? html`<div class="cell">
+                <span class="label">Active</span>
+                <a class="value" href=${runsPath(this.pipelineId)} @click=${navClick}
+                  >${running} running</a
+                >
+                <span class="sub ${held ? 'warn' : ''}">${held} held</span>
+              </div>`
+            : nothing
+        }
+        ${
+          pulls
+            ? html`<div class="cell">
+                <span class="label">Pull requests</span>
+                <a
+                  class="value st t-${pulls.tone}"
+                  href=${ciPath(this.pipelineId)}
+                  @click=${navClick}
+                  ><span class="dot"></span>${pulls.value}</a
+                >
+                <span class="sub">${pulls.sub}</span>
+              </div>`
+            : nothing
+        }
       </div>
-      ${disabled ||
-      unset.length ||
-      h?.expiringSecrets?.length ||
-      h?.pending?.version != null ||
-      (failed && b?.problems?.length) ||
-      this._waiting.length
-        ? html`<div class="alerts">
-            ${disabled
-              ? html`<div class="alert off">${disabledText(disabled, new Date())}</div>`
-              : nothing}
-            ${skipped ? html`<div class="alert off">${skipped}</div>` : nothing}
-            ${this._waiting.map(
-              (w) =>
-                html`<a
-                  class="alert ask"
-                  href="${runPath(this.pipelineId, w.run)}?step=${encodeURIComponent(
-                    w.step ?? '',
-                  )}"
-                  @click=${navClick}
-                  >Run #${w.run}: ${w.step} is waiting for input</a
-                >`,
-            )}
-            ${unset.length
-              ? html`<a
-                  class="alert bad"
-                  href=${secretsPath(this.pipelineId)}
-                  @click=${navClick}
-                  >Unset secrets: ${unset.join(', ')}</a
-                >`
-              : nothing}
-            ${(h?.expiringSecrets ?? []).map(
-              (e) =>
-                html`<a
-                  class="alert ${e.expired ? 'bad' : 'warn'}"
-                  href=${secretsPath(this.pipelineId)}
-                  @click=${navClick}
-                  >${expiryText(e, new Date())}</a
-                >`,
-            )}
-            ${h?.pending?.version != null
-              ? html`<a
-                  class="alert warn"
-                  href=${configPath(this.pipelineId)}
-                  @click=${navClick}
-                  >${h.pending.held ? 'Held' : 'Pending'} v${h.pending.version}:
-                  ${(h.pending.reasons ?? []).join('; ')}</a
-                >`
-              : nothing}
-            ${failed
-              ? (b?.problems ?? []).map(
-                  (x) =>
-                    html`<a
+      ${
+        disabled ||
+        unset.length ||
+        h?.expiringSecrets?.length ||
+        h?.pending?.version != null ||
+        (failed && b?.problems?.length) ||
+        this._waiting.length
+          ? html`<div class="alerts">
+              ${
+                disabled
+                  ? html`<div class="alert off">
+                      ${disabledText(disabled, new Date())}
+                    </div>`
+                  : nothing
+              }
+              ${skipped ? html`<div class="alert off">${skipped}</div>` : nothing}
+              ${this._waiting.map(
+                (w) =>
+                  html`<a
+                    class="alert ask"
+                    href="${runPath(this.pipelineId, w.run)}?step=${encodeURIComponent(
+                      w.step ?? '',
+                    )}"
+                    @click=${navClick}
+                    >Run #${w.run}: ${w.step} is waiting for input</a
+                  >`,
+              )}
+              ${
+                unset.length
+                  ? html`<a
                       class="alert bad"
-                      href=${bindingPath(this.pipelineId)}
+                      href=${secretsPath(this.pipelineId)}
                       @click=${navClick}
-                      >${x}</a
-                    >`,
-                )
-              : nothing}
-          </div>`
-        : nothing}`;
+                      >Unset secrets: ${unset.join(', ')}</a
+                    >`
+                  : nothing
+              }
+              ${(h?.expiringSecrets ?? []).map(
+                (e) =>
+                  html`<a
+                    class="alert ${e.expired ? 'bad' : 'warn'}"
+                    href=${secretsPath(this.pipelineId)}
+                    @click=${navClick}
+                    >${expiryText(e, new Date())}</a
+                  >`,
+              )}
+              ${
+                h?.pending?.version != null
+                  ? html`<a
+                      class="alert warn"
+                      href=${configPath(this.pipelineId)}
+                      @click=${navClick}
+                      >${h.pending.held ? 'Held' : 'Pending'} v${h.pending.version}:
+                      ${(h.pending.reasons ?? []).join('; ')}</a
+                    >`
+                  : nothing
+              }
+              ${
+                failed
+                  ? (b?.problems ?? []).map(
+                      (x) =>
+                        html`<a
+                          class="alert bad"
+                          href=${bindingPath(this.pipelineId)}
+                          @click=${navClick}
+                          >${x}</a
+                        >`,
+                    )
+                  : nothing
+              }
+            </div>`
+          : nothing
+      }`;
   }
 }

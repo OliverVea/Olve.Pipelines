@@ -181,15 +181,18 @@ export class LogPane extends LitElement {
   render() {
     return html`
       ${this.live ? html`<div class="bar"><span>Live</span></div>` : ''}
-      ${this._error
-        ? html`<p class="error">${this._error}</p>`
-        : html`<pre>
-${this._text
-              ? unsafeHTML(ansi.ansi_to_html(this._text))
-              : this._loading
-                ? 'Loading…'
-                : 'No output.'}</pre
-          >`}
+      ${
+        this._error
+          ? html`<p class="error">${this._error}</p>`
+          : html`<pre>
+${
+                this._text
+                  ? unsafeHTML(ansi.ansi_to_html(this._text))
+                  : this._loading
+                    ? 'Loading…'
+                    : 'No output.'
+              }</pre>`
+      }
     `;
   }
 }

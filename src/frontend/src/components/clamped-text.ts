@@ -68,14 +68,16 @@ export class ClampedText extends LitElement {
 
   render() {
     return html`<p>${this.text}</p>
-      ${this._overflows || this.open
-        ? html`<button
-            aria-expanded=${this.open}
-            @click=${() => (this.open = !this.open)}
-          >
-            ${this.open ? 'less' : 'more'}
-          </button>`
-        : nothing}`;
+      ${
+        this._overflows || this.open
+          ? html`<button
+              aria-expanded=${this.open}
+              @click=${() => (this.open = !this.open)}
+            >
+              ${this.open ? 'less' : 'more'}
+            </button>`
+          : nothing
+      }`;
   }
 
   private _measure() {

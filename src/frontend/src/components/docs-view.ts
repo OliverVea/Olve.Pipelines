@@ -388,22 +388,28 @@ export class DocsView extends LitElement {
       <div class="doc-top">
         <div class="doc-nav">
           <a href="/" @click=${this._navHome}>&larr; Back to pipelines</a>
-          ${this._apiReference
-            ? html` ·
-                <a href="/docs/${API_PAGE}" @click=${this._onLinkClick}>API reference</a>`
-            : null}
+          ${
+            this._apiReference
+              ? html` ·
+                  <a href="/docs/${API_PAGE}" @click=${this._onLinkClick}
+                    >API reference</a
+                  >`
+              : null
+          }
         </div>
         ${this._renderSearch()}
       </div>
-      ${this._loading
-        ? html`<p class="loading">Loading docs…</p>`
-        : (this.page || DEFAULT_PAGE) === API_PAGE
-          ? this._renderApiReference()
-          : this._error
-            ? html`<p class="error">${this._error}</p>`
-            : html`<article class="doc" @click=${this._onLinkClick}>
-                ${unsafeHTML(this._html)}
-              </article>`}
+      ${
+        this._loading
+          ? html`<p class="loading">Loading docs…</p>`
+          : (this.page || DEFAULT_PAGE) === API_PAGE
+            ? this._renderApiReference()
+            : this._error
+              ? html`<p class="error">${this._error}</p>`
+              : html`<article class="doc" @click=${this._onLinkClick}>
+                  ${unsafeHTML(this._html)}
+                </article>`
+      }
     `;
   }
 
@@ -434,23 +440,27 @@ export class DocsView extends LitElement {
           @blur=${this._onSearchBlur}
           aria-label="Search docs"
         />
-        ${showResults
-          ? html`<div class="doc-results">
-              ${this._hits.length === 0
-                ? html`<div class="empty">No matches</div>`
-                : this._hits.map(
-                    (hit, i) => html`
-                      <button
-                        class=${i === this._activeHit ? 'active' : ''}
-                        @mousedown=${(e: Event) => this._openHit(e, hit.slug)}
-                      >
-                        <div class="hit-title">${hit.title}</div>
-                        <div class="hit-excerpt">${hit.excerpt}</div>
-                      </button>
-                    `,
-                  )}
-            </div>`
-          : null}
+        ${
+          showResults
+            ? html`<div class="doc-results">
+                ${
+                  this._hits.length === 0
+                    ? html`<div class="empty">No matches</div>`
+                    : this._hits.map(
+                        (hit, i) => html`
+                          <button
+                            class=${i === this._activeHit ? 'active' : ''}
+                            @mousedown=${(e: Event) => this._openHit(e, hit.slug)}
+                          >
+                            <div class="hit-title">${hit.title}</div>
+                            <div class="hit-excerpt">${hit.excerpt}</div>
+                          </button>
+                        `,
+                      )
+                }
+              </div>`
+            : null
+        }
       </div>
     `;
   }

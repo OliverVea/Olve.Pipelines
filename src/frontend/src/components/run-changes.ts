@@ -125,33 +125,47 @@ export class RunChangesView extends LitElement {
     const config = (c.sinceConfigSnapshot ?? null) !== (this.configSnapshot ?? null);
     return html`<div class="head">
         ${this.heading === 'h3' ? html`<h3>${title}</h3>` : html`<h4>${title}</h4>`}
-        ${c.compareUrl
-          ? html`<a class="btn small" href=${c.compareUrl} target="_blank" rel="noopener"
-              >Compare on GitHub</a
-            >`
-          : nothing}
+        ${
+          c.compareUrl
+            ? html`<a
+                class="btn small"
+                href=${c.compareUrl}
+                target="_blank"
+                rel="noopener"
+                >Compare on GitHub</a
+              >`
+            : nothing
+        }
       </div>
-      ${version || config
-        ? html`<div class="meta">
-            ${version
-              ? html`<span
-                  >Version <b>v${c.sinceVersionNumber}</b> →
-                  <b>v${this.versionNumber}</b></span
-                >`
-              : nothing}
-            ${config
-              ? html`<span
-                  >Config <b>${snapshot(c.sinceConfigSnapshot)}</b> →
-                  <b>${snapshot(this.configSnapshot)}</b></span
-                >`
-              : nothing}
-          </div>`
-        : nothing}
-      ${c.commitsError
-        ? html`<div class="errors" role="alert">
-            <p>Couldn't list the commits: ${c.commitsError}</p>
-          </div>`
-        : this._commits(c)}`;
+      ${
+        version || config
+          ? html`<div class="meta">
+              ${
+                version
+                  ? html`<span
+                      >Version <b>v${c.sinceVersionNumber}</b> →
+                      <b>v${this.versionNumber}</b></span
+                    >`
+                  : nothing
+              }
+              ${
+                config
+                  ? html`<span
+                      >Config <b>${snapshot(c.sinceConfigSnapshot)}</b> →
+                      <b>${snapshot(this.configSnapshot)}</b></span
+                    >`
+                  : nothing
+              }
+            </div>`
+          : nothing
+      }
+      ${
+        c.commitsError
+          ? html`<div class="errors" role="alert">
+              <p>Couldn't list the commits: ${c.commitsError}</p>
+            </div>`
+          : this._commits(c)
+      }`;
   }
 
   private _commits(c: RunChanges) {
@@ -177,22 +191,26 @@ export class RunChangesView extends LitElement {
             </li>`,
         )}
       </ul>
-      ${commits.length > FOLDED
-        ? html`<button
-            class="more"
-            aria-expanded=${this._all}
-            @click=${() => (this._all = !this._all)}
-          >
-            Show all ${c.totalCommits ?? commits.length}
-          </button>`
-        : nothing}`;
+      ${
+        commits.length > FOLDED
+          ? html`<button
+              class="more"
+              aria-expanded=${this._all}
+              @click=${() => (this._all = !this._all)}
+            >
+              Show all ${c.totalCommits ?? commits.length}
+            </button>`
+          : nothing
+      }`;
   }
 
   private _run(n: number | null) {
     return html`<span class="run"
-      >${n == null
-        ? nothing
-        : html`<a href=${runPath(this.pipelineId, n)} @click=${navClick}>#${n}</a>`}</span
+      >${
+        n == null
+          ? nothing
+          : html`<a href=${runPath(this.pipelineId, n)} @click=${navClick}>#${n}</a>`
+      }</span
     >`;
   }
 }

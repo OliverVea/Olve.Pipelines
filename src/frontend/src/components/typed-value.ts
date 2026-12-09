@@ -150,9 +150,11 @@ export class TypedValue extends LitElement {
       >
         Download
       </button>
-      ${ref.sha256
-        ? html`<span class="src mono">${ref.sha256.slice(0, 10)}</span>`
-        : nothing}
+      ${
+        ref.sha256
+          ? html`<span class="src mono">${ref.sha256.slice(0, 10)}</span>`
+          : nothing
+      }
     </span>`;
   }
 }

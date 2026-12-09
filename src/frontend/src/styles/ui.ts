@@ -559,13 +559,7 @@ export const headerStyles = css`
 `;
 
 export type PipelineTab =
-  | 'overview'
-  | 'runs'
-  | 'ci'
-  | 'versions'
-  | 'config'
-  | 'secrets'
-  | 'binding';
+  'overview' | 'runs' | 'ci' | 'versions' | 'config' | 'secrets' | 'binding';
 
 /** The tab bar shared by a pipeline's pages; CI only for a pipeline that declares it. */
 export function pipelineTabs(id: string, active: PipelineTab, bound = true, ci = false) {

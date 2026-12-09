@@ -18,6 +18,9 @@ import {
   type Ctx,
   type FileRef,
 } from '../../src/index.ts';
+import { COMPOSE_DEPLOY_IMAGE } from '../../src/library/compose-deploy.ts';
+import { HELM_IMAGE } from '../../src/library/helm-deploy.ts';
+import { HELM_DEPLOY_IMAGE } from '../../src/library/helm-deploy-ssh.ts';
 import { pipelineData } from '../../src/builder/pipeline.ts';
 import { findStep } from '../../src/harness/main.ts';
 import { configRefPath, isConfigRef } from '../../src/core/config.ts';
@@ -422,14 +425,14 @@ describe('target deploys and select', () => {
     expect(ssh).toMatchObject({
       name: 'deploy-prod',
       kind: 'helmDeployOverSsh',
-      image: 'alpine:3.22',
+      image: HELM_DEPLOY_IMAGE,
       secrets: ['SSH_PRIVATE_KEY'],
     });
     expect('clusterAccess' in ssh).toBe(false);
     expect(inCluster).toMatchObject({
       name: 'deploy-prod',
       kind: 'helmDeployInCluster',
-      image: 'alpine/helm:4.3.2',
+      image: HELM_IMAGE,
       secrets: [],
       clusterAccess: true,
     });
@@ -836,7 +839,7 @@ describe('steps.composeDeploy and deployTarget', () => {
   test('contract: only the token, no cluster access; the schema has compose, and none only where optional', () => {
     expect(deploy).toMatchObject({
       kind: 'composeDeploy',
-      image: 'alpine:3.22',
+      image: COMPOSE_DEPLOY_IMAGE,
       secrets: [TOKEN],
     });
     expect('clusterAccess' in deploy).toBe(false);

@@ -281,13 +281,15 @@ export class CriticalPathView extends LitElement {
         </select>
       </div>
       ${this._error ? html`<p class="error">${this._error}</p>` : nothing}
-      ${r === null
-        ? this._error
-          ? nothing
-          : html`<p class="muted">Loading…</p>`
-        : !r.runs?.length
-          ? html`<p class="muted">No finished runs in this range.</p>`
-          : html`${this._summary(r)} ${this._steps(r)} ${this._runs(r)}`}
+      ${
+        r === null
+          ? this._error
+            ? nothing
+            : html`<p class="muted">Loading…</p>`
+          : !r.runs?.length
+            ? html`<p class="muted">No finished runs in this range.</p>`
+            : html`${this._summary(r)} ${this._steps(r)} ${this._runs(r)}`
+      }
     `;
   }
 
@@ -311,20 +313,24 @@ export class CriticalPathView extends LitElement {
         <span class="value">${formatSeconds(median(seconds))}</span>
         <span class="sub">${runs.length} runs</span>
       </div>
-      ${overheads.length
-        ? html`<div class="cell">
-            <span class="label">Overhead</span>
-            <span class="value">${formatSeconds(median(overheads))}</span>
-            <span class="sub">median, of ${overheads.length} runs with timings</span>
-          </div>`
-        : nothing}
-      ${leads.length
-        ? html`<div class="cell">
-            <span class="label">Lead</span>
-            <span class="value">${formatSeconds(median(leads))}</span>
-            <span class="sub">median push → first step, ${leads.length} runs</span>
-          </div>`
-        : nothing}
+      ${
+        overheads.length
+          ? html`<div class="cell">
+              <span class="label">Overhead</span>
+              <span class="value">${formatSeconds(median(overheads))}</span>
+              <span class="sub">median, of ${overheads.length} runs with timings</span>
+            </div>`
+          : nothing
+      }
+      ${
+        leads.length
+          ? html`<div class="cell">
+              <span class="label">Lead</span>
+              <span class="value">${formatSeconds(median(leads))}</span>
+              <span class="sub">median push → first step, ${leads.length} runs</span>
+            </div>`
+          : nothing
+      }
       <div class="cell">
         <span class="label">Average</span>
         <span class="value">${formatSeconds(r.averageSeconds)}</span>
@@ -340,16 +346,18 @@ export class CriticalPathView extends LitElement {
         >
         <span class="sub">${formatSeconds(longest.seconds)}</span>
       </div>
-      ${top
-        ? html`<div class="cell grow">
-            <span class="label">Biggest share</span>
-            <span class="value">${top.step}</span>
-            <span class="sub"
-              >${Math.round((top.share ?? 0) * 100)}% of the critical path, on it in
-              ${top.runs}/${runs.length} runs</span
-            >
-          </div>`
-        : nothing}
+      ${
+        top
+          ? html`<div class="cell grow">
+              <span class="label">Biggest share</span>
+              <span class="value">${top.step}</span>
+              <span class="sub"
+                >${Math.round((top.share ?? 0) * 100)}% of the critical path, on it in
+                ${top.runs}/${runs.length} runs</span
+              >
+            </div>`
+          : nothing
+      }
     </div>`;
   }
 
@@ -451,9 +459,11 @@ export class CriticalPathView extends LitElement {
                       (p, i) =>
                         html`${i ? html`<span class="arrow">→</span>` : nothing}<span
                             class="seg-step ${p.seconds === top ? 'top' : ''}"
-                            title=${(p.waitSeconds ?? 0) >= 1
-                              ? `waited ${formatSeconds(p.waitSeconds)} before starting`
-                              : ''}
+                            title=${
+                              (p.waitSeconds ?? 0) >= 1
+                                ? `waited ${formatSeconds(p.waitSeconds)} before starting`
+                                : ''
+                            }
                             >${p.step}${(p.attempts ?? 1) > 1 ? `×${p.attempts}` : ''}
                             ${formatSeconds(p.seconds)}</span
                           >`,
@@ -465,11 +475,13 @@ export class CriticalPathView extends LitElement {
           </tbody>
         </table>
       </div>
-      ${notes.length
-        ? html`<ul class="notes">
-            ${notes.map((n) => html`<li>${n}</li>`)}
-          </ul>`
-        : nothing}`;
+      ${
+        notes.length
+          ? html`<ul class="notes">
+              ${notes.map((n) => html`<li>${n}</li>`)}
+            </ul>`
+          : nothing
+      }`;
   }
 }
 

@@ -64,16 +64,18 @@ export class TriggerPanel extends LitElement {
     if (!m) return html`<p class="muted">No active version to run.</p>`;
     const schema = inputSchemaOf(m, m.input);
     return html` <h4>
-        Input <code>${m.input}</code>${this.versionNumber
-          ? html` on v${this.versionNumber}`
-          : nothing}
+        Input <code>${m.input}</code>${
+          this.versionNumber ? html` on v${this.versionNumber}` : nothing
+        }
       </h4>
       <input-form .schema=${schema} .initial=${this.initial}></input-form>
-      ${this._errors.length
-        ? html`<div class="errors" role="alert">
-            ${this._errors.map((e) => html`<p>${e}</p>`)}
-          </div>`
-        : nothing}
+      ${
+        this._errors.length
+          ? html`<div class="errors" role="alert">
+              ${this._errors.map((e) => html`<p>${e}</p>`)}
+            </div>`
+          : nothing
+      }
       <div class="actions">
         <button class="btn primary" ?disabled=${this._busy} @click=${this._start}>
           Run

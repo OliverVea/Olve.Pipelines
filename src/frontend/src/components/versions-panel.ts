@@ -170,15 +170,17 @@ export class VersionsPanel extends LitElement {
           </tbody>
         </table>
       </div>
-      ${sorted.length > 1
-        ? html`<div class="compare">
-              <span>Compare manifest</span>
-              ${this._select(this._from, (n) => (this._from = n), sorted, 'from')}
-              <span>→</span>
-              ${this._select(this._to, (n) => (this._to = n), sorted, 'to')}
-            </div>
-            ${this._renderSummary(byNumber)} ${this._renderDiff()}`
-        : nothing}
+      ${
+        sorted.length > 1
+          ? html`<div class="compare">
+                <span>Compare manifest</span>
+                ${this._select(this._from, (n) => (this._from = n), sorted, 'from')}
+                <span>→</span>
+                ${this._select(this._to, (n) => (this._to = n), sorted, 'to')}
+              </div>
+              ${this._renderSummary(byNumber)} ${this._renderDiff()}`
+          : nothing
+      }
       ${this._renderDialog()}
     `;
   }
@@ -220,20 +222,24 @@ export class VersionsPanel extends LitElement {
       <td class="mono">${shortSha(v.commitSha) || '—'}</td>
       <td><relative-time .value=${v.createdAt}></relative-time></td>
       <td class="chg">
-        ${!prev
-          ? html`first version`
-          : stepChanges.length || modelChanges.length
-            ? html`${[...stepChanges, ...modelChanges].map(
-                (c, i) => html`${i ? ', ' : ''}${this._chg(c)}`,
-              )}`
-            : html`no step or model changes (layout, conditions or triggers)`}
+        ${
+          !prev
+            ? html`first version`
+            : stepChanges.length || modelChanges.length
+              ? html`${[...stepChanges, ...modelChanges].map(
+                  (c, i) => html`${i ? ', ' : ''}${this._chg(c)}`,
+                )}`
+              : html`no step or model changes (layout, conditions or triggers)`
+        }
       </td>
       <td>
-        ${isActive || isTarget
-          ? nothing
-          : html`<button class="btn small" @click=${() => this._openSwitch(n)}>
-              Switch to v${n}
-            </button>`}
+        ${
+          isActive || isTarget
+            ? nothing
+            : html`<button class="btn small" @click=${() => this._openSwitch(n)}>
+                Switch to v${n}
+              </button>`
+        }
       </td>
     </tr>`;
   }
@@ -253,15 +259,19 @@ export class VersionsPanel extends LitElement {
     return html`<div class="summary">
       <span
         >Steps:
-        ${steps.length
-          ? steps.map((c, i) => html`${i ? ', ' : ''}${this._chg(c)}`)
-          : html`<span class="muted">unchanged</span>`}</span
+        ${
+          steps.length
+            ? steps.map((c, i) => html`${i ? ', ' : ''}${this._chg(c)}`)
+            : html`<span class="muted">unchanged</span>`
+        }</span
       >
       <span
         >Models:
-        ${models.length
-          ? models.map((c, i) => html`${i ? ', ' : ''}${this._chg(c)}`)
-          : html`<span class="muted">unchanged</span>`}</span
+        ${
+          models.length
+            ? models.map((c, i) => html`${i ? ', ' : ''}${this._chg(c)}`)
+            : html`<span class="muted">unchanged</span>`
+        }</span
       >
     </div>`;
   }
@@ -284,9 +294,11 @@ export class VersionsPanel extends LitElement {
       <h3>Switch to v${this._switchTarget}</h3>
       <div class="dialog-body">
         <p>
-          ${current !== null
-            ? html`v${current} stops starting new runs and drains;`
-            : nothing}
+          ${
+            current !== null
+              ? html`v${current} stops starting new runs and drains;`
+              : nothing
+          }
           new runs start on v${this._switchTarget} once in-flight work has finished.
           Paused runs on the old version can't be continued afterwards.
         </p>
@@ -302,11 +314,13 @@ export class VersionsPanel extends LitElement {
           ></label
         >
       </div>
-      ${this._switchErrors.length
-        ? html`<div class="errors" role="alert">
-            ${this._switchErrors.map((e) => html`<p>${e}</p>`)}
-          </div>`
-        : nothing}
+      ${
+        this._switchErrors.length
+          ? html`<div class="errors" role="alert">
+              ${this._switchErrors.map((e) => html`<p>${e}</p>`)}
+            </div>`
+          : nothing
+      }
       <div class="dialog-actions">
         <button class="btn" @click=${() => this._dialog.close()}>Close</button>
         <button class="btn primary" ?disabled=${this._busy} @click=${this._switch}>

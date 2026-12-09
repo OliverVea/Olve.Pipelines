@@ -110,8 +110,7 @@ export function buildPipelineInput(
 ): JsonObject {
   const input: JsonObject = structuredClone(base ?? {});
   const properties = (schema?.properties ?? undefined) as
-    | Record<string, Schema>
-    | undefined;
+    Record<string, Schema> | undefined;
   const problems: string[] = [];
   for (const pair of pairs) {
     const eq = pair.indexOf('=');

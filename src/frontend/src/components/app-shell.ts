@@ -234,19 +234,21 @@ export class AppShell extends LitElement {
       <header>
         <h1><a href="/" @click=${this._handleNav}>${LOGO}Olve Pipelines</a></h1>
         <span class="spacer"></span>
-        ${this._live === 'reconnecting'
-          ? html`<span
-              class="stale"
-              role="status"
-              title="Live updates are disconnected; pages may be out of date until they reconnect."
-              >Reconnecting…</span
-            >`
-          : nothing}
+        ${
+          this._live === 'reconnecting'
+            ? html`<span
+                class="stale"
+                role="status"
+                title="Live updates are disconnected; pages may be out of date until they reconnect."
+                >Reconnecting…</span
+              >`
+            : nothing
+        }
         <div class="user-info">
           <span class="user-name"
-            >${this._user.profile.preferred_username ??
-            this._user.profile.name ??
-            'User'}</span
+            >${
+              this._user.profile.preferred_username ?? this._user.profile.name ?? 'User'
+            }</span
           >
           <button class="auth-btn" @click=${this._logout}>Log out</button>
         </div>

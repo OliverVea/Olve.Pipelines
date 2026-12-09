@@ -19,12 +19,12 @@ RUN mkdir -p /out/lib \
           /out/lib/ \
  && chmod 0755 /out/lib/*
 
-FROM alpine:3.22@sha256:2e0b81d60597f449baa56dc25d355367869d2dca4cd57e866f1e2b52af3eb55f AS zstd
+FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS zstd
 RUN apk add --no-cache zstd \
  && mkdir -p /out \
  && cp -L /usr/bin/zstd /usr/lib/libzstd.so.1 /lib/ld-musl-x86_64.so.1 /out/
 
-FROM busybox:1.37-musl@sha256:5cec3fc171c87218698e85a52af7087de727372aae264a787b8112901a5b0092
+FROM busybox:1.38-musl@sha256:80e38f9a1b39188b8bdb28879178edb322a4402b081a9aedda1924609decd6f6
 LABEL org.opencontainers.image.source="https://github.com/OliverVea/Olve.Pipelines"
 COPY --from=glibc /out/lib/ /opt/olve/lib/
 COPY --from=zstd /out/ /opt/olve/zstd/

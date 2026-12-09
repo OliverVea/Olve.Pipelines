@@ -172,21 +172,27 @@ export class PipelineSecretsView extends LitElement {
     const secrets = this._secrets;
     return html`
       <pipeline-header .pipelineId=${this.pipelineId} tab="secrets"></pipeline-header>
-      ${this._errors.length
-        ? html`<div class="errors" role="alert">
-            ${this._errors.map((e) => html`<p>${e}</p>`)}
-          </div>`
-        : nothing}
-      ${secrets === null
-        ? this._errors.length
-          ? nothing
-          : html`<p class="muted">Loading…</p>`
-        : html`<section class="card">
-              ${secrets.length
-                ? secrets.map((s) => this._row(s))
-                : html`<p class="muted">No secrets.</p>`}
-            </section>
-            ${this._renderAdd()} ${this._renderCopy()}`}
+      ${
+        this._errors.length
+          ? html`<div class="errors" role="alert">
+              ${this._errors.map((e) => html`<p>${e}</p>`)}
+            </div>`
+          : nothing
+      }
+      ${
+        secrets === null
+          ? this._errors.length
+            ? nothing
+            : html`<p class="muted">Loading…</p>`
+          : html`<section class="card">
+                ${
+                  secrets.length
+                    ? secrets.map((s) => this._row(s))
+                    : html`<p class="muted">No secrets.</p>`
+                }
+              </section>
+              ${this._renderAdd()} ${this._renderCopy()}`
+      }
     `;
   }
 
@@ -198,34 +204,36 @@ export class PipelineSecretsView extends LitElement {
         ${s.description ? html`<p>${s.description}</p>` : nothing}
       </div>
       <span class="used">
-        ${s.declaredBy.length
-          ? html`used by
-            ${s.declaredBy.map(
-              (d, i) =>
-                html`${i ? ', ' : ''}<a
-                    href=${stepPath(this.pipelineId, d)}
-                    @click=${navClick}
-                    >${d}</a
-                  >`,
-            )}`
-          : 'not used by any step'}
+        ${
+          s.declaredBy.length
+            ? html`used by
+              ${s.declaredBy.map(
+                (d, i) =>
+                  html`${i ? ', ' : ''}<a
+                      href=${stepPath(this.pipelineId, d)}
+                      @click=${navClick}
+                      >${d}</a
+                    >`,
+              )}`
+            : 'not used by any step'
+        }
       </span>
       <span
-        class="state ${s.isSet
-          ? 'set'
-          : s.declaredBy.length && s.needed !== false
-            ? 'unset'
-            : ''}"
-        title=${!s.isSet && s.needed === false
-          ? "The current config doesn't use it."
-          : ''}
-        >${s.isSet ? 'set' : s.needed === false ? 'not needed' : 'not set'}${s.expiresAt
-          ? html`<span
-              class="expires ${Date.parse(s.expiresAt) <= Date.now() ? 'unset' : ''}"
-              >${Date.parse(s.expiresAt) <= Date.now() ? 'expired' : 'expires'}
-              ${s.expiresAt.slice(0, 10)}</span
-            >`
-          : nothing}</span
+        class="state ${
+          s.isSet ? 'set' : s.declaredBy.length && s.needed !== false ? 'unset' : ''
+        }"
+        title=${
+          !s.isSet && s.needed === false ? "The current config doesn't use it." : ''
+        }
+        >${s.isSet ? 'set' : s.needed === false ? 'not needed' : 'not set'}${
+          s.expiresAt
+            ? html`<span
+                class="expires ${Date.parse(s.expiresAt) <= Date.now() ? 'unset' : ''}"
+                >${Date.parse(s.expiresAt) <= Date.now() ? 'expired' : 'expires'}
+                ${s.expiresAt.slice(0, 10)}</span
+              >`
+            : nothing
+        }</span
       >
       <span class="actions">
         <button
@@ -235,36 +243,40 @@ export class PipelineSecretsView extends LitElement {
         >
           ${editing ? 'Cancel' : s.isSet ? 'Change' : 'Set'}
         </button>
-        ${s.isSet
-          ? html`<button
-              class="btn small danger"
-              ?disabled=${this._busy}
-              @click=${() => this._delete(s.name)}
-            >
-              Delete
-            </button>`
-          : nothing}
+        ${
+          s.isSet
+            ? html`<button
+                class="btn small danger"
+                ?disabled=${this._busy}
+                @click=${() => this._delete(s.name)}
+              >
+                Delete
+              </button>`
+            : nothing
+        }
       </span>
-      ${editing
-        ? html`<form class="edit" @submit=${(e: Event) => this._submitValue(e, s.name)}>
-            <input
-              type="password"
-              name="value"
-              placeholder="Value"
-              autocomplete="off"
-              required
-            />
-            <label class="note"
-              >expires
+      ${
+        editing
+          ? html`<form class="edit" @submit=${(e: Event) => this._submitValue(e, s.name)}>
               <input
-                type="date"
-                name="expires"
-                .value=${s.expiresAt?.slice(0, 10) ?? ''}
-                title="Optional: when the value expires. The pipeline warns 14 days before."
-            /></label>
-            <button class="btn small primary" ?disabled=${this._busy}>Save</button>
-          </form>`
-        : nothing}
+                type="password"
+                name="value"
+                placeholder="Value"
+                autocomplete="off"
+                required
+              />
+              <label class="note"
+                >expires
+                <input
+                  type="date"
+                  name="expires"
+                  .value=${s.expiresAt?.slice(0, 10) ?? ''}
+                  title="Optional: when the value expires. The pipeline warns 14 days before."
+              /></label>
+              <button class="btn small primary" ?disabled=${this._busy}>Save</button>
+            </form>`
+          : nothing
+      }
     </div>`;
   }
 

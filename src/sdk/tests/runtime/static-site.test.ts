@@ -26,6 +26,7 @@ import {
   type Ctx,
   type FileRef,
 } from '../../src/index.ts';
+import { HELM_IMAGE } from '../../src/library/helm-deploy.ts';
 import { recordConfigRefs } from '../../src/core/config-refs.ts';
 import { describePipeline } from '../../src/describe/describe.ts';
 import { Manifest } from '../../src/describe/manifest-schema.ts';
@@ -423,7 +424,7 @@ describe('steps.staticSite: deploys', () => {
     const inCluster = s.deploy({ name: 'deploy-web-beta', target: WEB.beta as never });
     expect(inCluster).toMatchObject({
       kind: 'helmDeployInCluster',
-      image: 'alpine/helm:4.3.2',
+      image: HELM_IMAGE,
       clusterAccess: true,
       secrets: [],
     });
@@ -499,7 +500,7 @@ describe('steps.staticSite: previews', () => {
     const { deploy, remove } = preview('trains-preview');
     expect(deploy).toMatchObject({
       name: 'web-preview',
-      image: 'alpine/helm:4.3.2',
+      image: HELM_IMAGE,
       reuse: false,
       secrets: [KUBECONFIG],
     });

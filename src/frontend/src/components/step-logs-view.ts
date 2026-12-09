@@ -185,55 +185,65 @@ export class StepLogsView extends LitElement {
       </div>
       <div class="head">
         <h2>${this.step}</h2>
-        ${st
-          ? html`<span class="st t-${toneOf(st.type)}"
-              ><span class="dot"></span>${statusLabel(st.type)}</span
-            >`
-          : nothing}
-        ${st?.startedAt
-          ? html`<span class="meta"
-              >${formatDuration(st.startedAt, st.finishedAt ?? st.cancelledAt)}</span
-            >`
-          : nothing}
-        ${isActiveStatus(st?.type) && !this.ci
-          ? html`<button
-              class="btn danger small cancel"
-              ?disabled=${this._busy}
-              @click=${this._cancel}
-            >
-              Cancel
-            </button>`
-          : nothing}
+        ${
+          st
+            ? html`<span class="st t-${toneOf(st.type)}"
+                ><span class="dot"></span>${statusLabel(st.type)}</span
+              >`
+            : nothing
+        }
+        ${
+          st?.startedAt
+            ? html`<span class="meta"
+                >${formatDuration(st.startedAt, st.finishedAt ?? st.cancelledAt)}</span
+              >`
+            : nothing
+        }
+        ${
+          isActiveStatus(st?.type) && !this.ci
+            ? html`<button
+                class="btn danger small cancel"
+                ?disabled=${this._busy}
+                @click=${this._cancel}
+              >
+                Cancel
+              </button>`
+            : nothing
+        }
       </div>
-      ${list && list.length > 1
-        ? html`<div class="attempts">
-            ${list.map(
-              (x) =>
-                html`<button
-                  class="btn small ${x.id === a?.id ? 'primary' : ''}"
-                  @click=${() => this._select(x.number)}
-                >
-                  @${x.number} ${statusLabel(statusOf(x).type)}
-                </button>`,
-            )}
-          </div>`
-        : nothing}
+      ${
+        list && list.length > 1
+          ? html`<div class="attempts">
+              ${list.map(
+                (x) =>
+                  html`<button
+                    class="btn small ${x.id === a?.id ? 'primary' : ''}"
+                    @click=${() => this._select(x.number)}
+                  >
+                    @${x.number} ${statusLabel(statusOf(x).type)}
+                  </button>`,
+              )}
+            </div>`
+          : nothing
+      }
       ${st?.reason ? html`<p class="reason">${st.reason}</p>` : nothing}
       ${this._error ? html`<p class="error">${this._error}</p>` : nothing}
-      ${a
-        ? html`<log-pane
-            .address=${{
-              pipelineId: this.pipelineId,
-              number: Number(this.run),
-              step: this.step,
-              attempt: a.number,
-              ci: this.ci,
-            }}
-            ?live=${isLiveStatus(st?.type)}
-          ></log-pane>`
-        : list
-          ? html`<p class="muted">This step has no attempt in run #${this.run}.</p>`
-          : html`<p class="muted">Loading…</p>`}
+      ${
+        a
+          ? html`<log-pane
+              .address=${{
+                pipelineId: this.pipelineId,
+                number: Number(this.run),
+                step: this.step,
+                attempt: a.number,
+                ci: this.ci,
+              }}
+              ?live=${isLiveStatus(st?.type)}
+            ></log-pane>`
+          : list
+            ? html`<p class="muted">This step has no attempt in run #${this.run}.</p>`
+            : html`<p class="muted">Loading…</p>`
+      }
     `;
   }
 }

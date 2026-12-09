@@ -288,26 +288,30 @@ export class MatrixMock extends LitElement {
       <p class="addr mono">
         Olve.Pipelines v2#204/${this._cell ? cellAddress(s.name, this._cell) : s.name}
       </p>
-      ${matrix
-        ? html`<matrix-cells
-              .matrix=${matrix}
-              .cells=${st?.cells ?? null}
-              .step=${s.name}
-              .selected=${this._cell}
-              @cell-select=${(e: CustomEvent<{ cell: Cell }>) =>
-                (this._cell = e.detail.cell)}
-              @cell-rerun=${(e: CustomEvent<{ cell: Cell }>) =>
-                alert(
-                  `pl step rerun "Olve.Pipelines v2#204/${cellAddress(s.name, e.detail.cell)}"`,
-                )}
-            ></matrix-cells>
-            ${this._cell
-              ? html`<div class="cell-logs">
-                  The logs, output and files of
-                  <strong>${cellLabel(this._cell)}</strong> go here, as for any step.
-                </div>`
-              : nothing}`
-        : html`<p class="muted">Not a matrix step: the usual step sheet.</p>`}
+      ${
+        matrix
+          ? html`<matrix-cells
+                .matrix=${matrix}
+                .cells=${st?.cells ?? null}
+                .step=${s.name}
+                .selected=${this._cell}
+                @cell-select=${(e: CustomEvent<{ cell: Cell }>) =>
+                  (this._cell = e.detail.cell)}
+                @cell-rerun=${(e: CustomEvent<{ cell: Cell }>) =>
+                  alert(
+                    `pl step rerun "Olve.Pipelines v2#204/${cellAddress(s.name, e.detail.cell)}"`,
+                  )}
+              ></matrix-cells>
+              ${
+                this._cell
+                  ? html`<div class="cell-logs">
+                      The logs, output and files of
+                      <strong>${cellLabel(this._cell)}</strong> go here, as for any step.
+                    </div>`
+                  : nothing
+              }`
+          : html`<p class="muted">Not a matrix step: the usual step sheet.</p>`
+      }
     </section>`;
   }
 }

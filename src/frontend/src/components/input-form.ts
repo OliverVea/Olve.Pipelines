@@ -180,9 +180,11 @@ export class InputForm extends LitElement {
       >
       <div class="${showError ? 'invalid' : ''} ${changed ? 'changed' : ''}">
         ${this._control(f, id, text)}
-        ${showError && !parsed.ok
-          ? html`<div class="field-error">${parsed.error}</div>`
-          : nothing}
+        ${
+          showError && !parsed.ok
+            ? html`<div class="field-error">${parsed.error}</div>`
+            : nothing
+        }
         ${f.description ? html`<div class="hint">${f.description}</div>` : nothing}
         ${hint ? html`<div class="hint">${hint}</div>` : nothing}
       </div>
@@ -197,11 +199,13 @@ export class InputForm extends LitElement {
           id=${id}
           @change=${(e: Event) => set((e.target as HTMLSelectElement).value)}
         >
-          ${!f.required
-            ? html`<option value="" ?selected=${text === ''}>
-                ${f.hasDefault ? `default (${String(f.default)})` : '—'}
-              </option>`
-            : html`<option value="" disabled ?selected=${text === ''}>choose…</option>`}
+          ${
+            !f.required
+              ? html`<option value="" ?selected=${text === ''}>
+                  ${f.hasDefault ? `default (${String(f.default)})` : '—'}
+                </option>`
+              : html`<option value="" disabled ?selected=${text === ''}>choose…</option>`
+          }
           ${(f.options ?? []).map((o) => {
             const v = JSON.stringify(o);
             return html`<option value=${v} ?selected=${text === v}>
@@ -211,17 +215,19 @@ export class InputForm extends LitElement {
         </select>`;
       case 'boolean':
         return html`<div class="bools" role="radiogroup" id=${id}>
-          ${!f.required
-            ? html`<label
-                ><input
-                  type="radio"
-                  name=${id}
-                  .checked=${text === ''}
-                  @change=${() => set('')}
-                />
-                ${f.hasDefault ? `default (${String(f.default)})` : 'unset'}</label
-              >`
-            : nothing}
+          ${
+            !f.required
+              ? html`<label
+                  ><input
+                    type="radio"
+                    name=${id}
+                    .checked=${text === ''}
+                    @change=${() => set('')}
+                  />
+                  ${f.hasDefault ? `default (${String(f.default)})` : 'unset'}</label
+                >`
+              : nothing
+          }
           <label
             ><input
               type="radio"
@@ -255,11 +261,9 @@ export class InputForm extends LitElement {
           id=${id}
           type="text"
           class=${f.patternSource || f.kind !== 'string' ? 'mono' : ''}
-          inputmode=${f.kind === 'integer'
-            ? 'numeric'
-            : f.kind === 'number'
-              ? 'decimal'
-              : 'text'}
+          inputmode=${
+            f.kind === 'integer' ? 'numeric' : f.kind === 'number' ? 'decimal' : 'text'
+          }
           .value=${text}
           placeholder=${f.hasDefault ? String(f.default) : ''}
           autocomplete="off"

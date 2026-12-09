@@ -23,6 +23,9 @@ public class BuildJobBuilderTests
         await Assert.That(container["args"]![0]!.GetValue<string>()).IsEqualTo(BuildJobBuilder.ShellScript(BuildJobBuilder.Script));
         await Assert.That(container["args"]![0]!.GetValue<string>()).DoesNotContain("\r");
         container["args"] = new JsonArray("<script>");
+        // The bun image is the options' default, which Renovate moves; the golden holds its place.
+        await Assert.That(container["image"]!.GetValue<string>()).IsEqualTo(HarnessJobBuilderTests.Options.BunImage);
+        container["image"] = "<bun>";
 
         await HarnessJobBuilderTests.AssertJsonEqual(json.ToJsonString(), """
             {
@@ -42,7 +45,7 @@ public class BuildJobBuilderTests
                     "containers": [
                       {
                         "name": "build",
-                        "image": "oven/bun:1.4.3-slim",
+                        "image": "<bun>",
                         "command": ["/bin/sh", "-c"],
                         "args": ["<script>"],
                         "env": [

@@ -117,15 +117,19 @@ export class PhaseBar extends LitElement {
             : nothing,
         )}
       </div>
-      ${this.legend
-        ? html`<div class="legend">
-            ${parts.map(
-              (x) =>
-                html`<span><i class="${x.k}"></i>${x.label} ${formatSeconds(x.s)}</span>`,
-            )}
-            ${input ? html`<span>(${input})</span>` : nothing}
-          </div>`
-        : nothing}`;
+      ${
+        this.legend
+          ? html`<div class="legend">
+              ${parts.map(
+                (x) =>
+                  html`<span
+                    ><i class="${x.k}"></i>${x.label} ${formatSeconds(x.s)}</span
+                  >`,
+              )}
+              ${input ? html`<span>(${input})</span>` : nothing}
+            </div>`
+          : nothing
+      }`;
   }
 }
 

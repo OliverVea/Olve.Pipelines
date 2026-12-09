@@ -166,7 +166,8 @@ repos are open source.
   binding on the instance. The deployer's pipeline config holds it per instance (`ci.authors`, next
   to `auth.allow.users`, set with `pl config`), and its deploy passes it to the server. A pull
   request by anyone else is treated like one from a fork: no runs, no statuses, no preview, and
-  enqueueing is refused. Unset, no pull request gets CI.
+  enqueueing is refused. Unset or empty, no pull request gets CI; the entry `*` gives every author
+  CI (forks still get none).
 - It is server configuration, not part of `checks()`: a pull request can change its own definition,
   so a list in the repo would be edited by the very PRs it keeps out.
 - Bots are authors like anyone else; Renovate's PRs get CI only if its login is listed.

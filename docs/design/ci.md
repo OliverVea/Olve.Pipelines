@@ -33,7 +33,8 @@ its own runs, scheduling and tab in the UI. What they share is the SDK and the e
 - Draft PRs run at the lowest priority (below).
 - Pull requests from forks are ignored.
 - Only pull requests by the authors in `Ci:Authors`, a server setting, get CI; the rest are ignored
-  like forks. CI runs a pull request's own code, and many bound repositories are open source. The
+  like forks. It defaults to empty (no CI for anyone); `*` gives every author CI (forks are still
+  ignored). CI runs a pull request's own code, and many bound repositories are open source. The
   list is the server's, not the definition's: a pull request can change its own definition.
 
 ## Runs of a pull request

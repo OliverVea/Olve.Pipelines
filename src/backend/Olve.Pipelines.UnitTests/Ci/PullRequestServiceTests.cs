@@ -43,6 +43,17 @@ public class PullRequestServiceTests
     }
 
     [Test]
+    public async Task With_every_author_allowed_anyone_s_pull_request_is_tracked_but_a_fork_still_is_not()
+    {
+        var pulls = new PullRequestService(new EntityStore<PullRequest>([]), new IdProvider(), new CiOptions([CiOptions.Everyone]));
+        var pipelineId = Id.New<Pipeline>();
+
+        await Assert.That(pulls.Observe(pipelineId, "main", Pull(number: 7, author: "renovate[bot]"), Seen)).IsEqualTo(PullRequestChange.Tracked);
+        await Assert.That(pulls.Observe(pipelineId, "main", Pull(number: 8, author: "someone", headRepo: "someone/Olve.Pipelines"), Seen))
+            .IsEqualTo(PullRequestChange.Ignored);
+    }
+
+    [Test]
     public async Task A_tracked_pull_request_whose_author_lost_CI_is_dropped_on_its_next_report()
     {
         var store = new EntityStore<PullRequest>([]);

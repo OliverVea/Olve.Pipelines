@@ -149,33 +149,37 @@ export class PipelineRunsView extends LitElement {
     const runs = this._runs;
     return html`
       <pipeline-header .pipelineId=${this.pipelineId} tab="runs"></pipeline-header>
-      ${runs && this._total > runs.length
-        ? html`<p class="hint">Latest ${runs.length} of ${this._total}</p>`
-        : nothing}
+      ${
+        runs && this._total > runs.length
+          ? html`<p class="hint">Latest ${runs.length} of ${this._total}</p>`
+          : nothing
+      }
       ${this._error ? html`<p class="error">${this._error}</p>` : nothing}
-      ${runs === null
-        ? html`<p class="muted">Loading…</p>`
-        : runs.length === 0
-          ? html`<p class="muted">No runs yet.</p>`
-          : html`<section class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Run</th>
-                    <th>Status</th>
-                    <th>Version</th>
-                    <th>Trigger</th>
-                    <th>Changes</th>
-                    <th>Started</th>
-                    <th class="num">Duration</th>
-                    <th></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  ${runs.map((r) => this._row(r))}
-                </tbody>
-              </table>
-            </section>`}
+      ${
+        runs === null
+          ? html`<p class="muted">Loading…</p>`
+          : runs.length === 0
+            ? html`<p class="muted">No runs yet.</p>`
+            : html`<section class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Run</th>
+                      <th>Status</th>
+                      <th>Version</th>
+                      <th>Trigger</th>
+                      <th>Changes</th>
+                      <th>Started</th>
+                      <th class="num">Duration</th>
+                      <th></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${runs.map((r) => this._row(r))}
+                  </tbody>
+                </table>
+              </section>`
+      }
     `;
   }
 
@@ -193,9 +197,11 @@ export class PipelineRunsView extends LitElement {
           <span class="st t-${toneOf(r.status)}"
             ><span class="dot"></span>${statusLabel(r.status)}</span
           >
-          ${r.heldAt && r.status === 'Running'
-            ? html`<span class="pill">held at ${r.heldAt}</span>`
-            : nothing}
+          ${
+            r.heldAt && r.status === 'Running'
+              ? html`<span class="pill">held at ${r.heldAt}</span>`
+              : nothing
+          }
         </td>
         <td class="mono">
           v${r.versionNumber} <span class="muted">${r.versionStamp}</span>
@@ -205,36 +211,42 @@ export class PipelineRunsView extends LitElement {
         <td><relative-time .value=${r.createdAt}></relative-time></td>
         <td class="num">${formatDuration(r.createdAt, r.finishedAt)}</td>
         <td class="links">
-          ${r.rerunOfNumber
-            ? html`rerun of
-                <a href=${runPath(this.pipelineId, r.rerunOfNumber)} @click=${navClick}
-                  >#${r.rerunOfNumber}</a
-                >`
-            : nothing}
-          ${r.supersededByNumber
-            ? html`superseded by
-                <a
-                  href=${runPath(this.pipelineId, r.supersededByNumber)}
-                  @click=${navClick}
-                  >#${r.supersededByNumber}</a
-                >`
-            : nothing}
+          ${
+            r.rerunOfNumber
+              ? html`rerun of
+                  <a href=${runPath(this.pipelineId, r.rerunOfNumber)} @click=${navClick}
+                    >#${r.rerunOfNumber}</a
+                  >`
+              : nothing
+          }
+          ${
+            r.supersededByNumber
+              ? html`superseded by
+                  <a
+                    href=${runPath(this.pipelineId, r.supersededByNumber)}
+                    @click=${navClick}
+                    >#${r.supersededByNumber}</a
+                  >`
+              : nothing
+          }
         </td>
       </tr>
-      ${open
-        ? html`<tr class="sub">
-            <td colspan="8">
-              <run-changes
-                heading="h4"
-                .pipelineId=${this.pipelineId}
-                .changes=${c}
-                .versionNumber=${r.versionNumber}
-                .configSnapshot=${r.configSnapshot ?? null}
-                .runs=${this._runs}
-              ></run-changes>
-            </td>
-          </tr>`
-        : nothing}`;
+      ${
+        open
+          ? html`<tr class="sub">
+              <td colspan="8">
+                <run-changes
+                  heading="h4"
+                  .pipelineId=${this.pipelineId}
+                  .changes=${c}
+                  .versionNumber=${r.versionNumber}
+                  .configSnapshot=${r.configSnapshot ?? null}
+                  .runs=${this._runs}
+                ></run-changes>
+              </td>
+            </tr>`
+          : nothing
+      }`;
   }
 
   /** The newest commit and how many more, or the version move when there are no commits. */
@@ -248,9 +260,11 @@ export class PipelineRunsView extends LitElement {
       : c.sinceVersionNumber !== r.versionNumber
         ? `v${c.sinceVersionNumber} → v${r.versionNumber}`
         : '';
-    return html`${head
-        ? html`<span class="head-commit" title=${head.title}>${head.title}</span>`
-        : nothing}
+    return html`${
+        head
+          ? html`<span class="head-commit" title=${head.title}>${head.title}</span>`
+          : nothing
+      }
       <button
         class="toggle"
         aria-expanded=${open}

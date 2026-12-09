@@ -28,7 +28,12 @@ import {
   type FileRef,
 } from '../../src/index.ts';
 import { recordConfigRefs } from '../../src/core/config-refs.ts';
-import { chartDependencies, helmPullCommand } from '../../src/library/helm-deploy-ssh.ts';
+import { GITHUB_SOURCE_IMAGE } from '../../src/library/github-source.ts';
+import {
+  chartDependencies,
+  HELM_DEPLOY_IMAGE,
+  helmPullCommand,
+} from '../../src/library/helm-deploy-ssh.ts';
 import {
   BUILD_RECIPE,
   buildRecipe,
@@ -104,7 +109,7 @@ describe('steps.gitHubSource', () => {
   test('downloads the tarball at the sha with the token and outputs the stripped tree', async () => {
     const step = steps.gitHubSource({ name: 'source', description: '', token: TOKEN });
     expect(step.secrets.map((s) => s.name)).toEqual(['GITHUB_TOKEN']);
-    expect(step.image).toBe('alpine:3.22');
+    expect(step.image).toBe(GITHUB_SOURCE_IMAGE);
     const body = await tarball();
     const calls: { url: string; headers: Record<string, string> }[] = [];
     const fetch = async (url: string, init?: RequestInit) => {
@@ -1487,7 +1492,7 @@ describe('steps.helmDeployOverSsh', () => {
 
   test('imports the image, copies the chart, helm-upgrades, waits for rollout, checks health', async () => {
     const step = steps.helmDeployOverSsh(def);
-    expect(step).toMatchObject({ image: 'alpine:3.22', secrets: [KEY] });
+    expect(step).toMatchObject({ image: HELM_DEPLOY_IMAGE, secrets: [KEY] });
     const f = fakes({ healthy: 3 });
     const r = await testHandler(
       step,
@@ -2310,7 +2315,7 @@ describe('library steps in the manifest', () => {
     expect(all.map((s) => [s.kind, s.image, s.secrets, s.config, s.input])).toEqual([
       [
         'gitHubSource',
-        'alpine:3.22',
+        GITHUB_SOURCE_IMAGE,
         ['GITHUB_TOKEN'],
         { token: 'GITHUB_TOKEN' },
         { repo: { ref: 'input.repo' }, sha: { ref: 'input.sha' } },
@@ -2324,7 +2329,7 @@ describe('library steps in the manifest', () => {
       ],
       [
         'helmDeployOverSsh',
-        'alpine:3.22',
+        HELM_DEPLOY_IMAGE,
         ['SSH_PRIVATE_KEY'],
         {
           host: 'u@h',

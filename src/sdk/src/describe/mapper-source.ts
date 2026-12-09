@@ -163,7 +163,7 @@ function tokenize(src: string): Tok[] {
       i += num[0].length;
       continue;
     }
-    const id = /^[\p{ID_Start}$_][\p{ID_Continue}$‌‍]*/u.exec(src.slice(i));
+    const id = /^[\p{ID_Start}$_][\p{ID_Continue}$\u200c\u200d]*/u.exec(src.slice(i));
     if (id) {
       toks.push({ t: 'ident', v: id[0], pos: i });
       i += id[0].length;

@@ -74,8 +74,7 @@ export function toText(field: FormField, value: unknown): string {
 }
 
 export type Parsed =
-  | { ok: true; value: unknown; empty: boolean }
-  | { ok: false; error: string };
+  { ok: true; value: unknown; empty: boolean } | { ok: false; error: string };
 
 /** Parse and validate one field's text against its schema. */
 export function parseField(field: FormField, text: string): Parsed {

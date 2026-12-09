@@ -504,15 +504,17 @@ export class RunView extends LitElement {
           <span class="dur muted">${formatDuration(r.createdAt, r.finishedAt)}</span>
           ${this._renderLinks(r)}
           <span class="spacer"></span>
-          ${running
-            ? html`<button
-                class="btn danger small"
-                ?disabled=${this._busy}
-                @click=${this._cancel}
-              >
-                Cancel run
-              </button>`
-            : nothing}
+          ${
+            running
+              ? html`<button
+                  class="btn danger small"
+                  ?disabled=${this._busy}
+                  @click=${this._cancel}
+                >
+                  Cancel run
+                </button>`
+              : nothing
+          }
           <a
             class="btn small"
             href="${pipelinePath(this.pipelineId)}?rerun=${r.number}"
@@ -522,20 +524,24 @@ export class RunView extends LitElement {
           <i class="br"></i>
         </div>
         ${this._renderCard(r, input)}
-        ${this._panel === 'trigger'
-          ? this._renderTrigger(r)
-          : this._panel === 'input'
-            ? this._renderInput(input, m)
-            : nothing}
-        ${r.heldAt && running
-          ? html`<p class="note">
-              Held before <b>${r.heldAt}</b>: the step is blocked. Unblock it on the
-              <a href=${pipelinePath(this.pipelineId)} @click=${navClick}
-                >pipeline page</a
-              >
-              to let the run continue.
-            </p>`
-          : nothing}
+        ${
+          this._panel === 'trigger'
+            ? this._renderTrigger(r)
+            : this._panel === 'input'
+              ? this._renderInput(input, m)
+              : nothing
+        }
+        ${
+          r.heldAt && running
+            ? html`<p class="note">
+                Held before <b>${r.heldAt}</b>: the step is blocked. Unblock it on the
+                <a href=${pipelinePath(this.pipelineId)} @click=${navClick}
+                  >pipeline page</a
+                >
+                to let the run continue.
+              </p>`
+            : nothing
+        }
         ${this._renderWaiting(states, m)} ${sheet ? nothing : errors}
       </section>
 
@@ -548,22 +554,24 @@ export class RunView extends LitElement {
 
       <section class="graph">
         <h3>Stages</h3>
-        ${m
-          ? html`<stage-graph
-              .manifest=${m}
-              .cases=${this._effective?.ok ? this._effective.cases : null}
-              .states=${states}
-              .selected=${sheet ? stepOf(this._step) : ''}
-              @step-select=${(e: CustomEvent<{ step: string; cell?: Cell }>) => {
-                this._picked = true;
-                this._selectStep(
-                  e.detail.cell
-                    ? cellAddress(e.detail.step, e.detail.cell)
-                    : e.detail.step,
-                );
-              }}
-            ></stage-graph>`
-          : html`<p class="muted">Loading the pinned version…</p>`}
+        ${
+          m
+            ? html`<stage-graph
+                .manifest=${m}
+                .cases=${this._effective?.ok ? this._effective.cases : null}
+                .states=${states}
+                .selected=${sheet ? stepOf(this._step) : ''}
+                @step-select=${(e: CustomEvent<{ step: string; cell?: Cell }>) => {
+                  this._picked = true;
+                  this._selectStep(
+                    e.detail.cell
+                      ? cellAddress(e.detail.step, e.detail.cell)
+                      : e.detail.step,
+                  );
+                }}
+              ></stage-graph>`
+            : html`<p class="muted">Loading the pinned version…</p>`
+        }
       </section>
 
       ${sheet ? this._renderSheet(m, states.get(this._step), errors) : nothing}
@@ -622,11 +630,13 @@ export class RunView extends LitElement {
           >v${r.versionNumber}</a
         >
         <span class="sub"
-          >${r.commitSha
-            ? html`built from <span class="mono">${shortSha(r.commitSha)}</span>`
-            : nothing}${r.commitSha && r.configSnapshot
-            ? ' · '
-            : nothing}${r.configSnapshot ? `config #${r.configSnapshot}` : nothing}</span
+          >${
+            r.commitSha
+              ? html`built from <span class="mono">${shortSha(r.commitSha)}</span>`
+              : nothing
+          }${
+            r.commitSha && r.configSnapshot ? ' · ' : nothing
+          }${r.configSnapshot ? `config #${r.configSnapshot}` : nothing}</span
         >
       </div>
       <div class="cell">
@@ -653,9 +663,11 @@ export class RunView extends LitElement {
           >${critical.run === null ? '—' : formatSeconds(critical.run)}</a
         >
         <span class="sub"
-          >${critical.median === null
-            ? nothing
-            : `median ${formatSeconds(critical.median)}`}</span
+          >${
+            critical.median === null
+              ? nothing
+              : `median ${formatSeconds(critical.median)}`
+          }</span
         >
       </div>
       <div class="cell grow">
@@ -665,11 +677,13 @@ export class RunView extends LitElement {
           aria-expanded=${this._panel === 'input'}
           @click=${() => this._togglePanel('input')}
         >
-          ${fields.length
-            ? fields
-                .slice(0, 4)
-                .map(([k, v]) => html`<span class="muted">${k}</span> ${brief(v)}`)
-            : html`<span class="muted">none</span>`}
+          ${
+            fields.length
+              ? fields
+                  .slice(0, 4)
+                  .map(([k, v]) => html`<span class="muted">${k}</span> ${brief(v)}`)
+              : html`<span class="muted">none</span>`
+          }
         </button>
         <span class="sub">${fields.length} field${fields.length === 1 ? '' : 's'}</span>
       </div>
@@ -682,12 +696,14 @@ export class RunView extends LitElement {
     if (!o?.trigger)
       return html`<div class="panel more-info">
         <p class="muted" style="margin:0">
-          Started by <b>${o?.startedBy ?? 'unknown'}</b>${r.rerunOfNumber
-            ? html` as a rerun of
-                <a href=${runPath(this.pipelineId, r.rerunOfNumber)} @click=${navClick}
-                  >#${r.rerunOfNumber}</a
-                >`
-            : nothing}.
+          Started by <b>${o?.startedBy ?? 'unknown'}</b>${
+            r.rerunOfNumber
+              ? html` as a rerun of
+                  <a href=${runPath(this.pipelineId, r.rerunOfNumber)} @click=${navClick}
+                    >#${r.rerunOfNumber}</a
+                  >`
+              : nothing
+          }.
         </p>
       </div>`;
     const firstStep = this._attempts
@@ -706,9 +722,11 @@ export class RunView extends LitElement {
       <div class="event">
         <div>
           <h4 class="sheet-h">Event</h4>
-          ${o.event === null || o.event === undefined
-            ? html`<p class="muted">Not kept: it was larger than 64 KB.</p>`
-            : html`<pre class="mono">${JSON.stringify(o.event, null, 2)}</pre>`}
+          ${
+            o.event === null || o.event === undefined
+              ? html`<p class="muted">Not kept: it was larger than 64 KB.</p>`
+              : html`<pre class="mono">${JSON.stringify(o.event, null, 2)}</pre>`
+          }
         </div>
         <div>
           <h4 class="sheet-h">Timeline</h4>
@@ -761,28 +779,32 @@ export class RunView extends LitElement {
         this._selectStep(e.detail.step)}
     >
       <span slot="actions" style="display:contents">
-        ${a
-          ? html`<a
-              class="btn small"
-              href=${stepLogsPath(
-                this.pipelineId,
-                Number(this.run),
-                this._step,
-                a.number,
-              )}
-              @click=${navClick}
-              >Logs</a
-            >`
-          : nothing}
-        ${active
-          ? html`<button
-              class="btn small danger"
-              ?disabled=${this._busy}
-              @click=${this._cancelStep}
-            >
-              Cancel step
-            </button>`
-          : nothing}
+        ${
+          a
+            ? html`<a
+                class="btn small"
+                href=${stepLogsPath(
+                  this.pipelineId,
+                  Number(this.run),
+                  this._step,
+                  a.number,
+                )}
+                @click=${navClick}
+                >Logs</a
+              >`
+            : nothing
+        }
+        ${
+          active
+            ? html`<button
+                class="btn small danger"
+                ?disabled=${this._busy}
+                @click=${this._cancelStep}
+              >
+                Cancel step
+              </button>`
+            : nothing
+        }
         <button
           class="btn small"
           ?disabled=${this._busy || !continuable}
@@ -797,103 +819,125 @@ export class RunView extends LitElement {
           >Step page</a
         >
       </span>
-      ${step && matrixOf(step) && step.name === this._step
-        ? nothing
-        : html`<div slot="attempt">
-            <h4 class="sheet-h">Attempts</h4>
-            ${attempts.length
-              ? html`<div class="attempts" role="tablist" aria-label="Attempts">
-                  ${attempts.map((x) => {
-                    const t = attemptStatus(x).type ?? '';
-                    return html`<button
-                      class="attempt-tab"
-                      role="tab"
-                      aria-selected=${x.id === a?.id}
-                      @click=${() => this._selectStep(this._step, x.number ?? null)}
-                    >
-                      <span class="dot t-${toneOf(t)}"></span>@${x.number}
-                      ${statusLabel(t)}
-                    </button>`;
-                  })}
-                </div>`
-              : html`<p class="muted">
-                  No attempts${st ? ` (${statusLabel(st.status)})` : ''}.
-                </p>`}
-            ${a && as
-              ? html`<dl class="kv">
-                    <dt>Created</dt>
-                    <dd><relative-time .value=${a.createdAt}></relative-time></dd>
-                    ${as.startedAt
-                      ? html`<dt>Ran</dt>
-                          <dd>
-                            ${formatDuration(
-                              as.startedAt,
-                              as.finishedAt ?? as.cancelledAt,
-                            )}
-                          </dd>`
-                      : nothing}
-                    ${a.inputHash
-                      ? html`<dt>Input hash</dt>
-                          <dd class="mono">${a.inputHash.slice(7, 17)}</dd>`
-                      : nothing}
-                  </dl>
-                  ${as.reason && as.reason !== st?.reason
-                    ? html`<p class="reason">
-                        <b>${as.type === 'skipped' ? 'Skipped' : 'Reason'}:</b>
-                        ${as.reason}
-                      </p>`
-                    : nothing}
-                  ${renderAnswers(a)}`
-              : nothing}
-          </div>`}
+      ${
+        step && matrixOf(step) && step.name === this._step
+          ? nothing
+          : html`<div slot="attempt">
+              <h4 class="sheet-h">Attempts</h4>
+              ${
+                attempts.length
+                  ? html`<div class="attempts" role="tablist" aria-label="Attempts">
+                      ${attempts.map((x) => {
+                        const t = attemptStatus(x).type ?? '';
+                        return html`<button
+                          class="attempt-tab"
+                          role="tab"
+                          aria-selected=${x.id === a?.id}
+                          @click=${() => this._selectStep(this._step, x.number ?? null)}
+                        >
+                          <span class="dot t-${toneOf(t)}"></span>@${x.number}
+                          ${statusLabel(t)}
+                        </button>`;
+                      })}
+                    </div>`
+                  : html`<p class="muted">
+                      No attempts${st ? ` (${statusLabel(st.status)})` : ''}.
+                    </p>`
+              }
+              ${
+                a && as
+                  ? html`<dl class="kv">
+                        <dt>Created</dt>
+                        <dd><relative-time .value=${a.createdAt}></relative-time></dd>
+                        ${
+                          as.startedAt
+                            ? html`<dt>Ran</dt>
+                                <dd>
+                                  ${formatDuration(
+                                    as.startedAt,
+                                    as.finishedAt ?? as.cancelledAt,
+                                  )}
+                                </dd>`
+                            : nothing
+                        }
+                        ${
+                          a.inputHash
+                            ? html`<dt>Input hash</dt>
+                                <dd class="mono">${a.inputHash.slice(7, 17)}</dd>`
+                            : nothing
+                        }
+                      </dl>
+                      ${
+                        as.reason && as.reason !== st?.reason
+                          ? html`<p class="reason">
+                              <b>${as.type === 'skipped' ? 'Skipped' : 'Reason'}:</b>
+                              ${as.reason}
+                            </p>`
+                          : nothing
+                      }
+                      ${renderAnswers(a)}`
+                  : nothing
+              }
+            </div>`
+      }
       ${this._renderCells(m, st)} ${errors}
-      ${a && as?.type === 'waiting'
-        ? html`<p class="reason">
-            Waiting for input: answer it in the form above the stages.
-          </p>`
-        : a && as
-          ? html`<div class="io">
-                <div>
-                  <h4 class="sheet-h">Input</h4>
-                  ${a.input
-                    ? html`<typed-value
-                        .value=${parseJson(a.input)}
-                        .schema=${step ? stepInputSchema(m, step) : null}
-                        @file-download=${this._onFileRef}
-                      ></typed-value>`
-                    : html`<span class="muted">Not assembled.</span>`}
+      ${
+        a && as?.type === 'waiting'
+          ? html`<p class="reason">
+              Waiting for input: answer it in the form above the stages.
+            </p>`
+          : a && as
+            ? html`<div class="io">
+                  <div>
+                    <h4 class="sheet-h">Input</h4>
+                    ${
+                      a.input
+                        ? html`<typed-value
+                            .value=${parseJson(a.input)}
+                            .schema=${step ? stepInputSchema(m, step) : null}
+                            @file-download=${this._onFileRef}
+                          ></typed-value>`
+                        : html`<span class="muted">Not assembled.</span>`
+                    }
+                  </div>
+                  <div>
+                    <h4 class="sheet-h">
+                      Output${step?.output ? html` <code>${step.output}</code>` : nothing}
+                    </h4>
+                    ${
+                      a.output?.json
+                        ? html`<typed-value
+                            .value=${parseJson(a.output.json)}
+                            .schema=${outputSchemaOf(m, step?.output)}
+                            @file-download=${this._onFileRef}
+                          ></typed-value>`
+                        : html`<span class="muted"
+                            >${
+                              step && !step.output
+                                ? 'This step declares no output.'
+                                : 'No output.'
+                            }</span
+                          >`
+                    }
+                  </div>
                 </div>
-                <div>
-                  <h4 class="sheet-h">
-                    Output${step?.output ? html` <code>${step.output}</code>` : nothing}
-                  </h4>
-                  ${a.output?.json
-                    ? html`<typed-value
-                        .value=${parseJson(a.output.json)}
-                        .schema=${outputSchemaOf(m, step?.output)}
-                        @file-download=${this._onFileRef}
-                      ></typed-value>`
-                    : html`<span class="muted"
-                        >${step && !step.output
-                          ? 'This step declares no output.'
-                          : 'No output.'}</span
-                      >`}
-                </div>
-              </div>
-              ${as.type === 'succeeded'
-                ? html`<attempt-files
-                    .pipelineId=${this.pipelineId}
-                    .run=${Number(this.run)}
-                    .step=${a.stepName ?? ''}
-                    .attempt=${a.number ?? 0}
-                  ></attempt-files>`
-                : nothing}
-              <h4 class="sheet-h">Logs</h4>
-              <log-pane
-                .address=${{ ...this._path, step: this._step, attempt: a.number }}
-                ?live=${isLiveStatus(as.type)}
-              ></log-pane>`
-          : nothing}
+                ${
+                  as.type === 'succeeded'
+                    ? html`<attempt-files
+                        .pipelineId=${this.pipelineId}
+                        .run=${Number(this.run)}
+                        .step=${a.stepName ?? ''}
+                        .attempt=${a.number ?? 0}
+                      ></attempt-files>`
+                    : nothing
+                }
+                <h4 class="sheet-h">Logs</h4>
+                <log-pane
+                  .address=${{ ...this._path, step: this._step, attempt: a.number }}
+                  ?live=${isLiveStatus(as.type)}
+                ></log-pane>`
+            : nothing
+      }
     </step-sheet>`;
   }
 

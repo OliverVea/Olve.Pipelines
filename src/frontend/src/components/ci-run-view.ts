@@ -231,9 +231,11 @@ export class CiRunView extends LitElement {
           >${this._name || 'Pipeline'}</a
         ><span>/</span><a href=${ciPath(this.pipelineId)} @click=${navClick}>CI</a
         ><span>/</span>
-        ${queue
-          ? html`<a href=${ciQueuePath(this.pipelineId)} @click=${navClick}>Queue</a>`
-          : html`<span>#${pull}</span>`}
+        ${
+          queue
+            ? html`<a href=${ciQueuePath(this.pipelineId)} @click=${navClick}>Queue</a>`
+            : html`<span>#${pull}</span>`
+        }
       </div>
       <div class="line">
         <h2>
@@ -241,57 +243,71 @@ export class CiRunView extends LitElement {
           ><span class="sep">/</span>Run #${r.number}
         </h2>
         ${stale ? html`<span class="pill">stale</span>` : nothing} ${ciStatus(r.status)}
-        ${why
-          ? html`<span class="why"
-              >${'supersededBy' in why
-                ? html`superseded by
-                    <a
-                      href=${ciRunPath(this.pipelineId, why.supersededBy)}
-                      @click=${navClick}
-                      >#${why.supersededBy}</a
-                    >`
-                : why.text}</span
-            >`
-          : nothing}
+        ${
+          why
+            ? html`<span class="why"
+                >${
+                  'supersededBy' in why
+                    ? html`superseded by
+                        <a
+                          href=${ciRunPath(this.pipelineId, why.supersededBy)}
+                          @click=${navClick}
+                          >#${why.supersededBy}</a
+                        >`
+                    : why.text
+                }</span
+              >`
+            : nothing
+        }
         <span class="spacer"></span>
-        ${live
-          ? html`<button
-              class="btn danger"
-              ?disabled=${this._busy}
-              @click=${this._cancel}
-            >
-              Cancel
-            </button>`
-          : nothing}
-        ${!queue && pull !== undefined
-          ? html`<button
-              class="btn"
-              ?disabled=${this._busy}
-              @click=${() => this._rerun(pull)}
-            >
-              Rerun
-            </button>`
-          : nothing}
+        ${
+          live
+            ? html`<button
+                class="btn danger"
+                ?disabled=${this._busy}
+                @click=${this._cancel}
+              >
+                Cancel
+              </button>`
+            : nothing
+        }
+        ${
+          !queue && pull !== undefined
+            ? html`<button
+                class="btn"
+                ?disabled=${this._busy}
+                @click=${() => this._rerun(pull)}
+              >
+                Rerun
+              </button>`
+            : nothing
+        }
       </div>
-      ${this._actionErrors.length
-        ? html`<div class="errors" role="alert">
-            ${this._actionErrors.map((e) => html`<p>${e}</p>`)}
-          </div>`
-        : nothing}
-      ${r.problems.length
-        ? html`<div class="errors" role="alert">
-            ${r.problems.map((p) => html`<p>${p}</p>`)}
-          </div>`
-        : nothing}
+      ${
+        this._actionErrors.length
+          ? html`<div class="errors" role="alert">
+              ${this._actionErrors.map((e) => html`<p>${e}</p>`)}
+            </div>`
+          : nothing
+      }
+      ${
+        r.problems.length
+          ? html`<div class="errors" role="alert">
+              ${r.problems.map((p) => html`<p>${p}</p>`)}
+            </div>`
+          : nothing
+      }
       ${this._status(r, queue, stale)}
-      ${r.stages.length
-        ? html`<div class="graph">
-            <stage-graph
-              .manifest=${ciManifest(r)}
-              .states=${this._states(r)}
-            ></stage-graph>
-          </div>`
-        : nothing}
+      ${
+        r.stages.length
+          ? html`<div class="graph">
+              <stage-graph
+                .manifest=${ciManifest(r)}
+                .states=${this._states(r)}
+              ></stage-graph>
+            </div>`
+          : nothing
+      }
       ${!queue && this._pull ? this._history(this._pull) : nothing}
     `;
   }
@@ -305,31 +321,35 @@ export class CiRunView extends LitElement {
         : html`<span class="value mono">${shortSha(sha)}</span>`;
     };
     return html`<div class="status">
-      ${queue
-        ? html`<div class="cell grow">
-            <span class="label">Pull requests</span>
-            ${r.pullHeads.map(
-              (p, i) =>
-                html`<a
-                  class="value"
-                  href=${pullUrl(this._repo, p.number) ?? '#'}
-                  target="_blank"
-                  >${i + 1}. #${p.number} ${p.title}</a
-                >`,
-            )}
-            <span class="sub mono">rebased onto main ${shortSha(r.mainSha)}</span>
-          </div>`
-        : html`<div class="cell grow">
-            <span class="label">Pull request</span>
-            ${head
-              ? html`<a
+      ${
+        queue
+          ? html`<div class="cell grow">
+              <span class="label">Pull requests</span>
+              ${r.pullHeads.map(
+                (p, i) =>
+                  html`<a
                     class="value"
-                    href=${pullUrl(this._repo, head.number) ?? '#'}
+                    href=${pullUrl(this._repo, p.number) ?? '#'}
                     target="_blank"
-                    >${head.title}</a
-                  ><span class="sub mono">${head.branch} → ${this._branch}</span>`
-              : nothing}
-          </div>`}
+                    >${i + 1}. #${p.number} ${p.title}</a
+                  >`,
+              )}
+              <span class="sub mono">rebased onto main ${shortSha(r.mainSha)}</span>
+            </div>`
+          : html`<div class="cell grow">
+              <span class="label">Pull request</span>
+              ${
+                head
+                  ? html`<a
+                        class="value"
+                        href=${pullUrl(this._repo, head.number) ?? '#'}
+                        target="_blank"
+                        >${head.title}</a
+                      ><span class="sub mono">${head.branch} → ${this._branch}</span>`
+                  : nothing
+              }
+            </div>`
+      }
       <div class="cell">
         <span class="label">Commit</span>
         ${queue ? commit(r.testedSha) : head ? commit(head.headSha) : nothing}
@@ -340,13 +360,15 @@ export class CiRunView extends LitElement {
         <span class="value">${ciStatus(r.status)}</span>
         <span class="sub mono">${queue ? 'olve/merge-queue' : 'olve/ci'}</span>
       </div>
-      ${stale
-        ? html`<div class="cell">
-            <span class="label">Main</span>
-            ${commit(r.mainSha)}
-            <span class="sub mono">now ${shortSha(this._head)}</span>
-          </div>`
-        : nothing}
+      ${
+        stale
+          ? html`<div class="cell">
+              <span class="label">Main</span>
+              ${commit(r.mainSha)}
+              <span class="sub mono">now ${shortSha(this._head)}</span>
+            </div>`
+          : nothing
+      }
       <div class="cell">
         <span class="label">Started</span>
         <span class="value"><relative-time .value=${r.createdAt}></relative-time></span>
@@ -383,9 +405,11 @@ export class CiRunView extends LitElement {
                 </td>
                 <td>${ciStatus(h.status)}</td>
                 <td class="mono">
-                  ${url
-                    ? html`<a href=${url} target="_blank">${shortSha(h.testedSha)}</a>`
-                    : shortSha(h.testedSha)}
+                  ${
+                    url
+                      ? html`<a href=${url} target="_blank">${shortSha(h.testedSha)}</a>`
+                      : shortSha(h.testedSha)
+                  }
                 </td>
                 <td class="hide-phone">${stepStrip(h.steps)}</td>
                 <td class="hide-phone">
@@ -395,14 +419,16 @@ export class CiRunView extends LitElement {
                   ${formatDuration(h.createdAt, h.finishedAt)}
                 </td>
                 <td class="why">
-                  ${why && 'supersededBy' in why
-                    ? html`superseded by
-                        <a
-                          href=${ciRunPath(this.pipelineId, why.supersededBy)}
-                          @click=${navClick}
-                          >#${why.supersededBy}</a
-                        >`
-                    : (why?.text ?? nothing)}
+                  ${
+                    why && 'supersededBy' in why
+                      ? html`superseded by
+                          <a
+                            href=${ciRunPath(this.pipelineId, why.supersededBy)}
+                            @click=${navClick}
+                            >#${why.supersededBy}</a
+                          >`
+                      : (why?.text ?? nothing)
+                  }
                 </td>
               </tr>`;
             })}

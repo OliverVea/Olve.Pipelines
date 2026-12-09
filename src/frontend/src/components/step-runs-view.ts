@@ -191,54 +191,62 @@ export class StepRunsView extends LitElement {
           >
         </h3>
         <span class="spacer"></span>
-        ${rows?.length
-          ? html`<span class="seg" role="group" aria-label="Status">
-              ${FILTERS.map(
-                ([f, label]) =>
-                  html`<button
-                    aria-pressed=${this._filter === f}
-                    @click=${() => (this._filter = f)}
-                  >
-                    ${label}<span class="n"
-                      >${f === 'all'
-                        ? rows.length
-                        : rows.filter((r) => kind(r.status) === f).length}</span
+        ${
+          rows?.length
+            ? html`<span class="seg" role="group" aria-label="Status">
+                ${FILTERS.map(
+                  ([f, label]) =>
+                    html`<button
+                      aria-pressed=${this._filter === f}
+                      @click=${() => (this._filter = f)}
                     >
-                  </button>`,
-              )}
-            </span>`
-          : nothing}
+                      ${label}<span class="n"
+                        >${
+                          f === 'all'
+                            ? rows.length
+                            : rows.filter((r) => kind(r.status) === f).length
+                        }</span
+                      >
+                    </button>`,
+                )}
+              </span>`
+            : nothing
+        }
       </div>
       ${this._error ? html`<p class="error">${this._error}</p>` : nothing}
-      ${rows === null
-        ? this._error
-          ? nothing
-          : html`<p class="muted">Loading…</p>`
-        : rows.length === 0
-          ? html`<p class="muted">This step has never run.</p>`
-          : html`${this._summary(rows)}
-              <div class="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Run</th>
-                      <th>Status</th>
-                      <th>Version</th>
-                      <th>Started</th>
-                      <th class="num">Wait</th>
-                      <th class="num">Duration</th>
-                      <th>Time</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    ${shown!.length
-                      ? shown!.map((r) => this._row(r))
-                      : html`<tr>
-                          <td colspan="7" class="muted">No attempts match.</td>
-                        </tr>`}
-                  </tbody>
-                </table>
-              </div>`}
+      ${
+        rows === null
+          ? this._error
+            ? nothing
+            : html`<p class="muted">Loading…</p>`
+          : rows.length === 0
+            ? html`<p class="muted">This step has never run.</p>`
+            : html`${this._summary(rows)}
+                <div class="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Run</th>
+                        <th>Status</th>
+                        <th>Version</th>
+                        <th>Started</th>
+                        <th class="num">Wait</th>
+                        <th class="num">Duration</th>
+                        <th>Time</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      ${
+                        shown!.length
+                          ? shown!.map((r) => this._row(r))
+                          : html`<tr>
+                              <td colspan="7" class="muted">No attempts match.</td>
+                            </tr>`
+                      }
+                    </tbody>
+                  </table>
+                </div>`
+      }
     `;
   }
 
@@ -285,36 +293,40 @@ export class StepRunsView extends LitElement {
         <span class="value">${formatSeconds(quantile(durations, 0.9))}</span>
         <span class="sub">max ${formatSeconds(durations.at(-1) ?? null)}</span>
       </div>
-      ${overheads.length
-        ? html`<div class="cell">
-            <span class="label">Overhead</span>
-            <span class="value">${formatSeconds(median(overheads))}</span>
-            <span class="sub">median, outside the step container</span>
-          </div>`
-        : nothing}
+      ${
+        overheads.length
+          ? html`<div class="cell">
+              <span class="label">Overhead</span>
+              <span class="value">${formatSeconds(median(overheads))}</span>
+              <span class="sub">median, outside the step container</span>
+            </div>`
+          : nothing
+      }
       <div class="cell grow">
         <span class="label">Last failure</span>
-        ${lastFail
-          ? html`<a
-                class="value"
-                href=${stepLogsPath(
-                  this.pipelineId,
-                  lastFail.runNumber,
-                  this.step,
-                  lastFail.attemptNumber,
-                )}
-                @click=${navClick}
-                >#${lastFail.runNumber}${(lastFail.attemptNumber ?? 1) > 1
-                  ? `@${lastFail.attemptNumber}`
-                  : ''}</a
-              >
-              <span class="sub"
-                ><relative-time
-                  .value=${lastFail.finishedAt ?? lastFail.createdAt}
-                ></relative-time
-              ></span>`
-          : html`<span class="value">none</span
-              ><span class="sub">in these attempts</span>`}
+        ${
+          lastFail
+            ? html`<a
+                  class="value"
+                  href=${stepLogsPath(
+                    this.pipelineId,
+                    lastFail.runNumber,
+                    this.step,
+                    lastFail.attemptNumber,
+                  )}
+                  @click=${navClick}
+                  >#${lastFail.runNumber}${
+                    (lastFail.attemptNumber ?? 1) > 1 ? `@${lastFail.attemptNumber}` : ''
+                  }</a
+                >
+                <span class="sub"
+                  ><relative-time
+                    .value=${lastFail.finishedAt ?? lastFail.createdAt}
+                  ></relative-time
+                ></span>`
+            : html`<span class="value">none</span
+                ><span class="sub">in these attempts</span>`
+        }
       </div>
     </div>`;
   }
@@ -333,10 +345,11 @@ export class StepRunsView extends LitElement {
     return html`
       <tr>
         <td>
-          <a href=${run} @click=${navClick}>#${r.runNumber}</a>${(r.attemptNumber ?? 1) >
-          1
-            ? html`<span class="muted">@${r.attemptNumber}</span>`
-            : nothing}
+          <a href=${run} @click=${navClick}>#${r.runNumber}</a>${
+            (r.attemptNumber ?? 1) > 1
+              ? html`<span class="muted">@${r.attemptNumber}</span>`
+              : nothing
+          }
         </td>
         <td>
           <a
@@ -345,9 +358,11 @@ export class StepRunsView extends LitElement {
             @click=${navClick}
             ><span class="dot"></span>${statusLabel(r.status)}</a
           >
-          ${r.reason
-            ? html`<div class="reason" title=${r.reason}>${r.reason}</div>`
-            : nothing}
+          ${
+            r.reason
+              ? html`<div class="reason" title=${r.reason}>${r.reason}</div>`
+              : nothing
+          }
           ${r.links?.length ? html`<div>${stepLinks(r.links)}</div>` : nothing}
         </td>
         <td>
@@ -355,9 +370,11 @@ export class StepRunsView extends LitElement {
           <span class="stamp">${r.versionStamp ?? ''}</span>
         </td>
         <td>
-          ${r.startedAt
-            ? html`<relative-time .value=${r.startedAt}></relative-time>`
-            : html`<span class="muted">—</span>`}
+          ${
+            r.startedAt
+              ? html`<relative-time .value=${r.startedAt}></relative-time>`
+              : html`<span class="muted">—</span>`
+          }
         </td>
         <td class="num">
           ${r.startedAt ? formatSeconds(seconds(r.createdAt, r.startedAt)) : ''}
@@ -367,13 +384,15 @@ export class StepRunsView extends LitElement {
         </td>
         <td><phase-bar .phases=${r.phases} .max=${this._maxSeconds}></phase-bar></td>
       </tr>
-      ${r.stepVersionChanged
-        ? html`<tr class="marker">
-            <td colspan="7">
-              Definition changed in version ${r.versionNumber} (step v${r.stepVersion})
-            </td>
-          </tr>`
-        : nothing}
+      ${
+        r.stepVersionChanged
+          ? html`<tr class="marker">
+              <td colspan="7">
+                Definition changed in version ${r.versionNumber} (step v${r.stepVersion})
+              </td>
+            </tr>`
+          : nothing
+      }
     `;
   }
 }

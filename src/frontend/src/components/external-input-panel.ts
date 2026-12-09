@@ -51,9 +51,11 @@ export function renderAnswers(a: Attempt | null | undefined) {
               <code>${JSON.stringify(x.value)}</code>
               <span class="muted"
                 >by
-                ${x.answeredBy || 'unknown'}${x.answeredAt
-                  ? html`, <relative-time .value=${x.answeredAt}></relative-time>`
-                  : nothing}</span
+                ${x.answeredBy || 'unknown'}${
+                  x.answeredAt
+                    ? html`, <relative-time .value=${x.answeredAt}></relative-time>`
+                    : nothing
+                }</span
               >
             </dd>`,
       )}
@@ -201,9 +203,11 @@ export class ExternalInputPanel extends LitElement {
       <h3><span class="dot t-ask"></span>${this.step} is waiting for input</h3>
       <p class="since">
         The step runs once ${inputs.length > 1 ? 'every input is' : 'this is'} answered.
-        ${since
-          ? html`Waiting since <relative-time .value=${since}></relative-time>.`
-          : nothing}
+        ${
+          since
+            ? html`Waiting since <relative-time .value=${since}></relative-time>.`
+            : nothing
+        }
       </p>
       ${inputs.map(([name, x]) => {
         const a = answers[name];
@@ -213,61 +217,80 @@ export class ExternalInputPanel extends LitElement {
         return html`<div class="input">
           <h4>${x.title}</h4>
           ${x.description ? html`<p class="desc">${x.description}</p>` : nothing}
-          ${a
-            ? html`<p class="answered">
-                Answered <code>${JSON.stringify(a.value)}</code>
-                <span class="muted">by ${a.answeredBy || 'unknown'}</span>
-              </p>`
-            : !byPerson(x)
-              ? html`<p class="answered muted">${sourceLine(x)}</p>`
-              : kind === 'form'
-                ? keyed(
-                    `${this.run}/${this.step}/${name}`,
-                    html`<input-form data-input=${name} .schema=${schema}></input-form>`,
-                  )
-                : kind === 'json'
-                  ? html`<textarea
-                      rows="4"
-                      placeholder="JSON value of ${x.model}"
-                      aria-label=${x.title}
-                      .value=${this._json[name] ?? ''}
-                      @input=${(e: Event) =>
-                        (this._json = {
-                          ...this._json,
-                          [name]: (e.target as HTMLTextAreaElement).value,
-                        })}
-                    ></textarea>`
-                  : nothing}
-          ${errors.length
-            ? html`<div class="errors" role="alert">
-                ${errors.map((e) => html`<p>${e}</p>`)}
-              </div>`
-            : nothing}
+          ${
+            a
+              ? html`<p class="answered">
+                  Answered <code>${JSON.stringify(a.value)}</code>
+                  <span class="muted">by ${a.answeredBy || 'unknown'}</span>
+                </p>`
+              : !byPerson(x)
+                ? html`<p class="answered muted">${sourceLine(x)}</p>`
+                : kind === 'form'
+                  ? keyed(
+                      `${this.run}/${this.step}/${name}`,
+                      html`<input-form
+                        data-input=${name}
+                        .schema=${schema}
+                      ></input-form>`,
+                    )
+                  : kind === 'json'
+                    ? html`<textarea
+                        rows="4"
+                        placeholder="JSON value of ${x.model}"
+                        aria-label=${x.title}
+                        .value=${this._json[name] ?? ''}
+                        @input=${(e: Event) =>
+                          (this._json = {
+                            ...this._json,
+                            [name]: (e.target as HTMLTextAreaElement).value,
+                          })}
+                      ></textarea>`
+                    : nothing
+          }
+          ${
+            errors.length
+              ? html`<div class="errors" role="alert">
+                  ${errors.map((e) => html`<p>${e}</p>`)}
+                </div>`
+              : nothing
+          }
         </div>`;
       })}
-      ${general.length
-        ? html`<div class="errors" role="alert">
-            ${general.map((e) => html`<p>${e}</p>`)}
-          </div>`
-        : nothing}
-      ${inputs.some(([, x]) => byPerson(x))
-        ? this._actions(
-            m,
-            inputs.filter(([name, x]) => byPerson(x) && !answers[name]),
-          )
-        : nothing}
+      ${
+        general.length
+          ? html`<div class="errors" role="alert">
+              ${general.map((e) => html`<p>${e}</p>`)}
+            </div>`
+          : nothing
+      }
+      ${
+        inputs.some(([, x]) => byPerson(x))
+          ? this._actions(
+              m,
+              inputs.filter(([name, x]) => byPerson(x) && !answers[name]),
+            )
+          : nothing
+      }
     </div>`;
   }
 
   private _actions(m: Manifest, open: [string, ExternalInput][]) {
     return html`<div class="actions">
-      ${open.length
-        ? html`<button class="btn primary" ?disabled=${this._busy} @click=${this._submit}>
-            ${open.every(([, x]) => formKind(inputSchemaOf(m, x.model)) === 'empty')
-              ? 'Confirm'
-              : 'Submit'}
-          </button>`
-        : nothing}
+      ${
+        open.length
+          ? html`<button
+              class="btn primary"
+              ?disabled=${this._busy}
+              @click=${this._submit}
+            >
+              ${
+                open.every(([, x]) => formKind(inputSchemaOf(m, x.model)) === 'empty')
+                  ? 'Confirm'
+                  : 'Submit'
+              }
+            </button>`
+          : nothing
+      }
       <span class="decline">
         <input
           type="text"

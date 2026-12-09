@@ -81,8 +81,7 @@ export function loginCommandFor(issuer: string, env?: Env, path?: string): strin
 }
 
 export type SessionToken =
-  | { ok: true; token: string; user: string | null }
-  | { ok: false; problem: string };
+  { ok: true; token: string; user: string | null } | { ok: false; problem: string };
 
 type Io = { fetch: typeof fetch; now(): Date; log?(message: string): void };
 

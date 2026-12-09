@@ -270,14 +270,16 @@ export class MatrixCells extends LitElement {
                 </td>
                 <td>
                   ${s.logsHref ? html`<a href=${s.logsHref}>Logs</a>` : nothing}
-                  ${s.status === 'failed' || s.status === 'cancelled'
-                    ? html`<button
-                        class="btn small"
-                        @click=${(e: Event) => this._emit(e, 'cell-rerun', cell)}
-                      >
-                        Rerun
-                      </button>`
-                    : nothing}
+                  ${
+                    s.status === 'failed' || s.status === 'cancelled'
+                      ? html`<button
+                          class="btn small"
+                          @click=${(e: Event) => this._emit(e, 'cell-rerun', cell)}
+                        >
+                          Rerun
+                        </button>`
+                      : nothing
+                  }
                 </td>
               </tr>`;
             })}

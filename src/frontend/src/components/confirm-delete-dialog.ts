@@ -83,9 +83,11 @@ export class ConfirmDeleteDialog extends LitElement {
           />
         </label>
       </div>
-      ${this._error
-        ? html`<div class="errors" role="alert"><p>${this._error}</p></div>`
-        : nothing}
+      ${
+        this._error
+          ? html`<div class="errors" role="alert"><p>${this._error}</p></div>`
+          : nothing
+      }
       <div class="dialog-actions">
         <button class="btn" @click=${() => this._dialog.close()}>Cancel</button>
         <button

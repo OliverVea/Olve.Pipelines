@@ -215,58 +215,66 @@ export class ConfigForm extends LitElement {
     return html`<fieldset>
       <legend>
         ${label}${required ? html`<span class="name req">*</span>` : nothing}
-        ${optional
-          ? html`<button
-              class="btn small"
-              ?disabled=${this.readonly}
-              @click=${() => this._set(path, undefined)}
-            >
-              Remove
-            </button>`
-          : nothing}
+        ${
+          optional
+            ? html`<button
+                class="btn small"
+                ?disabled=${this.readonly}
+                @click=${() => this._set(path, undefined)}
+              >
+                Remove
+              </button>`
+            : nothing
+        }
       </legend>
       ${s.description ? html`<span class="desc">${s.description}</span>` : nothing}
-      ${union
-        ? html`<div class="field">
-            <span class="name">${union.discriminator}</span>
-            <div class="control">
-              <select
-                ?disabled=${this.readonly}
-                @change=${(e: Event) => {
-                  const i =
-                    (e.target as HTMLSelectElement).selectedIndex - (required ? 0 : 1);
-                  this._set(
-                    path,
-                    i < 0
-                      ? undefined
-                      : switchBranch(union, value, union.options[i].value),
-                  );
-                }}
-              >
-                ${required
-                  ? nothing
-                  : html`<option ?selected=${absent}>(not set)</option>`}
-                ${union.options.map(
-                  (o) =>
-                    html`<option
-                      value=${show(o.value)}
-                      ?selected=${!absent && branchOf(union, value) === o.branch}
-                    >
-                      ${show(o.value)}
-                    </option>`,
-                )}
-              </select>
-              ${this._secretState(union, value)} ${this._issuesAt(path)}
-            </div>
-          </div>`
-        : this._issuesAt(path)}
-      ${union && absent
-        ? nothing
-        : Object.entries(shape.properties ?? {})
-            .filter(([k]) => k !== union?.discriminator)
-            .map(([k, p]) =>
-              this._field(p, [...path, k], valueAt(value, [k]), req.has(k), k),
-            )}
+      ${
+        union
+          ? html`<div class="field">
+              <span class="name">${union.discriminator}</span>
+              <div class="control">
+                <select
+                  ?disabled=${this.readonly}
+                  @change=${(e: Event) => {
+                    const i =
+                      (e.target as HTMLSelectElement).selectedIndex - (required ? 0 : 1);
+                    this._set(
+                      path,
+                      i < 0
+                        ? undefined
+                        : switchBranch(union, value, union.options[i].value),
+                    );
+                  }}
+                >
+                  ${
+                    required
+                      ? nothing
+                      : html`<option ?selected=${absent}>(not set)</option>`
+                  }
+                  ${union.options.map(
+                    (o) =>
+                      html`<option
+                        value=${show(o.value)}
+                        ?selected=${!absent && branchOf(union, value) === o.branch}
+                      >
+                        ${show(o.value)}
+                      </option>`,
+                  )}
+                </select>
+                ${this._secretState(union, value)} ${this._issuesAt(path)}
+              </div>
+            </div>`
+          : this._issuesAt(path)
+      }
+      ${
+        union && absent
+          ? nothing
+          : Object.entries(shape.properties ?? {})
+              .filter(([k]) => k !== union?.discriminator)
+              .map(([k, p]) =>
+                this._field(p, [...path, k], valueAt(value, [k]), req.has(k), k),
+              )
+      }
     </fieldset>`;
   }
 
@@ -311,15 +319,15 @@ export class ConfigForm extends LitElement {
             />
             uses secret <code>${name}</code>
           </span>
-          ${value === undefined
-            ? nothing
-            : html`<span class="secret ${isSet === false ? 'unset' : ''}"
-                >${isSet === undefined
-                  ? ''
-                  : isSet
-                    ? 'set'
-                    : 'not set: pl secret set'}</span
-              >`}
+          ${
+            value === undefined
+              ? nothing
+              : html`<span class="secret ${isSet === false ? 'unset' : ''}"
+                  >${
+                    isSet === undefined ? '' : isSet ? 'set' : 'not set: pl secret set'
+                  }</span
+                >`
+          }
         </label>`;
       }
       case 'enum':
@@ -426,9 +434,9 @@ export class ConfigForm extends LitElement {
             />
             <button
               class="btn small"
-              ?disabled=${ro ||
-              !draft.trim() ||
-              entries.some(([n]) => n === draft.trim())}
+              ?disabled=${
+                ro || !draft.trim() || entries.some(([n]) => n === draft.trim())
+              }
               @click=${() => {
                 this._set([...path, draft.trim()], seedOf(item));
                 this._newKeys = { ...this._newKeys, [k]: '' };

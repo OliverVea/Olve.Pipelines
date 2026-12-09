@@ -432,11 +432,13 @@ export class PipelineListView extends LitElement {
         </button>
       </div>
       ${this._error ? html`<p class="error">${this._error}</p>` : ''}
-      ${!this._loaded
-        ? ''
-        : this._pipelines.length
-          ? this._renderLists()
-          : html`<p class="empty">No pipelines yet. Add one to bind a repository.</p>`}
+      ${
+        !this._loaded
+          ? ''
+          : this._pipelines.length
+            ? this._renderLists()
+            : html`<p class="empty">No pipelines yet. Add one to bind a repository.</p>`
+      }
       <confirm-delete-dialog
         .name=${this._deleting?.name ?? ''}
         consequence="Its runs, versions, binding and secrets are deleted. This can't be undone."
@@ -462,18 +464,22 @@ export class PipelineListView extends LitElement {
     const top = starred.length
       ? html`<h3 class="section">Favorites</h3>
           ${rows(starred)}
-          ${rest.length
-            ? html`<h3 class="section">Other pipelines</h3>
-                ${rows(rest)}`
-            : nothing}`
+          ${
+            rest.length
+              ? html`<h3 class="section">Other pipelines</h3>
+                  ${rows(rest)}`
+              : nothing
+          }`
       : rest.length
         ? rows(rest)
         : nothing;
     return html`${top}
-    ${disabled.length
-      ? html`<h3 class="section">Disabled pipelines</h3>
-          ${rows(disabled)}`
-      : nothing}`;
+    ${
+      disabled.length
+        ? html`<h3 class="section">Disabled pipelines</h3>
+            ${rows(disabled)}`
+        : nothing
+    }`;
   }
 
   private _renderRow(p: Pipeline) {
@@ -490,21 +496,25 @@ export class PipelineListView extends LitElement {
             @click=${(e: Event) => this._navToPipeline(e, p.name ?? '')}
             >${p.name}</a
           >
-          ${p.repo
-            ? html`<a
-                class="pc-repo"
-                href=${this._repoUrl(p.repo)}
-                target="_blank"
-                rel="noopener"
-                >${GITHUB_MARK}<span>${p.repo}</span></a
-              >`
-            : nothing}
+          ${
+            p.repo
+              ? html`<a
+                  class="pc-repo"
+                  href=${this._repoUrl(p.repo)}
+                  target="_blank"
+                  rel="noopener"
+                  >${GITHUB_MARK}<span>${p.repo}</span></a
+                >`
+              : nothing
+          }
           ${this._renderFoot(p)}
         </div>
         <div class="pr-graph">
-          ${p.stages?.length
-            ? this._renderCubes(p)
-            : html`<span class="pc-empty">No steps yet</span>`}
+          ${
+            p.stages?.length
+              ? this._renderCubes(p)
+              : html`<span class="pc-empty">No steps yet</span>`
+          }
         </div>
         <div class="pr-menu">
           <favorite-star .pipelineId=${p.id ?? ''}></favorite-star>
@@ -551,9 +561,9 @@ export class PipelineListView extends LitElement {
       .filter(Boolean)
       .join(' · ');
     return html`<a
-      class="cube t-${toneOf(status)} ${status || 'never'} ${blocked.has(name)
-        ? 'blocked'
-        : ''}"
+      class="cube t-${toneOf(status)} ${status || 'never'} ${
+        blocked.has(name) ? 'blocked' : ''
+      }"
       href=${stepPath(pipelineId, name)}
       @click=${navClick}
       title=${tip}
@@ -575,58 +585,76 @@ export class PipelineListView extends LitElement {
       <span class="st t-${toneOf(h.status)}"
         ><span class="dot"></span>${statusLabel(h.status)}</span
       >
-      ${last
-        ? html`<span
-            ><a href=${runPath(p.id ?? '', last.number)} @click=${navClick}
-              >#${last.number}</a
-            >
-            ${statusLabel(last.status)}
-            <relative-time .value=${last.finishedAt ?? last.createdAt}></relative-time
-          ></span>`
-        : html`<span>never run</span>`}
-      ${h.disabled
-        ? html`<span class="tag reason" title=${disabledTitle(h.disabled)}
-              >${h.disabled.reason}</span
-            >${h.disabled.enableAt
-              ? html`<span class="tag">until ${shortDay(h.disabled.enableAt)}</span>`
-              : nothing}`
-        : nothing}
-      ${a.kind === 'draining'
-        ? html`<span class="tag warn">switching v${a.from} → v${a.to}</span>`
-        : nothing}
+      ${
+        last
+          ? html`<span
+              ><a href=${runPath(p.id ?? '', last.number)} @click=${navClick}
+                >#${last.number}</a
+              >
+              ${statusLabel(last.status)}
+              <relative-time .value=${last.finishedAt ?? last.createdAt}></relative-time
+            ></span>`
+          : html`<span>never run</span>`
+      }
+      ${
+        h.disabled
+          ? html`<span class="tag reason" title=${disabledTitle(h.disabled)}
+                >${h.disabled.reason}</span
+              >${
+                h.disabled.enableAt
+                  ? html`<span class="tag">until ${shortDay(h.disabled.enableAt)}</span>`
+                  : nothing
+              }`
+          : nothing
+      }
+      ${
+        a.kind === 'draining'
+          ? html`<span class="tag warn">switching v${a.from} → v${a.to}</span>`
+          : nothing
+      }
       ${a.kind === 'none' ? html`<span class="tag">no version</span>` : nothing}
-      ${(h.runningRuns ?? 0) > 1
-        ? html`<span class="tag run">${h.runningRuns} running</span>`
-        : nothing}
-      ${expiring.length
-        ? html`<a
-            class="tag ${expiring.some((e) => e.expired) ? 'bad' : 'warn'}"
-            href=${secretsPath(p.id ?? '')}
-            @click=${navClick}
-            title=${expiring.map((e) => expiryText(e, new Date())).join('\n')}
-            >${expiring.some((e) => e.expired) ? 'secret expired' : 'secret expiring'}</a
-          >`
-        : nothing}
-      ${waiting.length
-        ? html`<a
-            class="tag ask"
-            href="${runPath(p.id ?? '', waiting[0].run)}?step=${encodeURIComponent(
-              waiting[0].step ?? '',
-            )}"
-            @click=${navClick}
-            >${waiting.length} waiting for input</a
-          >`
-        : nothing}
-      ${tags.failing
-        ? html`<a class="tag bad" href=${ciPath(p.id ?? '')} @click=${navClick}
-            >${tags.failing}</a
-          >`
-        : nothing}
+      ${
+        (h.runningRuns ?? 0) > 1
+          ? html`<span class="tag run">${h.runningRuns} running</span>`
+          : nothing
+      }
+      ${
+        expiring.length
+          ? html`<a
+              class="tag ${expiring.some((e) => e.expired) ? 'bad' : 'warn'}"
+              href=${secretsPath(p.id ?? '')}
+              @click=${navClick}
+              title=${expiring.map((e) => expiryText(e, new Date())).join('\n')}
+              >${expiring.some((e) => e.expired) ? 'secret expired' : 'secret expiring'}</a
+            >`
+          : nothing
+      }
+      ${
+        waiting.length
+          ? html`<a
+              class="tag ask"
+              href="${runPath(p.id ?? '', waiting[0].run)}?step=${encodeURIComponent(
+                waiting[0].step ?? '',
+              )}"
+              @click=${navClick}
+              >${waiting.length} waiting for input</a
+            >`
+          : nothing
+      }
+      ${
+        tags.failing
+          ? html`<a class="tag bad" href=${ciPath(p.id ?? '')} @click=${navClick}
+              >${tags.failing}</a
+            >`
+          : nothing
+      }
       ${tags.running ? html`<span class="tag run">${tags.running}</span>` : nothing}
       ${held.length ? html`<span class="tag warn">${held.length} held</span>` : nothing}
-      ${blocked.length
-        ? html`<span class="tag warn">${blocked.length} blocked</span>`
-        : nothing}
+      ${
+        blocked.length
+          ? html`<span class="tag warn">${blocked.length} blocked</span>`
+          : nothing
+      }
     </div>`;
   }
 

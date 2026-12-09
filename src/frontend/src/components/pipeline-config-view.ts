@@ -315,30 +315,34 @@ export class PipelineConfigView extends LitElement {
       <section>
         <div class="row">
           <span
-            >${this._snapshot
-              ? html`config #${this._snapshot.number}, saved by ${this._snapshot.author}
-                  <relative-time .value=${this._snapshot.createdAt}></relative-time>`
-              : html`<span class="muted">No config saved yet.</span>`}</span
+            >${
+              this._snapshot
+                ? html`config #${this._snapshot.number}, saved by ${this._snapshot.author}
+                    <relative-time .value=${this._snapshot.createdAt}></relative-time>`
+                : html`<span class="muted">No config saved yet.</span>`
+            }</span
           >
-          ${this._targets.length
-            ? html`<label
-                >Validate against
-                <select
-                  @change=${(e: Event) =>
-                    this._selectTarget(Number((e.target as HTMLSelectElement).value))}
-                >
-                  ${this._targets.map(
-                    (t) =>
-                      html`<option
-                        value=${t.version}
-                        ?selected=${t.version === this._target}
-                      >
-                        v${t.version} (${t.role})
-                      </option>`,
-                  )}
-                </select></label
-              >`
-            : nothing}
+          ${
+            this._targets.length
+              ? html`<label
+                  >Validate against
+                  <select
+                    @change=${(e: Event) =>
+                      this._selectTarget(Number((e.target as HTMLSelectElement).value))}
+                  >
+                    ${this._targets.map(
+                      (t) =>
+                        html`<option
+                          value=${t.version}
+                          ?selected=${t.version === this._target}
+                        >
+                          v${t.version} (${t.role})
+                        </option>`,
+                    )}
+                  </select></label
+                >`
+              : nothing
+          }
         </div>
         <div class="seg mode" role="group" aria-label="Edit as">
           ${(['form', 'yaml'] as const).map(
@@ -351,32 +355,36 @@ export class PipelineConfigView extends LitElement {
               </button>`,
           )}
         </div>
-        ${this._mode === 'form'
-          ? html`<config-form
-              .text=${this._yaml}
-              .schema=${this._schema}
-              .secrets=${this._secrets}
-              @change=${this._edited}
-            ></config-form>`
-          : html`<config-editor
-              .value=${this._yaml}
-              .schema=${this._schema}
-              @change=${this._edited}
-            ></config-editor>`}
+        ${
+          this._mode === 'form'
+            ? html`<config-form
+                .text=${this._yaml}
+                .schema=${this._schema}
+                .secrets=${this._secrets}
+                @change=${this._edited}
+              ></config-form>`
+            : html`<config-editor
+                .value=${this._yaml}
+                .schema=${this._schema}
+                @change=${this._edited}
+              ></config-editor>`
+        }
         <div class="row">
           <button class="btn" ?disabled=${this._busy} @click=${() => this._save()}>
             Save as a new snapshot
           </button>
           ${this._dirty ? html`<span class="muted">unsaved changes</span>` : nothing}
         </div>
-        ${this._errors.length
-          ? html`<div class="result bad">
-              Not saved:
-              <ul>
-                ${this._errors.map((e) => html`<li>${e}</li>`)}
-              </ul>
-            </div>`
-          : nothing}
+        ${
+          this._errors.length
+            ? html`<div class="result bad">
+                Not saved:
+                <ul>
+                  ${this._errors.map((e) => html`<li>${e}</li>`)}
+                </ul>
+              </div>`
+            : nothing
+        }
         ${this._renderSaved()} ${target ? this._renderEntries(target) : nothing}
       </section>
       ${this._renderCheck()} ${this._renderHistory()}
@@ -418,9 +426,11 @@ export class PipelineConfigView extends LitElement {
     if (!p) return nothing;
     return html`<div class="banner">
       <b>${p.held ? `v${p.version} is held` : `v${p.version} is pending`}</b>
-      ${p.held
-        ? ': new runs wait until its config is satisfied again.'
-        : ': it activates as soon as its config and secrets are satisfied.'}
+      ${
+        p.held
+          ? ': new runs wait until its config is satisfied again.'
+          : ': it activates as soon as its config and secrets are satisfied.'
+      }
       <ul>
         ${(p.reasons ?? []).map((r) => html`<li>${r}</li>`)}
         ${(p.changedDefaults ?? []).map(
@@ -431,9 +441,13 @@ export class PipelineConfigView extends LitElement {
             </li>`,
         )}
       </ul>
-      ${(p.reasons ?? []).some((r) => r.startsWith('secret '))
-        ? html`<a href=${secretsPath(this.pipelineId)} @click=${navClick}>Set secrets</a>`
-        : nothing}
+      ${
+        (p.reasons ?? []).some((r) => r.startsWith('secret '))
+          ? html`<a href=${secretsPath(this.pipelineId)} @click=${navClick}
+              >Set secrets</a
+            >`
+          : nothing
+      }
     </div>`;
   }
 
@@ -443,9 +457,12 @@ export class PipelineConfigView extends LitElement {
     return html`<div class="result">
       <span class="ok">Saved config #${s.snapshot?.number}.</span>
       ${s.activatedVersion != null ? html` Activated v${s.activatedVersion}.` : nothing}
-      ${s.pending && !s.pending.satisfied
-        ? html` v${s.pending.version} still waits: ${this._reasons(s.pending).join('; ')}.`
-        : nothing}
+      ${
+        s.pending && !s.pending.satisfied
+          ? html` v${s.pending.version} still waits:
+            ${this._reasons(s.pending).join('; ')}.`
+          : nothing
+      }
     </div>`;
   }
 
@@ -479,25 +496,28 @@ export class PipelineConfigView extends LitElement {
       <p class=${c.satisfied ? 'ok' : 'bad'}>
         ${c.satisfied ? 'Satisfied.' : this._reasons(c).join('; ')}
       </p>
-      ${(c.changedDefaults ?? []).length
-        ? html`<ul>
-            ${c.changedDefaults!.map(
-              (d) =>
-                html`<li>
-                  v${c.version} changes the default of <code>${d.path}</code> (${d.from} →
-                  ${d.to})
-                </li>`,
-            )}
-          </ul>`
-        : nothing}
-      ${c.effective
-        ? html`<details>
-            <summary>Effective config (defaults applied)</summary>
-            <pre class="effective">
-${JSON.stringify(JSON.parse(c.effective), null, 2)}</pre
-            >
-          </details>`
-        : nothing}
+      ${
+        (c.changedDefaults ?? []).length
+          ? html`<ul>
+              ${c.changedDefaults!.map(
+                (d) =>
+                  html`<li>
+                    v${c.version} changes the default of <code>${d.path}</code> (${d.from}
+                    → ${d.to})
+                  </li>`,
+              )}
+            </ul>`
+          : nothing
+      }
+      ${
+        c.effective
+          ? html`<details>
+              <summary>Effective config (defaults applied)</summary>
+              <pre class="effective">
+${JSON.stringify(JSON.parse(c.effective), null, 2)}</pre>
+            </details>`
+          : nothing
+      }
     </section>`;
   }
 
@@ -520,43 +540,54 @@ ${JSON.stringify(JSON.parse(c.effective), null, 2)}</pre
               (s, i) =>
                 html`<tr>
                   <td>
-                    <b class="mono">#${s.number}</b>${s.restoredFrom != null
-                      ? html` <span class="muted">rollback to #${s.restoredFrom}</span>`
-                      : nothing}
+                    <b class="mono">#${s.number}</b>${
+                      s.restoredFrom != null
+                        ? html` <span class="muted">rollback to #${s.restoredFrom}</span>`
+                        : nothing
+                    }
                   </td>
                   <td>${s.author}</td>
                   <td><relative-time .value=${s.createdAt}></relative-time></td>
                   <td>
-                    ${i === 0
-                      ? html`<span class="muted">current</span>`
-                      : html`<button
-                          class="btn small"
-                          ?disabled=${this._busy}
-                          @click=${() => this._rollback(s.number!)}
-                        >
-                          Roll back to #${s.number}
-                        </button>`}
+                    ${
+                      i === 0
+                        ? html`<span class="muted">current</span>`
+                        : html`<button
+                            class="btn small"
+                            ?disabled=${this._busy}
+                            @click=${() => this._rollback(s.number!)}
+                          >
+                            Roll back to #${s.number}
+                          </button>`
+                    }
                   </td>
                 </tr>`,
             )}
           </tbody>
         </table>
       </div>
-      ${this._history.length > 1
-        ? html`<div class="row">
-              <span>Compare</span>
-              ${this._select(this._from, (n) => (this._from = n), 'from')}
-              <span>→</span>
-              ${this._select(this._to, (n) => (this._to = n), 'to')}
-            </div>
-            ${this._from === this._to
-              ? html`<p class="muted">Pick two different snapshots.</p>`
-              : this._diff && !this._diff.some((h) => 'lines' in h)
-                ? html`<p class="muted">The snapshots are identical.</p>`
-                : this._diff
-                  ? html`<diff-view label="Config diff" .hunks=${this._diff}></diff-view>`
-                  : nothing}`
-        : nothing}
+      ${
+        this._history.length > 1
+          ? html`<div class="row">
+                <span>Compare</span>
+                ${this._select(this._from, (n) => (this._from = n), 'from')}
+                <span>→</span>
+                ${this._select(this._to, (n) => (this._to = n), 'to')}
+              </div>
+              ${
+                this._from === this._to
+                  ? html`<p class="muted">Pick two different snapshots.</p>`
+                  : this._diff && !this._diff.some((h) => 'lines' in h)
+                    ? html`<p class="muted">The snapshots are identical.</p>`
+                    : this._diff
+                      ? html`<diff-view
+                          label="Config diff"
+                          .hunks=${this._diff}
+                        ></diff-view>`
+                      : nothing
+              }`
+          : nothing
+      }
     </section>`;
   }
 

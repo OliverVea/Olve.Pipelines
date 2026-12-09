@@ -372,7 +372,7 @@ What step 5 built, and where it differs from §9 and §11.
 **Olve.Pipelines' own pipeline (§9).**
 - Entries: `target` (`beta`/`prod`, each a `helmTarget()`: `inCluster | ssh`, namespace, release,
   values files, `set`, plus optional per-target `auth`/`telemetry` overrides), `auth`
-  (`none | dex | authentik`), `telemetry` (`none | otlp`), `publish` (server and harness image
+  (`none | dex`), `telemetry` (`none | otlp`), `publish` (server and harness image
   repositories, logins, image tags, npm on/off and dist-tags, CLI on/off) and `source` (GitHub API).
 - **Per-target `auth`/`telemetry`**: beta and prod use different Authentik applications and OTLP
   endpoints today, so a single top-level value can't reproduce both. The deploy step writes

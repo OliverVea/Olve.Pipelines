@@ -23,7 +23,7 @@ const load = (path: string) => {
 };
 
 describe('config documents', () => {
-  test("prod example: today's targets, Authentik, no telemetry, builds staged on registry.ovea.pro and released to ghcr and npm", () => {
+  test("prod example: today's targets, central Dex, no telemetry, builds staged on registry.ovea.pro and released to ghcr and npm", () => {
     const c = load('docs/design/prod-config.example.yaml');
     expect(c.target.beta).toMatchObject({
       kind: 'ssh',
@@ -46,19 +46,18 @@ describe('config documents', () => {
     // What deploy-prod renders into its values files (beta layers target.beta's auth/telemetry on top).
     expect({ auth: c.auth, telemetry: c.telemetry }).toEqual({
       auth: {
-        mode: 'authentik',
-        authority: 'https://auth.ovea.pro/application/o/olve-pipelines/',
-        audience: 'olve-pipelines',
-        frontendAuthority: 'https://auth.ovea.pro/application/o/olve-pipelines-frontend/',
-        frontendAudience: 'olve-pipelines-frontend',
+        mode: 'dex',
+        issuer: 'https://auth.ovea.pro/dex',
+        clientId: 'olve-pipelines',
+        allow: { users: ['OliverVea'], orgs: [], emails: [] },
       },
       telemetry: { exporter: 'none' },
     });
     const beta = c.target.beta;
     if (beta.kind === 'none') throw new Error('the prod example has a beta');
     expect(beta.auth).toMatchObject({
-      mode: 'authentik',
-      audience: 'olve-pipelines-beta',
+      mode: 'dex',
+      issuer: 'https://auth-beta.ovea.pro/dex',
     });
     expect(beta.telemetry).toBeUndefined();
     const ghcr = { username: 'OliverVea', password: { secret: 'GHCR_TOKEN' } };
@@ -115,22 +114,6 @@ describe('config documents', () => {
       repository: 'registry:5000/olve-pipelines-harness-base',
     });
     expect(c.publish.npm.enabled).toBe(false);
-  });
-
-  test('auth: the commented Dex variant of the prod example parses, allow lists default to empty', () => {
-    const text = readFileSync(join(repo, 'docs/design/prod-config.example.yaml'), 'utf8');
-    const lines = text.split(/\r?\n/);
-    const start = lines.findIndex((l) => l.startsWith('# After the switch to Dex')) + 1;
-    const end = lines.findIndex((l, i) => i >= start && !l.startsWith('#'));
-    const dex = lines
-      .slice(start, end)
-      .map((l) => l.replace(/^# ?/, ''))
-      .join('\n');
-    const auth = AUTH.schema.parse((Bun.YAML.parse(dex) as { auth: unknown }).auth);
-    expect(auth).toMatchObject({
-      mode: 'dex',
-      allow: { users: ['OliverVea'], orgs: [], emails: [] },
-    });
   });
 
   test("prod from local: ssh to bulwark-m2 by IP, today's namespaces and values, pinned harness, no npm", () => {

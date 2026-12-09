@@ -21,11 +21,11 @@ target:
       config.Harness__HarnessBaseImage: registry.ovea.pro/olve-pipelines-v2/harness-base:0c4808c152bf
     url: https://pipelines-beta.ovea.pro
     auth:
-      mode: authentik
-      authority: https://auth-beta.ovea.pro/application/o/olve-pipelines/
-      audience: olve-pipelines-beta
-      frontendAuthority: https://auth-beta.ovea.pro/application/o/olve-pipelines-frontend/
-      frontendAudience: olve-pipelines-frontend-beta
+      mode: dex
+      issuer: https://auth-beta.ovea.pro/dex
+      clientId: olve-pipelines
+      allow:
+        users: [OliverVea]
     telemetry:
       exporter: otlp
       endpoint: http://otel-beta.ovea.pro
@@ -44,11 +44,11 @@ target:
     url: https://pipelines-private.ovea.pro
 
 auth:
-  mode: authentik
-  authority: https://auth.ovea.pro/application/o/olve-pipelines/
-  audience: olve-pipelines
-  frontendAuthority: https://auth.ovea.pro/application/o/olve-pipelines-frontend/
-  frontendAudience: olve-pipelines-frontend
+  mode: dex
+  issuer: https://auth.ovea.pro/dex
+  clientId: olve-pipelines
+  allow:
+    users: [OliverVea]
 
 telemetry:
   exporter: none

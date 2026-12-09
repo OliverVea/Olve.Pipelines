@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging.Abstractions;
 using Olve.Pipelines.Kubernetes.Harness;
 using Olve.Pipelines.Pipelines;
@@ -340,6 +341,24 @@ public class ConfigGateTests
 
         await Assert.That(run.ConfigSnapshot).IsNull();
         await Assert.That(run.Config).IsNull();
+    }
+
+    [Test]
+    public async Task BranchingVersion_RunsOnItsDefaults_BeforeAnyConfigIsSaved()
+    {
+        var w = Build();
+        w.Apply(SelectTests.Node(node =>
+        {
+            node["config"]![0]!["required"] = false;
+            node["config"]![1]!["required"] = false;
+            node["config"]![1]!["schema"]!["default"] = new JsonObject { ["kind"] = "ssh", ["host"] = "h" };
+        }).ToJsonString());
+
+        var run = Run(w, StartedRun(w));
+
+        await Assert.That(run.ConfigSnapshot).IsNull();
+        await Assert.That(run.Status).IsEqualTo(RunStatus.Running);
+        await Assert.That(w.D.Plans.ForRun(run)).Succeeded();
     }
 
     private static Run StartedRun(World w)

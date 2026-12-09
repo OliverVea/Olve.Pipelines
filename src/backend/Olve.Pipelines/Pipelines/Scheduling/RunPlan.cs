@@ -224,21 +224,19 @@ public sealed record WhenCondition(IReadOnlyDictionary<string, IReadOnlyList<Jso
 public class RunPlanCache(PipelineVersionService versions)
 {
     private readonly ConcurrentDictionary<Id<PipelineVersion>, Result<RunPlan>> _plans = new();
+    /// <summary>Keyed on the version and the config snapshot, both immutable; snapshot 0 is the version's defaults alone (no config saved).</summary>
     private readonly ConcurrentDictionary<(Id<PipelineVersion> Version, int Snapshot), Result<RunPlan>> _effective = new();
 
-    /// <summary>
-    /// The run's effective plan: its version with each select resolved by the run's pinned config. Keyed on the
-    /// version and the config snapshot, both immutable.
-    /// </summary>
+    /// <summary>The run's effective plan: its version with each select resolved by the run's pinned config.</summary>
     public Result<RunPlan> ForRun(Runs.Run run)
     {
         if (Get(run.VersionId).TryPickProblems(out var problems, out var plan))
             return problems;
         if (!RunPlan.HasSelect(plan.Manifest.Stages))
             return plan;
-        if (run.ConfigSnapshot is not { } snapshot || run.Config is null)
-            return new ResultProblem("Run #{0} has no config snapshot, but its version branches on config.", run.Number);
-        return _effective.GetOrAdd((run.VersionId, snapshot), _ => ForConfig(plan.Manifest, run.Config));
+        if (run.Config is null)
+            return new ResultProblem("Run #{0} has no pinned config, but its version branches on config.", run.Number);
+        return _effective.GetOrAdd((run.VersionId, run.ConfigSnapshot ?? 0), _ => ForConfig(plan.Manifest, run.Config));
     }
 
     /// <summary>
@@ -255,12 +253,16 @@ public class RunPlanCache(PipelineVersionService versions)
             return problems;
         if (!RunPlan.HasSelect(plan.Manifest.Stages) || !versions.TryGet(versionId, out var version))
             return plan;
-        Configs.ConfigSnapshot? latest;
-        if (snapshot is { } n ? !snapshots.TryGetByNumber(version.PipelineId, n, out latest) : !snapshots.TryGetLatest(version.PipelineId, out latest))
-            return new ConflictProblem("Version {0} branches on config, and the pipeline has no config {1} to pick its branches.", version.Number, snapshot is { } s ? $"#{s}" : "yet");
-        return _effective.GetOrAdd((versionId, latest.Number), _ =>
-            Configs.ConfigValidation.Effective(plan.Manifest, snapshots.Document(latest)).TryPickProblems(out var invalid, out var effective)
-                ? Result.Failure<RunPlan>(invalid)
+        Configs.ConfigSnapshot? chosen = null;
+        if (snapshot is { } n && !snapshots.TryGetByNumber(version.PipelineId, n, out chosen))
+            return new ConflictProblem("Version {0} branches on config, and the pipeline has no config #{1} to pick its branches.", version.Number, n);
+        if (snapshot is null)
+            snapshots.TryGetLatest(version.PipelineId, out chosen);
+        return _effective.GetOrAdd((versionId, chosen?.Number ?? 0), _ =>
+            Configs.ConfigValidation.Effective(plan.Manifest, snapshots.Document(chosen)).TryPickProblems(out var invalid, out var effective)
+                ? chosen is null
+                    ? new ConflictProblem("Version {0} branches on config, and the pipeline has no config yet to pick its branches.", version.Number)
+                    : Result.Failure<RunPlan>(invalid)
                 : ForConfig(plan.Manifest, effective.ToJsonString()));
     }
 

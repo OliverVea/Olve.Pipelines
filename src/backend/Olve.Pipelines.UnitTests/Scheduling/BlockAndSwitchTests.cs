@@ -65,21 +65,55 @@ public class BlockAndSwitchTests
         await Assert.That(s.D.GateService.ListBlocked(s.Pipeline.Id)).IsEquivalentTo(["deploy-beta"]);
     }
 
+    public enum NewerAttempt { Scheduled, CancelledWhileRunning, SkippedByHandler, CancelledBeforeStart, SkippedByScheduler, FailedWithoutRunning }
+
     [Test]
-    public async Task OlderRun_NeverStartsAStepANewerRunAlreadyStarted()
+    [Arguments(NewerAttempt.Scheduled, true)]
+    [Arguments(NewerAttempt.CancelledWhileRunning, true)]
+    [Arguments(NewerAttempt.SkippedByHandler, true)]
+    [Arguments(NewerAttempt.CancelledBeforeStart, false)]
+    [Arguments(NewerAttempt.SkippedByScheduler, false)]
+    [Arguments(NewerAttempt.FailedWithoutRunning, false)]
+    public async Task OlderRun_NeverStartsAStepANewerRunAlreadyStarted(NewerAttempt newerAttempt, bool superseded)
     {
         var s = new SchedulerScenario();
         await Assert.That(s.D.GateService.Block(s.Pipeline.Id, "deploy-prod")).Succeeded();
         var older = s.Start(Input(deployTo: "prod"), RunTriggerKind.Push);
         s.SucceedThroughDeployBeta(older);
         var newer = s.Start(Input(deployTo: "prod", sha: OtherSha), RunTriggerKind.Push);
-        TestRunDomain.Pick(s.D.AttemptService.Schedule(newer.Id, "deploy-prod")); // the newer run got there first
+        var attempts = s.D.AttemptService;
+        switch (newerAttempt)
+        {
+            case NewerAttempt.SkippedByScheduler:
+                TestRunDomain.Pick(attempts.RecordSkipped(newer.Id, "deploy-prod", "input 'artifact' needs build (skipped)"));
+                break;
+            case NewerAttempt.FailedWithoutRunning:
+                TestRunDomain.Pick(attempts.RecordFailed(newer.Id, "deploy-prod", "input.json exceeds the cap"));
+                break;
+            default:
+                var id = TestRunDomain.Pick(attempts.Schedule(newer.Id, "deploy-prod", input: "{}")).Id;
+                if (newerAttempt is NewerAttempt.CancelledWhileRunning or NewerAttempt.SkippedByHandler)
+                    TestRunDomain.Pick(attempts.MarkInProgress(id));
+                if (newerAttempt is NewerAttempt.CancelledWhileRunning or NewerAttempt.CancelledBeforeStart)
+                    await Assert.That(attempts.Cancel(id)).Succeeded();
+                if (newerAttempt is NewerAttempt.SkippedByHandler)
+                    await Assert.That(attempts.MarkSkipped(id, "already deployed")).Succeeded();
+                break;
+        }
 
         await Assert.That(s.D.GateService.Unblock(s.Pipeline.Id, "deploy-prod")).Succeeded();
 
-        await Assert.That(s.Get(older).Status).IsEqualTo(RunStatus.Superseded);
-        await Assert.That(s.Get(older).SupersededBy).IsEqualTo(newer.Id);
-        await Assert.That(s.Latest(older, "deploy-prod")).IsNull();
+        if (superseded)
+        {
+            await Assert.That(s.Get(older).Status).IsEqualTo(RunStatus.Superseded);
+            await Assert.That(s.Get(older).SupersededBy).IsEqualTo(newer.Id);
+            await Assert.That(s.Latest(older, "deploy-prod")).IsNull();
+        }
+        else
+        {
+            await Assert.That(s.Get(older).Status).IsEqualTo(RunStatus.Running);
+            await Assert.That(s.Latest(older, "deploy-prod")!.Status).IsTypeOf<Scheduled>();
+        }
     }
 
     public enum SiblingState { Scheduled, Waiting, InProgress }

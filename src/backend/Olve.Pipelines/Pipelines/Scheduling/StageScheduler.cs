@@ -170,8 +170,22 @@ public class StageScheduler(
         runs.ListByPipeline(run.PipelineId)
             .Where(r => r.Number > run.Number)
             .Where(r => attempts.ListForStep(r.Id, stepName)
-                .Any(a => a.Status is not Obsolete && !(run.ResumedAt is { } resumed && a.CreatedAt < resumed)))
+                .Any(a => TookStep(a) && !(run.ResumedAt is { } resumed && a.CreatedAt < resumed)))
             .MaxBy(r => r.Number);
+
+    /// <summary>
+    /// The attempt waits, is queued, runs or ran its step. One the scheduler skipped, one cancelled before it
+    /// started and one failed without running did nothing an older run could overwrite.
+    /// </summary>
+    private static bool TookStep(Attempt attempt) => attempt.Status switch
+    {
+        Obsolete => false,
+        Skipped => !attempt.IsSchedulerSkip(),
+        Cancelled c => c.StartedAt is not null,
+        Failed f => AttemptFailures.KindOf(f) is not (AttemptFailureKind.NotRun or AttemptFailureKind.Declined
+            or AttemptFailureKind.LaunchFailed or AttemptFailureKind.InitFailed),
+        _ => true,
+    };
 
     private void SupersedeOvertaken(Run run, Run newer, string stepName)
     {

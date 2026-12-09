@@ -255,7 +255,8 @@ pl pipeline switch my-app 7 --cancel-running   # also cancel the runs still on o
   version. A successful switch drops any pending version.
 - Runs already going carry on with the version they pinned; nothing is cancelled. Runs never
   overtake each other: a run doesn't start a step a newer run already started, it is superseded
-  instead, so an old-version run can't deploy after a newer one.
+  instead, so an old-version run can't deploy after a newer one. A newer run's attempt that never
+  ran (skipped because an input was, cancelled before it started) doesn't count.
 - Continue and step rerun need the run's version to be active; on an older version, trigger a new run.
 - `--cancel-running` cancels the runs still on other versions and their in-flight attempts; requests
   that arrive in the moment it takes are queued and start on the new version.

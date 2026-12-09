@@ -476,7 +476,8 @@ The service never executes TypeScript itself.
 - **Runs flow on concurrently.** Starting a run leaves older runs running; they meet only per step.
   A run never starts a step a newer run already started: it is superseded instead (linked to the
   newer run), so an older run can't deploy after a newer one, while under a stream of pushes an older
-  run still reaches the end. In-progress attempts of a superseded run finish (a half-done deploy is
+  run still reaches the end. A newer attempt that never ran (skipped by the scheduler, cancelled
+  before it started, failed without running) doesn't count. In-progress attempts of a superseded run finish (a half-done deploy is
   never killed).
 - **Trigger de-duplication applies to automatic triggers only** (push, poll, webhook): keyed on the
   canonical hash of the mapped input, against a Running run or the latest automatic run within an

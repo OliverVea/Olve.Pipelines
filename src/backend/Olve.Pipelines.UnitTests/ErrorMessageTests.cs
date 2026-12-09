@@ -310,7 +310,7 @@ public class ErrorMessageTests
         ["continue through the API with malformed input"] = Plain("Run #1 has malformed input.", () => Malformed((s, run) => Inputs(s).Continue(run, null).Problems)),
 
         // config branches
-        ["run of a branching version without a snapshot"] = Plain("Run #1 has no config snapshot, but its version branches on config.", () => Branching((d, version) => d.Plans.ForRun(d.CreateRun(version)).Problems)),
+        ["run of a branching version without pinned config"] = Plain("Run #1 has no pinned config, but its version branches on config.", () => Branching((d, version) => d.Plans.ForRun(d.CreateRun(version)).Problems)),
         ["branching version with no config yet"] = Conflict("Version 1 branches on config, and the pipeline has no config yet to pick its branches.", () => Branching((d, version) => d.Plans.ForCurrentConfig(version.Id, d.ConfigSnapshots).Problems)),
         ["branching version with no such snapshot"] = Conflict("Version 1 branches on config, and the pipeline has no config #4 to pick its branches.", () => Branching((d, version) => d.Plans.ForSnapshot(version.Id, 4, d.ConfigSnapshots).Problems)),
 

@@ -188,7 +188,13 @@ export async function run(
             now,
             log,
           });
-          if (!result.ok) throw new CliError(result.problem);
+          if (!result.ok) {
+            // Not covered yet (or no session): go without a token. Anonymous operations (the auth
+            // config, the downloads) still work, so `login` and `update` can put it right; the rest
+            // answer 401, which says to log in.
+            log(`olve session: ${result.problem}`);
+            return undefined;
+          }
           return result.token;
         } catch (error) {
           if (error instanceof OlveSessionError) throw new CliError(error.message);

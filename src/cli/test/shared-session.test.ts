@@ -52,6 +52,8 @@ function central() {
           expires_in: 3600,
         },
       };
+    if (req.path === '/api/pipelines' && !req.headers.get('authorization'))
+      return { status: 401, body: {} };
     if (req.path === '/api/pipelines') return { body: [] };
     return { status: 404, body: {} };
   });
@@ -141,7 +143,7 @@ describe('an instance on the central Dex', () => {
     expect(session(home).issuers[CENTRAL].login.refreshToken).toBe('rt-2');
   });
 
-  test('without a session, a command says to run olve login', async () => {
+  test('without a session, a command goes without a token and the 401 says to log in', async () => {
     const home = emptyHome();
     const { fetch } = central();
     writeFileSync(
@@ -159,9 +161,31 @@ describe('an instance on the central Dex', () => {
     const out = await pl(['pipeline', 'list'], { fetch, home });
 
     expect(out.code).toBe(1);
-    expect(out.stderr).toContain(
-      // The only issuer the session knows: olve login needs no --issuer.
-      `Not signed in to ${CENTRAL}. Run \`olve login\`.`,
+    expect(out.stderr).toContain(`Run \`pl login\``);
+  });
+
+  test('a profile the session does not cover yet can still log in: the auth config needs no token', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'pl-shared-'));
+    const { fetch } = central();
+    signIn(home, ['some-other-service']);
+    writeFileSync(
+      join(home, '.pl'),
+      JSON.stringify({
+        profiles: {
+          default: {
+            apiUrl: API,
+            shared: { issuer: CENTRAL, audience: 'olve-pipelines' },
+          },
+        },
+      }),
     );
+
+    const out = await pl(['login', '--device'], { fetch, home });
+
+    expect(out.code).toBe(0);
+    expect(out.stdout).toContain('signed in as OliverVea');
+    expect(session(home).issuers[CENTRAL].login.audiences).toContain('olve-pipelines');
+    const after = await pl(['pipeline', 'list'], { fetch, home });
+    expect(after.code).toBe(0);
   });
 });

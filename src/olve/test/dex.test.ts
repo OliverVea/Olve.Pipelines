@@ -43,6 +43,11 @@ function io(lines: string[]): Io {
     openBrowser: (url) => void followInBrowser(url),
     interactive: false,
     headless: false,
+    execPath: process.execPath,
+    platform: process.platform,
+    exists: () => false,
+    which: () => null,
+    exec: async () => ({ code: 1, stdout: '', stderr: '' }),
   };
 }
 

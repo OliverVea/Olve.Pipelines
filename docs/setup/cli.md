@@ -21,7 +21,9 @@ scripts from the instance (`curl -fsSL https://<instance>/install.sh | sh`), or 
 `/download/pl-linux-x64` and `/download/pl-win-x64.exe` (single executables; nothing else to install).
 The scripts also install `olve`, the shared sign-in of the Olve CLIs (`/download/olve-linux-x64`,
 `/download/olve-win-x64.exe`).
-`PL_API_URL` makes the repo's script fetch from an instance. From source (needs Bun):
+`PL_API_URL` makes the repo's script fetch from an instance. `pl update` replaces `pl` with the one the
+profile's instance serves, then the `olve` beside it (`--olve-only`: olve alone, which is how `olve update`
+updates through pl); `olve update --all` runs it with every other Olve CLI's `update`. From source (needs Bun):
 `cd src/spec && bun install && bun run build`, then `cd src/cli && bun install && bun run build`
 (writes `artifacts/cli/pl`).
 
@@ -149,6 +151,7 @@ pl dev run <step> [--from <pipeline>#<run>] [--field k=v ...] [--input-file <f>]
 pl dev pipeline [--from <pipeline>#<run>] [--field k=v ...] [--config <f.json> | --config-from <pipeline>] [--until <step>] [--only a,b] [--secret NAME=value ...] [--docker] [--yes]
 
 # installation
+pl update [--olve-only]                                # this pl, then the olve beside it, from the profile's instance
 pl bootstrap / pl teardown                             # cold install / remove of an instance
 ```
 

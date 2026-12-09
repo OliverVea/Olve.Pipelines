@@ -11,6 +11,7 @@ import { profileCommands } from './profile';
 import { runCommands } from './run';
 import { secretCommands } from './secret';
 import { stepCommands } from './step';
+import { updateCommand } from './update';
 import { waitCommands } from './wait';
 import { watchCommand } from './watch';
 
@@ -30,4 +31,5 @@ export const commands: readonly Command[] = [
   ...bindingCommands,
   ...devCommands,
   ...clusterCommands,
+  updateCommand,
 ];

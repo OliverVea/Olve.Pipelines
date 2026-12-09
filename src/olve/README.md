@@ -11,7 +11,30 @@ olve login --issuer https://auth-beta.ovea.pro/dex # beta's
 olve status                                        # who, where, which services it covers
 olve token --audience olve-webkvm                  # an access token for one service, e.g. for curl
 olve logout                                        # forget the sign-in (the services seen stay)
+olve update                                        # this olve, from the server of the CLI beside it
+olve update --all                                  # every Olve CLI on this machine, then olve
 ```
+
+## Updating
+
+- **olve has no server of its own.** Each service with a CLI serves the `olve` built from its own commit
+  at `/download/olve-<platform>`, and its install script puts it beside its CLI. So **olve updates from
+  the server of the CLI installed beside it**: `olve update` runs that CLI's `update --olve-only` (the
+  first of `pl`, `reg`, `wkvm` in olve's own directory), which downloads olve from the instance the CLI
+  is set up for (its selected profile, `--url`, or its URL variable). With no CLI beside it, olve says
+  so; reinstall it with a service's install script.
+- **A CLI's `update` also updates olve.** `pl update`, `reg update` and `wkvm update` replace their own
+  binary and then the `olve` beside it (`updateOlveBeside`), so olve never lags the CLI it came with.
+  A byte-identical olve is left alone; a server that has no olve yet leaves it alone with a note.
+- **`olve update --all`** runs `update` of every Olve CLI it finds (`OLVE_CLIS` in `src/update/`, in
+  olve's own directory, the install script's default directory, or on `PATH`; a binary whose
+  `--version` isn't `<name> <version>`, like Windows' own `reg.exe`, isn't one), each from the server
+  it is set up for, then updates olve. It prints one line per CLI: `old -> new`, `already current`, or
+  the error, carries on past a failure and exits 1 if any failed. CLIs not installed are skipped.
+- **A new CLI** adds its name to `OLVE_CLIS` and gives its `update` the `--olve-only` flag and the
+  `updateOlveBeside` call (see WebKVM's `src/cli/src/commands/update.ts`).
+- On Windows a running exe can't be overwritten, so `replaceBinary` renames it aside
+  (`<name>.<time>.old`) and removes old copies on the next update.
 
 ## How it works
 

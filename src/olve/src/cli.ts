@@ -18,14 +18,16 @@ import {
 } from './session';
 import { discover, userOf } from './session/oidc';
 import { emptyIssuer, updateSession, type Env, type LoginFlow } from './session/store';
+import { OLVE_CLIS, update, type UpdateIo } from './update';
 
 export const VERSION = process.env.OLVE_VERSION ?? 'dev';
 
-export type Io = LoginIo & {
-  env: Env;
-  headless: boolean;
-  stdout(line: string): void;
-};
+export type Io = LoginIo &
+  Omit<UpdateIo, 'version'> & {
+    env: Env;
+    headless: boolean;
+    stdout(line: string): void;
+  };
 
 const HELP = `olve - the shared sign-in of the Olve CLIs
 
@@ -34,6 +36,7 @@ Usage:
   olve logout [--issuer <url>]
   olve status [--json]
   olve token --audience <client-id> [--issuer <url>]
+  olve update [--all]
   olve --version
 
 login    Sign in to the central Dex (default ${DEFAULT_ISSUER}, or --issuer / $OLVE_ISSUER).
@@ -43,13 +46,18 @@ login    Sign in to the central Dex (default ${DEFAULT_ISSUER}, or --issuer / $O
 logout   Forget the sign-in (one issuer with --issuer, else every one). The services seen stay.
 status   Who is signed in where, which services the sign-in covers and which it does not yet.
 token    Print an access token for one service (its client ID): aud is that service only.
+update   Replace this olve with the one served by the server of the CLI installed beside it
+         (${OLVE_CLIS.join(', ')}), through that CLI's \`update --olve-only\`. With --all, first run
+         \`update\` of every Olve CLI on this machine (${OLVE_CLIS.join(', ')}; each from the server it is
+         set up for), skipping those not installed. One line each: old -> new version, already
+         current, or the error; a failure does not stop the rest, and makes the exit code 1.
 
 The session lives in ~/.olve/session.json ($OLVE_HOME overrides ~/.olve), owner-only.`;
 
 type Parsed = { command: string; options: Map<string, string>; flags: Set<string> };
 
 const OPTIONS = new Set(['issuer', 'audience']);
-const FLAGS = new Set(['device', 'browser', 'json', 'help', 'version']);
+const FLAGS = new Set(['device', 'browser', 'json', 'help', 'version', 'all']);
 
 function parse(argv: string[]): Parsed {
   const options = new Map<string, string>();
@@ -88,6 +96,8 @@ export async function run(argv: string[], io: Io): Promise<number> {
         return status(args, io);
       case 'token':
         return await token(args, io);
+      case 'update':
+        return await update(args.flags.has('all'), { ...io, version: VERSION });
       case '':
       case 'help':
         io.stdout(HELP);

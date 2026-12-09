@@ -17,7 +17,7 @@ and [external-inputs.md](external-inputs.md). What stands between it and other p
   image is built to `registry.ovea.pro` and released to ghcr by digest, the harness goes to ghcr
   through the Hub cache, npm publishing is on (`next` on publish, `beta` on promote),
   `build.runtime: jit`.
-- **Every repo runs on v2**: Olve.Homelab, Olve.Authentik, Olve.AgentRuntimeManager, Olve.Trains,
+- **Every repo runs on v2**: Olve.Homelab, Olve.Auth (was Olve.Authentik), Olve.AgentRuntimeManager, Olve.Trains,
   crafty, QuestionBank, homelab-dashboard, Olve.SlimeRepublics, Olve.Template.Api, and the deployer.
   crafty's `deploy` and `verify` are blocked because crafty itself is taken down (no release in
   `apps`, only its backups PVC); unblocking both brings it back.

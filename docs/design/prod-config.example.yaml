@@ -21,11 +21,11 @@ target:
     set:
       slo.enabled: "false"
     auth:
-      mode: authentik
-      authority: https://auth-beta.ovea.pro/application/o/olve-pipelines/
-      audience: olve-pipelines-beta
-      frontendAuthority: https://auth-beta.ovea.pro/application/o/olve-pipelines-frontend/
-      frontendAudience: olve-pipelines-frontend-beta
+      mode: dex
+      issuer: https://auth-beta.ovea.pro/dex
+      clientId: olve-pipelines
+      allow:
+        users: [OliverVea]
   prod:
     kind: ssh
     host: oliver@bulwark-m2
@@ -35,18 +35,11 @@ target:
     values: [values-v2-prod.yaml]
 
 auth:
-  mode: authentik
-  authority: https://auth.ovea.pro/application/o/olve-pipelines/
-  audience: olve-pipelines
-  frontendAuthority: https://auth.ovea.pro/application/o/olve-pipelines-frontend/
-  frontendAudience: olve-pipelines-frontend
-# After the switch to Dex:
-# auth:
-#   mode: dex
-#   issuer: https://dex.ovea.pro          # placeholder: wherever Dex is deployed
-#   clientId: olve-pipelines
-#   allow:
-#     users: [OliverVea]
+  mode: dex
+  issuer: https://auth.ovea.pro/dex
+  clientId: olve-pipelines
+  allow:
+    users: [OliverVea]
 
 ci:
   authors: [OliverVea]

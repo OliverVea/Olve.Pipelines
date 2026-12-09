@@ -45,14 +45,8 @@ namespace is the release's and storage is the bundled Garage.
 {{- range $i, $v := ($allow.emails | default list) -}}
 {{- $_ := set $c (printf "Auth__Allow__Emails__%d" $i) $v -}}
 {{- end -}}
-{{- else if eq $mode "authentik" -}}
-{{- $_ := set $c "Auth__Disable" "" -}}
-{{- $_ := set $c "Auth__Authority" .authority -}}
-{{- $_ := set $c "Auth__Audience" .audience -}}
-{{- $_ := set $c "Auth__FrontendAuthority" .frontendAuthority -}}
-{{- $_ := set $c "Auth__FrontendAudience" .frontendAudience -}}
 {{- else if $mode -}}
-{{- fail (printf "auth.mode must be none, dex or authentik, got %q" $mode) -}}
+{{- fail (printf "auth.mode must be none or dex, got %q" $mode) -}}
 {{- end -}}
 {{- end -}}
 {{- with .Values.ci -}}
@@ -73,7 +67,7 @@ namespace is the release's and storage is the bundled Garage.
 {{- end -}}
 {{- end -}}
 {{- if not (or (get $c "Auth__Authority") (get $c "Auth__SigningKey") (eq (toString (get $c "Auth__Disable")) "true")) -}}
-{{- fail "auth is not configured: set auth (mode none, dex or authentik) or config.Auth__*" -}}
+{{- fail "auth is not configured: set auth (mode none or dex) or config.Auth__*" -}}
 {{- end -}}
 {{- toYaml $c -}}
 {{- end -}}

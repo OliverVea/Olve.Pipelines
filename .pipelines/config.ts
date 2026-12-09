@@ -59,13 +59,6 @@ const Auth = z.discriminatedUnion('mode', [
       .prefault({})
       .describe('Who may use the instance; dex mode needs at least one entry.'),
   }),
-  z.object({
-    mode: z.literal('authentik'),
-    authority: z.url(),
-    audience: z.string(),
-    frontendAuthority: z.url(),
-    frontendAudience: z.string(),
-  }),
 ]);
 
 const Telemetry = z.discriminatedUnion('exporter', [

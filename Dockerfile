@@ -1,5 +1,5 @@
 # The contract: src/spec/main.tsp → artifacts/ (the OpenAPI document, the server's generated C# and the TypeScript client).
-FROM oven/bun:1.4.3-slim AS spec
+FROM oven/bun:1.4.5-slim AS spec
 WORKDIR /src
 COPY src/spec/package.json src/spec/bun.lock src/spec/
 RUN cd src/spec && bun install --frozen-lockfile

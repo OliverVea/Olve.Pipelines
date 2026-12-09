@@ -23,7 +23,7 @@ import {
 } from './helm-deploy.ts';
 
 /** Alpine: `apk add openssh-client` at run time gives ssh/scp (the health check runs in the harness). */
-export const HELM_DEPLOY_IMAGE = 'alpine:3.22';
+export const HELM_DEPLOY_IMAGE = 'alpine:3.25';
 
 /**
  * Footgun: import via the k3s containerd socket, NOT the default one — kubelet only sees images in

@@ -15,7 +15,7 @@ export const realSystemTest = (host: ConfigRef, hostKey: ConfigRef) =>
       name: 'real-system-test',
       description:
         'Runs the real-system and browser tests on a throwaway host on the beta machine: this commit must pass them to reach prod.',
-      image: 'alpine:3.22',
+      image: 'alpine:3.25',
       input: { source: Source },
       secrets: [SSH_PRIVATE_KEY],
       settings: { host, hostKey },

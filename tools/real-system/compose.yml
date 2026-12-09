@@ -59,7 +59,7 @@ services:
         condition: service_completed_successfully
 
   garage:
-    image: dxflrs/garage:v2.4.1
+    image: dxflrs/garage:v2.6.0
     command: ["/garage", "server", "--single-node", "--default-bucket"]
     ports:
       - "127.0.0.1:${S3_PORT}:3900"
@@ -127,7 +127,7 @@ services:
       - k3s
 
   github:
-    image: oven/bun:1.4.3-slim
+    image: oven/bun:1.4.5-slim
     mem_limit: 2g
     command: ["bun", "/real-system/github-stand-in.ts"]
     working_dir: /tmp

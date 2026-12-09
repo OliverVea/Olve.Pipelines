@@ -7,7 +7,7 @@ export const spec = implement(
     name: 'spec',
     description:
       "Compiles the API contract (src/spec/): the OpenAPI document, the server's generated C#, the TypeScript client and the API reference page, for the build steps.",
-    image: 'oven/bun:1.4.3-slim',
+    image: 'oven/bun:1.4.5-slim',
     input: { source: Source },
     output: M.SpecBuild,
     timeoutSeconds: 600,

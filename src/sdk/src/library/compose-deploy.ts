@@ -11,7 +11,7 @@ import { httpHealthCheck } from './http-health.ts';
 import { HelmRelease, PushedImage } from './models.ts';
 
 /** The step's own image: the work is one HTTP call from the harness. */
-export const COMPOSE_DEPLOY_IMAGE = 'alpine:3.22';
+export const COMPOSE_DEPLOY_IMAGE = 'alpine:3.25';
 
 /** A resolved `kind: compose` target. */
 export interface ComposeTargetValue {

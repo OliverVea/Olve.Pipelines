@@ -9,7 +9,7 @@ export const publishCli = implement(
     name: 'publish-cli',
     description:
       "Releases this run's pl and olve builds: the instance serves them at /download once the run is promoted.",
-    image: 'alpine:3.22',
+    image: 'alpine:3.25',
     input: { builds: cells(M.CliBinary) },
     output: M.CliRelease,
     config: [PUBLISH],

@@ -8,7 +8,7 @@ export const buildSdk = implement(
     name: 'build-sdk',
     description:
       'Checks src/sdk/ (tsc, compile-fail cases, bun test), runs the pipeline and deployer tests, and packs the SDK.',
-    image: 'oven/bun:1.4.3-slim',
+    image: 'oven/bun:1.4.5-slim',
     input: { source: Source },
     output: M.SdkPackage,
     timeoutSeconds: 1200,

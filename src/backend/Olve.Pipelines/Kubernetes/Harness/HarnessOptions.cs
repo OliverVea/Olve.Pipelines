@@ -15,7 +15,7 @@ public sealed record HarnessOptions
     public string HarnessBaseImage { get; init; } = HarnessImage.Default;
 
     /// <summary>Build/describe image: glibc Bun (never alpine), the Bun version the SDK pins.</summary>
-    public string BunImage { get; init; } = "oven/bun:1.4.3-slim";
+    public string BunImage { get; init; } = "oven/bun:1.4.5-slim";
 
     /// <summary>Pod <c>runtimeClassName</c> (gvisor on the cluster); null = plain runc.</summary>
     public string? RuntimeClassName { get; init; }

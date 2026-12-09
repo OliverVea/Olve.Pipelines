@@ -94,7 +94,8 @@ export const CI = config(
   z.object({
     authors: z
       .array(z.string())
-      .describe('GitHub logins; a pull request by anyone else gets no CI.'),
+      .default([])
+      .describe('GitHub logins; a pull request by anyone else gets no CI. Empty: no one; "*": every author (never forks).'),
   }),
 );
 

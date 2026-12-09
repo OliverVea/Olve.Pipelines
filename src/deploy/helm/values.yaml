@@ -21,7 +21,7 @@ auth: {}
 telemetry: {}
 
 # Whose pull requests get CI, mapped onto config.Ci__Authors__*. Empty: no pull request gets CI.
-#   authors: [GitHub logins]
+#   authors: [GitHub logins]   ("*" gives every author CI; forks still get none)
 ci: {}
 
 # The controller's ServiceAccount, with rights in the runner namespace (config.Kubernetes__Namespace).

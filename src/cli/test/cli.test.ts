@@ -97,8 +97,18 @@ describe('runner', () => {
     expect(failed.code).toBe(1);
     expect(failed.stderr).toBe('error: input.sha: is required\nerror: boom');
     const { fetch: unauthorized } = fakeFetch(() => ({ status: 401 }));
-    expect((await pl(['pipeline', 'list'], { fetch: unauthorized })).stderr).toContain(
-      'Run `pl login`',
+    expect((await pl(['pipeline', 'list'], { fetch: unauthorized })).stderr).toBe(
+      'error: Not authenticated (401). Run `pl login`.',
+    );
+    const { fetch: rejected } = fakeFetch(() => ({
+      status: 401,
+      headers: {
+        'WWW-Authenticate':
+          'Bearer error="invalid_token", error_description="The signature key was not found"',
+      },
+    }));
+    expect((await pl(['pipeline', 'list'], { fetch: rejected })).stderr).toBe(
+      'error: Not authenticated (401): The signature key was not found. Run `pl login`.',
     );
   });
 

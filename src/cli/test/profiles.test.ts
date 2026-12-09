@@ -56,15 +56,27 @@ describe('~/.pl', () => {
 
   test('profile list shows the instance, the login and the selected one', async () => {
     const dir = home();
-    saveProfile(join(dir, '.pl'), {
-      name: 'beta',
-      apiUrl: 'https://beta.example',
-      auth: { accessToken: 'bt', expiresAt: '2027-01-01T00:00:00Z' },
-    });
+    const logins: [
+      string,
+      { accessToken: string; refreshToken?: string; expiresAt: string },
+    ][] = [
+      ['beta', { accessToken: 'bt', expiresAt: '2027-01-01T00:00:00Z' }],
+      [
+        'dev',
+        { accessToken: 'dt', refreshToken: 'r', expiresAt: '2026-10-01T00:00:00Z' },
+      ],
+      ['old', { accessToken: 'ot', expiresAt: '2026-10-01T00:00:00Z' }],
+    ];
+    for (const [name, auth] of logins)
+      saveProfile(join(dir, '.pl'), { name, apiUrl: `https://${name}.example`, auth });
     const result = await pl(['profile', 'list', '--profile', 'beta'], { home: dir });
     expect(result.code).toBe(0);
     expect(result.stdout).toContain('* beta');
     expect(result.stdout).toContain('yes, token until 2027-01-01 00:00:00Z');
+    expect(result.stdout).toContain(
+      'token expired 2026-10-01 00:00:00Z, refreshed on next use',
+    );
+    expect(result.stdout).toContain('token expired 2026-10-01 00:00:00Z: run `pl login`');
   });
 
   test('an expiring token is refreshed and saved; a rotated refresh token is kept', async () => {

@@ -19,6 +19,8 @@ until kubectl get --raw /readyz >/dev/null 2>&1; do echo "waiting for k3s API...
 kubectl apply -f /bootstrap/k3s-rbac.yaml
 # The self-deploy demo: step ServiceAccount, target namespaces, and the registry name for pods.
 kubectl apply -f /bootstrap/k3s-selfdeploy.yaml
+# k3s deploys CoreDNS from its addon manifests a little after the API is up.
+until kubectl -n kube-system get deployment/coredns >/dev/null 2>&1; do echo "waiting for coredns..."; sleep 1; done
 kubectl -n kube-system rollout restart deployment/coredns
 
 # Job pods need the namespace's default ServiceAccount, which the controller-manager creates async.

@@ -1,23 +1,21 @@
 /**
- * `olve`: owns the shared sign-in of the Olve CLIs (`~/.olve/session.json`). `pl`, `reg`, `wkvm` and
+ * `olve`: owns the shared sign-in of the Olve CLIs (`~/.olve/session.json`). `pl`, `vr`, `wkvm` and
  * the other CLIs read it for instances that sign in through the central Dex.
  */
-import { browserFlow, checkAudiences, deviceFlow, type LoginIo } from './login';
+import type { LoginIo } from './login';
 import {
-  audienceScope,
-  BASE_SCOPES,
   DEFAULT_ISSUER,
+  defaultIssuer,
   loginCommandFor,
   normalizeIssuer,
-  OLVE_CLI_CLIENT_ID,
   OlveSessionError,
   readSession,
   sessionPath,
   sessionToken,
   type IssuerSession,
 } from './session';
-import { discover, userOf } from './session/oidc';
-import { emptyIssuer, updateSession, type Env, type LoginFlow } from './session/store';
+import { signIn } from './signin';
+import { updateSession, type Env, type LoginFlow } from './session/store';
 import { OLVE_CLIS, update, type UpdateIo } from './update';
 
 export const VERSION = process.env.OLVE_VERSION ?? 'dev';
@@ -39,9 +37,10 @@ Usage:
   olve update [--all]
   olve --version
 
-login    Sign in to the central Dex (default ${DEFAULT_ISSUER}, or --issuer / $OLVE_ISSUER).
-         Asks for every service pl, reg, wkvm, ... have seen on that issuer; run it again when
-         one of them says the session does not cover it yet. The browser flow runs unless this
+login    Sign in to the central Dex: --issuer, else $OLVE_ISSUER, else the only issuer the
+         session knows, else ${DEFAULT_ISSUER}. Asks for every service pl, vr, wkvm, ... have
+         seen on that issuer. \`vr login\` (and the others) on an instance the session does not
+         cover yet adds it and signs in again by itself. The browser flow runs unless this
          is an SSH session or a machine with no display; force a flow with --device or --browser.
 logout   Forget the sign-in (one issuer with --issuer, else every one). The services seen stay.
 status   Who is signed in where, which services the sign-in covers and which it does not yet.
@@ -83,6 +82,11 @@ function parse(argv: string[]): Parsed {
 export async function run(argv: string[], io: Io): Promise<number> {
   try {
     const args = parse(argv);
+    // Help never runs the command: `olve login --help` must not start a login.
+    if (args.flags.has('help')) {
+      io.stdout(HELP);
+      return 0;
+    }
     if (args.flags.has('version') || args.command === 'version') {
       io.stdout(`olve ${VERSION}`);
       return 0;
@@ -116,91 +120,24 @@ export async function run(argv: string[], io: Io): Promise<number> {
   }
 }
 
-const issuerOf = (args: Parsed, io: Io): string =>
-  normalizeIssuer(args.options.get('issuer') ?? io.env.OLVE_ISSUER ?? DEFAULT_ISSUER);
+/** --issuer, else where `olve login` goes by default (`defaultIssuer`). */
+const issuerOf = (args: Parsed, io: Io): string => {
+  const flag = args.options.get('issuer');
+  return flag ? normalizeIssuer(flag) : defaultIssuer(io.env);
+};
 
 async function login(args: Parsed, io: Io): Promise<number> {
-  const issuer = issuerOf(args, io);
-  const path = sessionPath(io.env);
-  const discovery = await discover(io.fetch, issuer);
-  const clientId = readSession(path).issuers[issuer]?.clientId ?? OLVE_CLI_CLIENT_ID;
-  const seen = readSession(path).issuers[issuer]?.seen ?? [];
-  const base = BASE_SCOPES.join(' ');
-
-  const { accepted, rejected } = await checkAudiences(
-    io.fetch,
-    discovery,
-    clientId,
-    base,
-    seen,
-    audienceScope,
-  );
-  for (const { audience, reason } of rejected)
-    io.stderr(
-      `warning: ${issuer} refuses ${audience} for ${clientId} (${reason}); leaving it out. Register it in the central Dex with trustedPeers: [${clientId}].`,
-    );
-
   const forced: LoginFlow | null = args.flags.has('device')
     ? 'device'
     : args.flags.has('browser')
       ? 'browser'
       : null;
-  const flow: LoginFlow =
-    forced ??
-    (io.headless && discovery.deviceAuthorizationEndpoint ? 'device' : 'browser');
-  const scope = [base, ...accepted.map(audienceScope)].join(' ');
-  let tokens;
-  try {
-    tokens =
-      flow === 'device'
-        ? await deviceFlow(io, discovery, clientId, scope)
-        : await browserFlow(io, discovery, clientId, scope);
-  } catch (error) {
-    // A refusal the check could not see (e.g. Dex shows a connector picker first): drop the
-    // services Dex names, so the next login leaves them out.
-    const refused = [
-      ...String(error instanceof Error ? error.message : error).matchAll(
-        /audience:server:client_id:([^"\s,\]]+)/g,
-      ),
-    ].map((m) => m[1]!);
-    if (refused.length)
-      updateSession(path, (session) => {
-        const entry = session.issuers[issuer];
-        if (entry) entry.seen = entry.seen.filter((a) => !refused.includes(a));
-      });
-    if (refused.length)
-      throw new OlveSessionError(
-        `${issuer} refuses ${refused.join(', ')} for ${clientId}; they are left out now. Run \`${loginCommandFor(issuer)}\` again.`,
-      );
-    throw error;
-  }
-  if (!tokens.refreshToken)
-    throw new OlveSessionError(
-      `${issuer} issued no refresh token (offline_access not granted), so there is no session to keep.`,
-    );
-
-  const user = userOf(tokens.idToken ?? tokens.accessToken);
-  updateSession(path, (session) => {
-    const entry = (session.issuers[issuer] ??= emptyIssuer(clientId));
-    entry.tokenEndpoint = discovery.tokenEndpoint;
-    entry.seen = entry.seen.filter((a) => !rejected.some((r) => r.audience === a));
-    // The login's own token covers every audience at once; no service is handed it.
-    entry.login = {
-      refreshToken: tokens.refreshToken!,
-      scope,
-      audiences: accepted,
-      user,
-      flow,
-      at: io.now().toISOString(),
-    };
-    entry.tokens = {};
-  });
-
+  const { issuer, user, covers } = await signIn(issuerOf(args, io), io, forced);
   io.stdout(`Signed in to ${issuer}${user ? ` as ${user}` : ''}.`);
   io.stdout(
-    accepted.length
-      ? `Covers: ${accepted.join(', ')}.`
-      : 'Covers no service yet: `pl`, `reg` or `wkvm login` against an instance on this issuer adds it; then run `olve login` again.',
+    covers.length
+      ? `Covers: ${covers.join(', ')}.`
+      : 'Covers no service yet: `pl`, `vr` or `wkvm login` against an instance on this issuer adds it and signs in again.',
   );
   return 0;
 }
@@ -268,7 +205,7 @@ function status(args: Parsed, io: Io): number {
     if (e.covers.length) io.stdout(`  covers:      ${e.covers.join(', ')}`);
     if (e.notCovered.length)
       io.stdout(
-        `  not covered: ${e.notCovered.join(', ')} - run \`${loginCommandFor(e.issuer)}\``,
+        `  not covered: ${e.notCovered.join(', ')} - run \`${loginCommandFor(e.issuer, io.env)}\``,
       );
     for (const [aud, t] of Object.entries(e.tokens))
       io.stdout(

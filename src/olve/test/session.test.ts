@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { run, type Io } from '../src/cli';
 import {
+  defaultIssuer,
   isSharedIssuer,
   loginCommandFor,
   noteAudience,
@@ -83,6 +85,51 @@ describe('isSharedIssuer', () => {
     expect(loginCommandFor('https://auth-beta.ovea.pro/dex')).toBe(
       'olve login --issuer https://auth-beta.ovea.pro/dex',
     );
+  });
+
+  test('olve login needs no --issuer when the session knows only one issuer', () => {
+    const env = { OLVE_HOME: home };
+    const beta = 'https://auth-beta.ovea.pro/dex';
+    expect(defaultIssuer(env)).toBe(ISSUER);
+    noteAudience(path, beta, 'olve-webkvm');
+    expect(defaultIssuer(env)).toBe(beta);
+    expect(loginCommandFor(beta, env)).toBe('olve login');
+    expect(defaultIssuer({ ...env, OLVE_ISSUER: `${ISSUER}/` })).toBe(ISSUER);
+    noteAudience(path, ISSUER, 'olve-webkvm');
+    expect(defaultIssuer(env)).toBe(ISSUER);
+    expect(loginCommandFor(beta, env)).toBe(`olve login --issuer ${beta}`);
+  });
+});
+
+describe('olve --help', () => {
+  test('every command prints help with --help or -h and does nothing else', async () => {
+    for (const argv of [
+      ['login', '--help'],
+      ['login', '-h'],
+      ['logout', '--help'],
+      ['update', '--all', '-h'],
+      ['token', '--help'],
+    ]) {
+      const out: string[] = [];
+      const io = {
+        env: { OLVE_HOME: home },
+        fetch: () => {
+          throw new Error(`${argv.join(' ')} reached the network`);
+        },
+        now: () => now,
+        stdout: (l: string) => out.push(l),
+        stderr: (l: string) => out.push(l),
+        openBrowser: () => {
+          throw new Error(`${argv.join(' ')} opened a browser`);
+        },
+        exec: () => {
+          throw new Error(`${argv.join(' ')} ran a CLI`);
+        },
+      } as unknown as Io;
+      expect(await run(argv, io)).toBe(0);
+      expect(out[0]).toStartWith('olve - the shared sign-in of the Olve CLIs');
+    }
+    expect(readSession(path).issuers).toEqual({});
   });
 });
 

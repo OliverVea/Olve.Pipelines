@@ -21,6 +21,26 @@ function central() {
           apiReference: false,
         },
       };
+    if (req.url === `${CENTRAL}/.well-known/openid-configuration`)
+      return {
+        body: {
+          issuer: CENTRAL,
+          authorization_endpoint: `${CENTRAL}/auth`,
+          token_endpoint: `${CENTRAL}/token`,
+          device_authorization_endpoint: `${CENTRAL}/device/code`,
+        },
+      };
+    // The audience check's probe: a page, not a redirect back with an error, so nothing is refused.
+    if (req.url.startsWith(`${CENTRAL}/auth?`)) return { body: {} };
+    if (req.url === `${CENTRAL}/device/code`)
+      return {
+        body: {
+          device_code: 'dc-1',
+          user_code: 'ABCD-EFGH',
+          verification_uri: `${CENTRAL}/device`,
+          interval: 1,
+        },
+      };
     if (req.url === `${CENTRAL}/token`)
       return {
         body: {
@@ -69,34 +89,42 @@ function signIn(home: string, audiences: string[]) {
 const emptyHome = () => mkdtempSync(join(tmpdir(), 'pl-shared-'));
 
 describe('an instance on the central Dex', () => {
-  test('pl login records it in the profile and the Olve session, and says to run olve login', async () => {
+  test('pl login on an instance the session does not cover signs in itself: one command', async () => {
     const home = emptyHome();
     const { fetch, requests } = central();
 
-    const out = await pl(['login', '--api-url', API, '--profile', 'beta'], {
+    const out = await pl(['login', '--api-url', API, '--profile', 'beta', '--device'], {
       fetch,
       home,
     });
 
-    expect(out.code).toBe(1);
+    expect(out.code).toBe(0);
     expect(out.stderr).toContain(
-      `signs in through the Olve session for ${CENTRAL}, which does not cover it yet. Run \`olve login --issuer ${CENTRAL}\`.`,
+      `signs in through the Olve session for ${CENTRAL}, which does not cover it yet: signing in.`,
     );
-    expect(requests.map((r) => r.url)).toEqual([`${API}/api/config/frontend`]);
+    expect(out.stderr).toContain('ABCD-EFGH');
+    expect(out.stdout).toContain('signed in as OliverVea');
+    const device = requests.find((r) => r.url === `${CENTRAL}/device/code`)!;
+    expect(new URLSearchParams(String(device.body)).get('scope')).toBe(
+      'openid profile email groups offline_access audience:server:client_id:olve-pipelines',
+    );
     const profile = JSON.parse(readFileSync(join(home, '.pl'), 'utf8')).profiles.beta;
     expect(profile).toEqual({
       apiUrl: API,
       auth: null,
       shared: { issuer: CENTRAL, audience: 'olve-pipelines' },
     });
-    expect(session(home).issuers[CENTRAL].seen).toEqual(['olve-pipelines']);
+    const entry = session(home).issuers[CENTRAL];
+    expect(entry.seen).toEqual(['olve-pipelines']);
+    expect(entry.login.audiences).toEqual(['olve-pipelines']);
+    expect(entry.login.flow).toBe('device');
   });
 
   test('once olve login covers it, commands use a token narrowed to its audience', async () => {
     const home = emptyHome();
     const { fetch, requests } = central();
-    await pl(['login', '--api-url', API], { fetch, home });
     signIn(home, ['olve-pipelines']);
+    await pl(['login', '--api-url', API], { fetch, home });
 
     const login = await pl(['login'], { fetch, home });
     expect(login.code).toBe(0);
@@ -116,13 +144,24 @@ describe('an instance on the central Dex', () => {
   test('without a session, a command says to run olve login', async () => {
     const home = emptyHome();
     const { fetch } = central();
-    await pl(['login', '--api-url', API], { fetch, home });
+    writeFileSync(
+      join(home, '.pl'),
+      JSON.stringify({
+        profiles: {
+          default: {
+            apiUrl: API,
+            shared: { issuer: CENTRAL, audience: 'olve-pipelines' },
+          },
+        },
+      }),
+    );
 
     const out = await pl(['pipeline', 'list'], { fetch, home });
 
     expect(out.code).toBe(1);
     expect(out.stderr).toContain(
-      `Not signed in to ${CENTRAL}. Run \`olve login --issuer ${CENTRAL}\`.`,
+      // The only issuer the session knows: olve login needs no --issuer.
+      `Not signed in to ${CENTRAL}. Run \`olve login\`.`,
     );
   });
 });

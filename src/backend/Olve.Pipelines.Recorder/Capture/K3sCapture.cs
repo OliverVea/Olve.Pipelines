@@ -77,8 +77,8 @@ internal static class K3sCapture
               "spec": {
                 "restartPolicy": "Never",
                 "automountServiceAccountToken": false,
-                "initContainers": [{ "name": "olve-init", "image": "busybox:1.37", "command": ["sh", "-c", "exit 0"] }],
-                "containers": [{ "name": "step", "image": "busybox:1.37", "command": ["sh", "-c", "{{command}}"] }]
+                "initContainers": [{ "name": "olve-init", "image": "busybox:1.38", "command": ["sh", "-c", "exit 0"] }],
+                "containers": [{ "name": "step", "image": "busybox:1.38", "command": ["sh", "-c", "{{command}}"] }]
               }
             }
           }

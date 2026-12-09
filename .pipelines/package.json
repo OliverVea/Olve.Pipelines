@@ -13,7 +13,7 @@
     "@olivervea/pipelines": "file:../src/sdk"
   },
   "devDependencies": {
-    "@types/bun": "1.4.3",
+    "@types/bun": "1.4.5",
     "typescript": "7.0.2"
   }
 }

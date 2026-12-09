@@ -84,7 +84,7 @@ resources:
 # classes = the cluster default.
 garage:
   enabled: true
-  image: "dxflrs/garage:v2.4.1"
+  image: "dxflrs/garage:v2.6.0"
   credentialsSecret: olve-pipelines-minio
   bucket: olve-pipelines
   metaStorage: 5Gi

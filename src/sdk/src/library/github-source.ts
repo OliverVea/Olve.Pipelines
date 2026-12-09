@@ -15,7 +15,7 @@ import { extractTar } from '../util/tar.ts';
 import { Source } from './models.ts';
 
 /** Image the step runs in. The work happens in the harness, so any image would do. */
-export const GITHUB_SOURCE_IMAGE = 'alpine:3.22';
+export const GITHUB_SOURCE_IMAGE = 'alpine:3.25';
 
 const input = {
   repo: z.string().regex(/^[\w.-]+\/[\w.-]+$/, 'expected owner/name'),

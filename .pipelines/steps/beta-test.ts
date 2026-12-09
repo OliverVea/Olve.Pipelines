@@ -76,7 +76,7 @@ export const betaTest = implement(
     name: 'beta-test',
     description:
       "Smoke-tests the freshly deployed beta: readiness, the API, the frontend bundle, the error model and SSE; then reconciles and runs beta's test fixture at this commit, whose steps wait for a callback and a poll answered by beta's signal-test service.",
-    image: 'alpine:3.22',
+    image: 'alpine:3.25',
     input: { release: HelmRelease, source: Source },
     secrets: [BETA_TOKEN],
     config: [AUTH],

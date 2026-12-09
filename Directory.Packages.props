@@ -9,20 +9,20 @@
     <PackageVersion Include="Duende.IdentityModel" Version="8.1.0" />
     <PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="11.0.0" />
     <PackageVersion Include="Microsoft.AspNetCore.TestHost" Version="11.0.0" />
-    <PackageVersion Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.19.2" />
-    <PackageVersion Include="Olve.MinimalApi" Version="0.61.0" />
-    <PackageVersion Include="Olve.Results" Version="0.61.0" />
-    <PackageVersion Include="Olve.Results.TUnit" Version="0.61.0" />
-    <PackageVersion Include="Olve.TypeSpec" Version="0.61.0" />
-    <PackageVersion Include="Olve.Utilities" Version="0.61.0" />
-    <PackageVersion Include="Olve.Validation" Version="0.61.0" />
-    <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.20.1" />
-    <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.20.1" />
-    <PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.20.2" />
+    <PackageVersion Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.25.0" />
+    <PackageVersion Include="Olve.MinimalApi" Version="0.63.2" />
+    <PackageVersion Include="Olve.Results" Version="0.63.2" />
+    <PackageVersion Include="Olve.Results.TUnit" Version="0.63.2" />
+    <PackageVersion Include="Olve.TypeSpec" Version="0.63.2" />
+    <PackageVersion Include="Olve.Utilities" Version="0.63.2" />
+    <PackageVersion Include="Olve.Validation" Version="0.63.2" />
+    <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.21.0" />
+    <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.21.0" />
+    <PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.21.0" />
     <PackageVersion Include="Rocks" Version="10.3.4" />
-    <PackageVersion Include="AWSSDK.S3" Version="4.0.104.11" />
-    <PackageVersion Include="TUnit" Version="1.81.16" />
-    <PackageVersion Include="YamlDotNet" Version="18.1.0" />
+    <PackageVersion Include="AWSSDK.S3" Version="4.1.4" />
+    <PackageVersion Include="TUnit" Version="1.90.6" />
+    <PackageVersion Include="YamlDotNet" Version="18.1.1" />
   </ItemGroup>
 
 </Project>

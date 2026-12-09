@@ -649,6 +649,40 @@ describe('target deploys and select', () => {
     },
   );
 
+  test('ssh target with atomic: helm --atomic with the rollout timeout, recorded in settings', async () => {
+    const f = fakes();
+    const deploy = steps.helmDeployOverSsh({
+      name: 'deploy-prod',
+      description: '',
+      target: TARGET.prod as any,
+      sshKey: KEY,
+      chart: 'helm',
+      rolloutTimeoutSeconds: 300,
+      atomic: true,
+    });
+    expect((deploy as any).settings.atomic).toBe(true);
+    const r = await testHandler(
+      deploy as any,
+      { source, image: server },
+      {
+        ctx: f.ctx,
+        secrets: { SSH_PRIVATE_KEY: 'k' },
+        config: {
+          target: {
+            beta: { kind: 'ssh', host: 'u@h', hostKey: false, namespace: 'apps-beta' },
+            prod: { kind: 'ssh', host: 'u@h', hostKey: false, namespace: 'apps' },
+          },
+        },
+      },
+    );
+    expect(r.status).toBe('succeeded');
+    const remote = f.calls
+      .filter((c): c is string[] => Array.isArray(c) && c[0] === 'ssh')
+      .map((c) => c.at(-1)!);
+    const helm = remote.find((c) => c.includes('helm upgrade --install'))!;
+    expect(helm).toContain('--atomic --timeout=300s && cd /');
+  });
+
   test('inCluster target: needs the ServiceAccount token, then helm --wait in the step pod', async () => {
     const deploy = steps.helmDeployInCluster({
       name: 'deploy-beta',
@@ -694,6 +728,25 @@ describe('target deploys and select', () => {
       `--set-string harness.image.digest=${harnessImage.digest}`,
     );
     expect(f.calls[f.calls.indexOf(helm) + 1]).toEqual({ cwd: join(f.tree, 'helm') });
+    expect(helm).not.toContain('--rollback-on-failure');
+
+    const atomic = fakes();
+    const rolled = await testHandler(
+      steps.helmDeployInCluster({
+        name: 'deploy-beta',
+        description: '',
+        ...opts(TARGET.beta),
+        atomic: true,
+      }) as any,
+      { source, server, harness: harnessImage },
+      { ctx: atomic.ctx, config },
+    );
+    expect(rolled.status).toBe('succeeded');
+    const atomicHelm = atomic.calls.find(
+      (c) => Array.isArray(c) && c[0] === 'helm',
+    ) as string[];
+    expect(atomicHelm).toContain('--rollback-on-failure');
+    expect(atomicHelm).toContain('--wait');
   });
 
   describe('secrets in inlineValues', () => {

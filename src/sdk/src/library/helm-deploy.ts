@@ -234,6 +234,12 @@ export interface HelmTargetDeployDef<
   imageRefs?: Rf & { readonly source?: never };
   /** Rollout wait: per rollout over SSH, `helm --wait --timeout` in-cluster. Default 120. */
   rolloutTimeoutSeconds?: number;
+  /**
+   * Roll back when the upgrade fails: helm waits up to `rolloutTimeoutSeconds` for the release to be
+   * ready and otherwise restores the previous revision (`--rollback-on-failure` in-cluster, `--atomic`
+   * over SSH, which helm 3 and 4 both accept). A failed first install is uninstalled. Default false.
+   */
+  atomic?: boolean;
   /** After the rollout, GET `http://<release>.<namespace>.svc.cluster.local<healthPath>` until it returns 2xx. */
   healthPath?: string;
   timeoutSeconds?: number;
@@ -308,6 +314,7 @@ export interface AnyTargetDef {
   images?: Readonly<Record<string, string>>;
   imageRefs?: Readonly<Record<string, string>>;
   rolloutTimeoutSeconds?: number;
+  atomic?: boolean;
   healthPath?: string;
   timeoutSeconds?: number;
 }
@@ -375,6 +382,7 @@ export function targetDeploy(
       ...(def.rolloutTimeoutSeconds !== undefined
         ? { rolloutTimeoutSeconds: def.rolloutTimeoutSeconds }
         : {}),
+      ...(def.atomic ? { atomic: true } : {}),
       ...(def.healthPath !== undefined ? { healthPath: def.healthPath } : {}),
     },
   } as never) as AnyStep;
@@ -464,6 +472,7 @@ export function targetDeploy(
         flags: helm,
         deployments: deployments ?? (imageEntries.length ? [release] : []),
         rolloutTimeoutSeconds: rolloutTimeout,
+        ...(def.atomic ? { wait: { atomic: true, timeoutSeconds: rolloutTimeout } } : {}),
         secretFiles,
       }).finally(removeSecretFiles);
     } else {
@@ -488,6 +497,7 @@ export function targetDeploy(
             '-n',
             namespace,
             ...helmFlags(helm),
+            ...(def.atomic ? ['--rollback-on-failure'] : []),
             '--wait',
             `--timeout=${rolloutTimeout}s`,
           ],

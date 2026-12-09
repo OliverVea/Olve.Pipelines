@@ -56,8 +56,9 @@ const deployOptions = (target: { auth: ConfigRef; telemetry: ConfigRef }) =>
     images: { server: 'image' },
     imageRefs: { harness: 'harness.image' },
     rolloutTimeoutSeconds: 300,
-    healthPath: '/api/health',
-    timeoutSeconds: 900,
+    atomic: true,
+    healthPath: '/api/ready',
+    timeoutSeconds: 1200,
   }) as const;
 const describeDeploy = (stage: string) =>
   `Deploys this run's images with Helm to the ${stage} target and checks its health.`;

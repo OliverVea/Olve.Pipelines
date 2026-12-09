@@ -22,9 +22,12 @@ import { sha256File, sha256Hex } from '../util/hash.ts';
 import { dirEntries, writeTar } from '../util/tar.ts';
 import { BuiltImage, PushedImage, Source } from './models.ts';
 
-/** kaniko's debug image, pinned by digest. The handler needs its busybox for `mkdir` and `cp`. */
+/**
+ * kaniko's debug image, pinned by digest. The handler needs its busybox for `mkdir` and `cp`. From
+ * osscontainertools, the maintained fork of the archived GoogleContainerTools/kaniko.
+ */
 export const KANIKO_IMAGE =
-  'gcr.io/kaniko-project/executor:v1.24.0-debug@sha256:2562c4fe551399514277ffff7dcca9a3b1628c4ea38cb017d7286dc6ea52f4cd';
+  'ghcr.io/osscontainertools/kaniko:v1.29.3-debug@sha256:b9229ece04c20943b9e18b01d7d9872ad65dcc633681a5109022f65b545c02a9';
 
 /** The executor flags every build uses; part of `BUILD_RECIPE`. */
 export const KANIKO_BUILD_FLAGS: readonly string[] = [

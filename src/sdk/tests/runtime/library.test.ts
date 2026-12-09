@@ -933,7 +933,7 @@ describe('steps.imageBuild: context, push', () => {
     const before = tagOf();
 
     expect(tagOf()).toBe(before);
-    expect(tagOf(BUILD_RECIPE.replace('v1.24.0', 'v1.23.2'))).not.toBe(before);
+    expect(tagOf(BUILD_RECIPE.replace('v1.29.3', 'v1.29.2'))).not.toBe(before);
     expect(tagOf(BUILD_RECIPE.replace('--use-new-run', '--single-snapshot'))).not.toBe(
       before,
     );
@@ -954,7 +954,7 @@ describe('steps.imageBuild: context, push', () => {
     await testHandler(build, { source }, { ctx: k.ctx });
 
     expect(build.step.image).toMatch(
-      /^gcr\.io\/kaniko-project\/executor:v[\d.]+-debug@sha256:[0-9a-f]{64}$/,
+      /^ghcr\.io\/osscontainertools\/kaniko:v[\d.]+-debug@sha256:[0-9a-f]{64}$/,
     );
     expect(JSON.parse(BUILD_RECIPE)).toEqual({
       kaniko: build.step.image,

@@ -156,7 +156,7 @@ services:
 
   # One-shot: build src/harness/base with kaniko and push it to the local registry.
   harness-build:
-    image: gcr.io/kaniko-project/executor:v1.23.2-debug
+    image: ghcr.io/osscontainertools/kaniko:v1.29.3-debug
     command:
       - --context=dir:///workspace
       - --dockerfile=/workspace/Dockerfile

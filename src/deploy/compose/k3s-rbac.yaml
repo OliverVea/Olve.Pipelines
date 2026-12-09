@@ -53,3 +53,26 @@ roleRef:
   kind: Role
   name: olve-pipelines
   apiGroup: rbac.authorization.k8s.io
+---
+# Read-only, cluster-wide: the nodes and every unfinished pod's requests, so steps start only where they fit.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: olve-pipelines-capacity
+rules:
+  - apiGroups: [""]
+    resources: ["nodes", "pods"]
+    verbs: ["list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: olve-pipelines-capacity
+subjects:
+  - kind: ServiceAccount
+    name: olve-pipelines
+    namespace: olve-runners
+roleRef:
+  kind: ClusterRole
+  name: olve-pipelines-capacity
+  apiGroup: rbac.authorization.k8s.io

@@ -247,8 +247,10 @@ rejects hand-built `/api/` URLs.
 The server, `pl`, the images and the Helm chart share one version, the deploy run's stamp
 (`yyyy.MM.dd.<run>`, chart `yyyyMMdd.<run>.0`); prod's `promote` step makes a GitHub release of it,
 with the commits since the previous release grouped by conventional-commit type as its notes. The
-SDK has its own `2.0.0-beta.N`, bumped by hand in `src/sdk/package.json`; `publish-sdk` publishes a
-version npm doesn't have yet.
+SDK has its own `2.0.0-beta.N`, which `publish-sdk` works out, so a change to `src/sdk` needs no bump:
+it compares the packed SDK with the newest `2.0.0-beta.N` on npm (ignoring the version field), publishes
+nothing when they match, and otherwise publishes it as the next free N. `src/sdk/package.json`'s version
+is a floor: bumped above everything on npm, it is published as it is.
 
 No version range ties the two. A server accepts a pipeline when it can read its manifest
 (`apiVersion: "2.0"`, closed objects: `ManifestParser`, then `ManifestValidator`) and, at run time,

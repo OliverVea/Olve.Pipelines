@@ -52,9 +52,12 @@ bunx olve-build . --out .olve/out
 
 ### Releases
 
-Versions are `2.0.0-beta.N` on the `beta` dist-tag (`publishConfig`). To release, bump `version` in
-`package.json` and land it on `main`: once the run reaches prod, the self-deploy's `publish-sdk` step runs `bun run check` and `bun publish` when that version is not on npm yet. It
-skips when the version exists, or when the pipeline secret `NPM_TOKEN` is unset. Published versions: `npm view @olivervea/pipelines versions`.
+Versions are `2.0.0-beta.N` on the `beta` dist-tag (`publishConfig`), and nobody bumps them by hand: once
+a run of `main` reaches prod, the self-deploy's `publish-sdk` step compares the packed SDK with the newest
+`2.0.0-beta.N` on npm (ignoring the version field). The same content publishes nothing; other content is
+published as the next free N. `version` in `package.json` is a floor: set above everything on npm, it is
+published as it is. Nothing is published while the pipeline secret `NPM_TOKEN` is unset.
+Published versions: `npm view @olivervea/pipelines versions`.
 
 ## Authoring
 

@@ -101,6 +101,7 @@ Olve session.`,
 
     ctx.profile.apiUrl = ctx.apiUrl;
     ctx.profile.loginFlow = flow;
+    ctx.profile.shared = null;
     ctx.profile.auth = {
       accessToken: tokens.accessToken,
       refreshToken: tokens.refreshToken ?? null,

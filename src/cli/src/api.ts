@@ -44,7 +44,12 @@ export async function call<T>(promise: Promise<SdkResult<T>>): Promise<T> {
     throw new CliError(`Request to ${path} failed: ${describe(result.error)}`, true);
   }
   if (result.response.ok) return result.data as T;
-  throw apiError(result.response.status, result.response.statusText, result.error);
+  throw apiError(
+    result.response.status,
+    result.response.statusText,
+    result.error,
+    result.response.headers.get('WWW-Authenticate'),
+  );
 }
 
 /** A failed event stream: the server's answer, else a lost connection (retryable). */
@@ -54,10 +59,19 @@ export function streamError(error: unknown, what: string): CliError {
   return new CliError(`${what} failed: ${describe(error)}`, true);
 }
 
-/** The problems of a non-2xx answer, in the C# `pl`'s words. */
-export function apiError(status: number, statusText: string, body: unknown): CliError {
-  if (status === 401)
-    return new CliError(`Not authenticated (${status}). Run \`pl login\`.`);
+/** The problems of a non-2xx answer; a 401 says why when the server's challenge does. */
+export function apiError(
+  status: number,
+  statusText: string,
+  body: unknown,
+  challenge?: string | null,
+): CliError {
+  if (status === 401) {
+    const why = challenge?.match(/error_description="([^"]*)"/)?.[1]?.replace(/\.$/, '');
+    return new CliError(
+      `Not authenticated (${status})${why ? `: ${why}` : ''}. Run \`pl login\`.`,
+    );
+  }
   if (status === 403)
     return new CliError(`Forbidden (${status}): this account may not do that.`);
   const retryable = status >= 500 || status === 429;

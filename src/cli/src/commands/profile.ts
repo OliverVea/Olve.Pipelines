@@ -28,8 +28,19 @@ export const profileCommands: Command[] = [
           loggedIn: !!p.auth?.accessToken,
           shared: p.shared?.issuer ?? null,
           expiresAt: p.auth?.expiresAt ?? null,
+          refreshable: !!p.auth?.refreshToken,
           selected: p.name === selected,
         }));
+      const login = (i: (typeof infos)[number]): string => {
+        if (i.shared) return `olve session (${i.shared})`;
+        if (!i.loggedIn) return 'no';
+        if (!i.expiresAt) return 'yes';
+        if (new Date(i.expiresAt) > ctx.now())
+          return `yes, token until ${utc(i.expiresAt)}`;
+        return i.refreshable
+          ? `token expired ${utc(i.expiresAt)}, refreshed on next use`
+          : `token expired ${utc(i.expiresAt)}: run \`pl login\``;
+      };
       ctx.out.emit(infos, () => {
         if (infos.length === 0) {
           ctx.out.line(
@@ -43,13 +54,7 @@ export const profileCommands: Command[] = [
             infos.map((i) => [
               (i.selected ? '* ' : '  ') + i.name,
               i.apiUrl ?? '(no instance)',
-              i.shared
-                ? `olve session (${i.shared})`
-                : i.loggedIn
-                  ? i.expiresAt
-                    ? `yes, token until ${utc(i.expiresAt)}`
-                    : 'yes'
-                  : 'no',
+              login(i),
             ]),
           ),
         );

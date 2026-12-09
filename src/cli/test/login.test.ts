@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { codeChallenge } from '../src/auth/oidc';
+import { saveProfile } from '../src/profiles';
 import { fakeFetch, pl } from './helpers';
 
 const API = 'https://pl.example';
@@ -143,6 +144,26 @@ describe('pl login --device', () => {
 
     expect(last.requests.some((r) => r.url === `${ID}/device/code`)).toBe(false);
     expect(saved(home).profiles.beta.loginFlow).toBe('browser');
+  });
+
+  test('a profile that used the Olve session takes its own login once the instance has its own Dex', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'pl-login-'));
+    saveProfile(join(home, '.pl'), {
+      name: 'beta',
+      apiUrl: API,
+      shared: { issuer: 'https://auth.example/dex', audience: 'olve-pipelines' },
+    });
+
+    const out = await pl(['login', '--device', '--profile', 'beta'], {
+      fetch: provider().fetch,
+      home,
+    });
+
+    expect(out.code).toBe(0);
+    expect(saved(home).profiles.beta.shared).toBeUndefined();
+    const { fetch, requests } = fakeFetch(() => ({ body: [] }));
+    await pl(['pipeline', 'list', '--profile', 'beta'], { fetch, home });
+    expect(requests[0]!.headers.get('Authorization')).toBe('Bearer access-1');
   });
 
   test('without a refresh token, warns that the login will need repeating', async () => {

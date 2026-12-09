@@ -79,7 +79,7 @@ describe('the olve beside a CLI', () => {
 
   test('assets follow the install scripts', () => {
     expect(assetFor('olve', 'win32', 'x64')).toBe('olve-win-x64.exe');
-    expect(assetFor('reg', 'darwin', 'arm64')).toBe('reg-darwin-arm64');
+    expect(assetFor('vr', 'darwin', 'arm64')).toBe('vr-darwin-arm64');
     expect(assetFor('olve', 'win32', 'arm64')).toBeUndefined();
   });
 });
@@ -107,7 +107,7 @@ function machine(
       calls.push([file, ...args].join(' '));
       const name = file.split('/').at(-1)!;
       if (args[0] === '--version')
-        return name === 'reg' && file.startsWith('/windows')
+        return name === 'vr' && file.startsWith('/usr/bin')
           ? { code: 1, stdout: '', stderr: 'ERROR: Invalid syntax.' }
           : { code: 0, stdout: `${name} ${versions.get(file)}\n`, stderr: '' };
       const result = bins[file]!.update?.() ?? { code: 0 };
@@ -138,7 +138,7 @@ describe('olve update', () => {
     const m = machine({ '/home/o/.local/bin/olve': { version: '1' } });
     expect(await update(false, m.io)).toBe(1);
     expect(m.out[0]).toStartWith(
-      'olve: error: no pl, reg, wkvm beside /home/o/.local/bin/olve',
+      'olve: error: no pl, vr, wkvm beside /home/o/.local/bin/olve',
     );
   });
 
@@ -154,10 +154,10 @@ describe('olve update', () => {
             stderr: 'error: Not signed in to https://kvm.example.\n',
           }),
         },
-        // Windows' own reg.exe on PATH is not ours.
-        '/windows/reg': { version: 'x' },
+        // Another tool named vr on PATH is not ours.
+        '/usr/bin/vr': { version: 'x' },
       },
-      { path: { wkvm: '/opt/bin/wkvm', reg: '/windows/reg' } },
+      { path: { wkvm: '/opt/bin/wkvm', vr: '/usr/bin/vr' } },
     );
     m.io.exec = ((exec) => async (file: string, args: string[]) => {
       if (file.endsWith('/pl') && args[0] === 'update') {
@@ -181,12 +181,12 @@ describe('olve update', () => {
   test('--all reports a CLI that is already current', async () => {
     const m = machine({
       '/home/o/.local/bin/olve': { version: '1' },
-      '/home/o/.local/bin/reg': { version: '3', update: () => ({ code: 0 }) },
+      '/home/o/.local/bin/vr': { version: '3', update: () => ({ code: 0 }) },
     });
     expect(await update(true, m.io)).toBe(0);
     expect(m.out).toEqual([
-      'reg: 3, already current',
-      "olve: 1, already current (from reg's server)",
+      'vr: 3, already current',
+      "olve: 1, already current (from vr's server)",
     ]);
   });
 });

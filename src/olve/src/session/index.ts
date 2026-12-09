@@ -1,6 +1,6 @@
 /**
  * The shared Olve session: one sign-in at the central Dex, kept by `olve login` in
- * `~/.olve/session.json`, that every Olve CLI (pl, reg, wkvm, ...) uses for instances on that issuer.
+ * `~/.olve/session.json`, that every Olve CLI (pl, vr, wkvm, ...) uses for instances on that issuer.
  *
  * The login holds one refresh token covering every service seen on the issuer. A service is never
  * handed that login's token: each gets its own access token, minted by a refresh narrowed to its
@@ -16,7 +16,9 @@ import {
   readSession,
   updateSession,
   updateSessionAsync,
+  sessionPath,
   type AudienceToken,
+  type Env,
   type IssuerSession,
 } from './store';
 
@@ -58,11 +60,25 @@ export function isSharedIssuer(
     .includes(normalizeIssuer(authority));
 }
 
-/** The command that signs in to `issuer`. */
-export const loginCommandFor = (issuer: string): string =>
-  normalizeIssuer(issuer) === DEFAULT_ISSUER
-    ? 'olve login'
-    : `olve login --issuer ${normalizeIssuer(issuer)}`;
+/**
+ * The issuer `olve login` signs in to without --issuer: `$OLVE_ISSUER`, else the only issuer the
+ * session knows (signed in or seen by a CLI), else prod's central Dex.
+ */
+export function defaultIssuer(env: Env, path: string = sessionPath(env)): string {
+  if (env.OLVE_ISSUER) return normalizeIssuer(env.OLVE_ISSUER);
+  const known = Object.keys(readSession(path).issuers);
+  return known.length === 1 ? known[0]! : DEFAULT_ISSUER;
+}
+
+/**
+ * The command that signs in to `issuer`: plain `olve login` when that is where `olve login` goes by
+ * default (`defaultIssuer` for the session in `env`, or at `path`; given neither, prod's central Dex).
+ */
+export function loginCommandFor(issuer: string, env?: Env, path?: string): string {
+  const key = normalizeIssuer(issuer);
+  const fallback = env || path ? defaultIssuer(env ?? {}, path) : DEFAULT_ISSUER;
+  return key === fallback ? 'olve login' : `olve login --issuer ${key}`;
+}
 
 export type SessionToken =
   | { ok: true; token: string; user: string | null }
@@ -111,8 +127,9 @@ export async function sessionToken(
   io: Io,
 ): Promise<SessionToken> {
   const key = normalizeIssuer(issuer);
-  const login = loginCommandFor(key);
   const { covered: isCovered } = noteAudience(path, key, audience);
+  // After noting the audience, so a first issuer is the default and needs no --issuer.
+  const login = loginCommandFor(key, undefined, path);
   const entry = readSession(path).issuers[key];
   if (!entry?.login)
     return { ok: false, problem: `Not signed in to ${key}. Run \`${login}\`.` };

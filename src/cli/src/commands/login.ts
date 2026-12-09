@@ -15,11 +15,12 @@ import {
 } from '../auth/oidc';
 import {
   isSharedIssuer,
-  loginCommandFor,
   normalizeIssuer,
   noteAudience,
+  OlveSessionError,
   sessionPath,
 } from '../../../olve/src/session';
+import { signIn } from '../../../olve/src/signin';
 import { renderQr } from '../auth/terminal-qr';
 import { CliError, ExitCode } from '../errors';
 import { saveProfile, type LoginFlow } from '../profiles';
@@ -57,8 +58,9 @@ needs only \`pl login --profile beta\`; a new --api-url, --device or --browser r
 
 An instance that signs in through the central Dex (its OIDC authority is that Dex,
 e.g. https://auth.ovea.pro/dex) uses the shared Olve session instead: \`pl login\` records
-the instance in the profile and in ~/.olve, and says to run \`olve login\` when that session
-does not cover the instance yet. pl then takes its tokens from \`olve\`'s session.`,
+the instance in the profile and in ~/.olve and, when that session does not cover the instance
+yet, signs in to that Dex itself (as \`olve login\` does). pl then takes its tokens from the
+Olve session.`,
   async run(ctx) {
     const frontend = await call(instanceFrontendConfig({ client: ctx.api }));
     if (!frontend.oidcAuthority || !frontend.oidcClientId) {
@@ -127,19 +129,44 @@ does not cover the instance yet. pl then takes its tokens from \`olve\`'s sessio
 };
 
 /**
- * An instance on the central Dex: the profile points at the shared Olve session, which `olve login`
- * owns. Records the instance there, so the next `olve login` covers it.
+ * An instance on the central Dex: the profile points at the shared Olve session (`~/.olve`), and the
+ * instance is recorded there as seen. When the session does not cover it yet (or there is none), this
+ * signs in to that Dex right away, as `olve login` would, so the first sign-in is one command.
  */
-function sharedLogin(ctx: CommandContext, authority: string, clientId: string): void {
+async function sharedLogin(
+  ctx: CommandContext,
+  authority: string,
+  clientId: string,
+): Promise<void> {
   const issuer = normalizeIssuer(authority);
   ctx.profile.apiUrl = ctx.apiUrl;
   ctx.profile.shared = { issuer, audience: clientId };
   ctx.profile.auth = null;
   saveProfile(ctx.configPath, ctx.profile);
-  const { covered, user } = noteAudience(sessionPath(ctx.env), issuer, clientId);
-  const login = loginCommandFor(issuer);
+  let { covered, user } = noteAudience(sessionPath(ctx.env), issuer, clientId);
+  let signedIn = false;
+  if (!covered) {
+    const forced: LoginFlow | null = ctx.args.flag('device')
+      ? 'device'
+      : ctx.args.flag('browser')
+        ? 'browser'
+        : null;
+    ctx.stderr(
+      `${ctx.apiUrl} signs in through the Olve session for ${issuer}, which does not cover it yet: signing in.`,
+    );
+    let result;
+    try {
+      result = await signIn(issuer, ctx, forced);
+    } catch (error) {
+      if (error instanceof OlveSessionError) throw new CliError(error.message);
+      throw error;
+    }
+    covered = result.covers.includes(clientId);
+    user = result.user;
+    signedIn = true;
+  }
   ctx.out.emit(
-    { apiUrl: ctx.apiUrl, authority: issuer, shared: true, covered, user },
+    { apiUrl: ctx.apiUrl, authority: issuer, shared: true, covered, user, signedIn },
     () => {
       if (covered)
         ctx.out.line(
@@ -149,7 +176,7 @@ function sharedLogin(ctx: CommandContext, authority: string, clientId: string): 
   );
   if (covered) return;
   ctx.stderr(
-    `${ctx.apiUrl} signs in through the Olve session for ${issuer}, which does not cover it yet. Run \`${login}\`.`,
+    `${issuer} would not let the Olve session cover ${clientId} (see the warning above), so ${ctx.apiUrl} can't be used with it yet.`,
   );
   ctx.exitCode = ExitCode.Failure;
 }

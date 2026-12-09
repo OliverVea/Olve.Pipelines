@@ -16,7 +16,7 @@ export {
  * `update` command that also brings the olve beside it up to date (`updateOlveBeside`) and takes
  * `--olve-only`.
  */
-export const OLVE_CLIS = ['pl', 'reg', 'wkvm'] as const;
+export const OLVE_CLIS = ['pl', 'vr', 'wkvm'] as const;
 
 export type Exec = (
   file: string,
@@ -56,7 +56,7 @@ function defaultInstallPath(name: string, io: UpdateIo): string | null {
   return home ? pathsOf(io).join(home, '.local', 'bin', name) : null;
 }
 
-/** `<name> --version` prints `<name> <version>`; anything else (Windows' own `reg.exe`) is not ours. */
+/** `<name> --version` prints `<name> <version>`; anything else (another tool of the same name) is not ours. */
 async function versionOf(
   name: string,
   path: string,

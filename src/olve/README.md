@@ -1,13 +1,13 @@
 # olve: the shared sign-in of the Olve CLIs
 
 `olve` owns one sign-in at the central Dex (`https://auth.ovea.pro/dex`, beta
-`https://auth-beta.ovea.pro/dex`) and keeps it in `~/.olve/session.json`. `pl`, `reg`, `wkvm` and the
+`https://auth-beta.ovea.pro/dex`) and keeps it in `~/.olve/session.json`. `pl`, `vr`, `wkvm` and the
 other Olve CLIs read that session for every instance that signs in through the central Dex. An instance
-with a bundled Dex keeps its CLI's own per-profile login (`pl login`, `reg login`, ...), unchanged.
+with a bundled Dex keeps its CLI's own per-profile login (`pl login`, `vr login`, ...), unchanged.
 
 ```bash
-olve login                                         # prod's central Dex; browser, or the device flow over SSH
-olve login --issuer https://auth-beta.ovea.pro/dex # beta's
+olve login                                         # the only issuer the session knows, else prod's; browser, or the device flow over SSH
+olve login --issuer https://auth-beta.ovea.pro/dex # beta's, when the session knows both
 olve status                                        # who, where, which services it covers
 olve token --audience olve-webkvm                  # an access token for one service, e.g. for curl
 olve logout                                        # forget the sign-in (the services seen stay)
@@ -20,15 +20,15 @@ olve update --all                                  # every Olve CLI on this mach
 - **olve has no server of its own.** Each service with a CLI serves the `olve` built from its own commit
   at `/download/olve-<platform>`, and its install script puts it beside its CLI. So **olve updates from
   the server of the CLI installed beside it**: `olve update` runs that CLI's `update --olve-only` (the
-  first of `pl`, `reg`, `wkvm` in olve's own directory), which downloads olve from the instance the CLI
+  first of `pl`, `vr`, `wkvm` in olve's own directory), which downloads olve from the instance the CLI
   is set up for (its selected profile, `--url`, or its URL variable). With no CLI beside it, olve says
   so; reinstall it with a service's install script.
-- **A CLI's `update` also updates olve.** `pl update`, `reg update` and `wkvm update` replace their own
+- **A CLI's `update` also updates olve.** `pl update`, `vr update` and `wkvm update` replace their own
   binary and then the `olve` beside it (`updateOlveBeside`), so olve never lags the CLI it came with.
   A byte-identical olve is left alone; a server that has no olve yet leaves it alone with a note.
 - **`olve update --all`** runs `update` of every Olve CLI it finds (`OLVE_CLIS` in `src/update/`, in
   olve's own directory, the install script's default directory, or on `PATH`; a binary whose
-  `--version` isn't `<name> <version>`, like Windows' own `reg.exe`, isn't one), each from the server
+  `--version` isn't `<name> <version>`, like another tool of the same name on `PATH`, isn't one), each from the server
   it is set up for, then updates olve. It prints one line per CLI: `old -> new`, `already current`, or
   the error, carries on past a failure and exits 1 if any failed. CLIs not installed are skipped.
 - **A new CLI** adds its name to `OLVE_CLIS` and gives its `update` the `--olve-only` flag and the
@@ -44,8 +44,13 @@ olve update --all                                  # every Olve CLI on this mach
   seen on that issuer.
 - **Services seen.** A CLI that meets an instance whose OIDC authority is a central Dex (the two above,
   plus any in `$OLVE_ISSUERS`, comma-separated) records the instance's client ID as seen on that issuer.
-  If the login does not cover it yet, the CLI says to run `olve login` again. Any other authority (a
-  bundled Dex, a local one) keeps the CLI's own login.
+  If the login does not cover it yet (or there is none), the CLI's own `login` signs in again itself
+  (`signIn` in `src/signin.ts`, the same flow as `olve login`), so the first sign-in to a new instance is
+  one command: `wkvm --profile beta login`. Any other authority (a bundled Dex, a local one) keeps the
+  CLI's own login.
+- **Which issuer.** `olve login` signs in to `--issuer`, else `$OLVE_ISSUER`, else the only issuer the
+  session knows, else prod's central Dex; the hints the CLIs print name `--issuer` only when it is needed.
+- **Help.** `--help` and `-h` print the help and do nothing else, on every command.
 - **A token per service.** No service is handed the login's token. A service gets an access token minted
   by a refresh narrowed to its audience, so its `aud` is `[<service>, olve-cli]` (Dex always adds the
   client that asked). Tokens are cached per service and re-minted a minute before they expire.

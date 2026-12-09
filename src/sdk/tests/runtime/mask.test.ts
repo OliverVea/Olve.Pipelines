@@ -60,6 +60,18 @@ describe('mask rules', () => {
     m.flush();
     expect(out.join('')).toBe(expected);
   });
+
+  test('a value whole in a long line is masked wherever the 64 KB cut falls', () => {
+    const long = 'A'.repeat(65540);
+    for (let after = 0; after <= 6; after++) {
+      const out: string[] = [];
+      const m = lineMasker(maskPatterns(['s3cr3t']), (t) => out.push(t));
+      m.write(long + 's3cr3t' + 'x'.repeat(after));
+      m.write('\n');
+      m.flush();
+      expect(out.join('')).toBe(long + '***' + 'x'.repeat(after) + '\n');
+    }
+  });
 });
 
 describe('a step with a secret, as the binary runs it', () => {

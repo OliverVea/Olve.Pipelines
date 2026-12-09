@@ -26,6 +26,21 @@ export function maskText(text: string, patterns: readonly string[]): string {
   return out;
 }
 
+/** Moves `cut` past any value that is whole in `text` but would be split by it, so it is masked where it is written. */
+function pastWholeValues(text: string, cut: number, patterns: readonly string[]): number {
+  for (let moved = true; moved;) {
+    moved = false;
+    for (const p of patterns) {
+      const at = text.lastIndexOf(p, cut - 1);
+      if (at >= 0 && at + p.length > cut) {
+        cut = at + p.length;
+        moved = true;
+      }
+    }
+  }
+  return cut;
+}
+
 /** A writer that masks complete lines and holds back the unfinished one until it ends or `flush`. */
 export function lineMasker(patterns: readonly string[], write: (text: string) => void) {
   const decoder = new TextDecoder();
@@ -42,8 +57,9 @@ export function lineMasker(patterns: readonly string[], write: (text: string) =>
       if (pending.length > MAX_PENDING) {
         // Keep enough back that a value cut here is whole in what follows.
         const keep = Math.max(0, (patterns[0]?.length ?? 1) - 1);
-        write(maskText(pending.slice(0, pending.length - keep), patterns));
-        pending = pending.slice(pending.length - keep);
+        const cut = pastWholeValues(pending, pending.length - keep, patterns);
+        write(maskText(pending.slice(0, cut), patterns));
+        pending = pending.slice(cut);
       }
     },
     flush() {

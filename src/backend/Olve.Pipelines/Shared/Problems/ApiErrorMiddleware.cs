@@ -10,7 +10,7 @@ namespace Olve.Pipelines.Shared.Problems;
 /// with <c>Retry-After</c>, bad requests → their status, the rest → 500) and gives empty-bodied
 /// <c>/api</c> errors (unmatched methods, binding 404s, …) the same shape. 401/403 stay empty.
 /// </summary>
-public static class ApiErrorMiddleware
+public static partial class ApiErrorMiddleware
 {
     private const int RetryAfterSeconds = 10;
 
@@ -58,6 +58,14 @@ public static class ApiErrorMiddleware
 
         int status;
         string message;
+        if (ex is BadHttpRequestException binding && ParameterRule(http, binding) is { } rule)
+        {
+            logger.LogInformation("{Method} {Path} answered {StatusCode}: {Reason}", http.Request.Method, http.Request.Path.Value, binding.StatusCode, binding.Message);
+            http.Response.Clear();
+            await ApiProblems.WriteAsync(http, ApiProblems.From([rule], ApiProblems.TraceId(http)) with { Status = StatusCodes.Status400BadRequest });
+            return;
+        }
+
         if (ex is BadHttpRequestException bad)
         {
             status = bad.StatusCode;
@@ -82,6 +90,33 @@ public static class ApiErrorMiddleware
             http.Response.Headers.RetryAfter = RetryAfterSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
         await ApiProblems.WriteAsync(http, ApiProblems.FromStatus(status, message, ApiProblems.TraceId(http)));
     }
+
+    /// <summary>
+    /// The allowed values of query parameters the framework binds before a handler sees them (an integer that
+    /// overflows, an unknown enum value), so a binding failure names them instead of the framework's text.
+    /// </summary>
+    private static readonly Dictionary<(string Operation, string Parameter), string> ParameterRules = new()
+    {
+        [("Environments_history", "offset")] = Pipelines.Deployments.DeploymentService.OffsetRule,
+        [("Environments_history", "limit")] = Pipelines.Deployments.DeploymentService.LimitRule,
+        [("Environments_history", "view")] = Pipelines.Deployments.DeploymentService.ViewRule,
+        [("Environments_list", "view")] = Pipelines.Deployments.DeploymentService.ViewRule,
+    };
+
+    /// <summary>The binding failure's parameter rule as a field problem; null when there is none.</summary>
+    internal static ValidationProblem? ParameterRule(HttpContext http, BadHttpRequestException bad)
+    {
+        if (http.GetEndpoint()?.Metadata.GetMetadata<Olve.TypeSpec.ApiOperation>() is not { } operation) return null;
+        var match = BindFailure().Match(bad.Message);
+        if (!match.Success) return null;
+        var parameter = match.Groups["name"].Value;
+        return ParameterRules.TryGetValue((operation.OperationId, parameter), out var rule)
+            ? ValidationProblem.ForField(parameter, rule)
+            : null;
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex("""^Failed to bind parameter "(?:\S+ )?(?<name>\w+)" from""")]
+    private static partial System.Text.RegularExpressions.Regex BindFailure();
 
     /// <summary>Dependency failures a retry may fix: network errors, timeouts, 5xx/429 from Garage, K8s or GitHub.</summary>
     internal static bool IsTransient(Exception ex) => ex switch

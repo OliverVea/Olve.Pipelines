@@ -4,6 +4,7 @@ using Olve.Pipelines.Pipelines.Runs;
 using Olve.Pipelines.Pipelines.Stages;
 using Olve.Pipelines.UnitTests.Manifests;
 using Olve.Utilities.Ids;
+using Olve.Utilities.Paginations;
 
 namespace Olve.Pipelines.UnitTests.Deployments;
 
@@ -124,7 +125,7 @@ public class DeploymentServiceTests
         await Assert.That(env.Attempted.Outcome).IsEqualTo(outcome);
         await Assert.That(d.DeploymentService.Current().Single().RunNumber).IsEqualTo(first.Number);
         await Assert.That(d.DeploymentService.Attempted().Single().RunNumber).IsEqualTo(second.Number);
-        await Assert.That(d.DeploymentService.History(first.PipelineId, "beta", 20).Select(h => h.EffectiveOutcome))
+        await Assert.That(d.DeploymentService.History(first.PipelineId, "beta", new OffsetPagination(0, 20)).Items.Select(h => h.EffectiveOutcome))
             .IsEquivalentTo(new[] { outcome, DeploymentOutcome.Succeeded }, TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
 
@@ -224,7 +225,7 @@ public class DeploymentServiceTests
         _ = d.AttemptService.Cancel(attempt.Id);
 
         var row = DeploymentViews.ToApi(Beta(d), "app", d.DeploymentService);
-        var history = d.DeploymentService.History(first.PipelineId, "beta", 20).Select(h => DeploymentViews.ToApi(h, "app")).ToList();
+        var history = d.DeploymentService.History(first.PipelineId, "beta", new OffsetPagination(0, 20)).Items.Select(h => DeploymentViews.ToApi(h, "app")).ToList();
 
         await Assert.That(row.RunNumber).IsEqualTo(first.Number);
         await Assert.That(row.Outcome).IsEqualTo(Olve.Pipelines.Api.DeploymentOutcome.Succeeded);
@@ -301,7 +302,7 @@ public class DeploymentServiceTests
         // A rerun of the older run's deploy is what beta runs now.
         Succeed(d, first, "deploy-beta");
 
-        var history = d.DeploymentService.History(first.PipelineId, "beta", 20);
+        var history = d.DeploymentService.History(first.PipelineId, "beta", new OffsetPagination(0, 20)).Items;
         var current = d.DeploymentService.Current();
 
         await Assert.That(history.Select(h => (h.RunNumber, h.AttemptNumber))).IsEquivalentTo(new[] { (first.Number, 2), (second.Number, 1), (first.Number, 1) }, TUnit.Assertions.Enums.CollectionOrdering.Matching);
@@ -391,7 +392,7 @@ public class DeploymentServiceTests
         _ = d.ActivationService.CompleteSwitch(run.PipelineId);
 
         await Assert.That(d.DeploymentService.Current()).IsEmpty();
-        await Assert.That(d.DeploymentService.History(run.PipelineId, "beta", 20)).Count().IsEqualTo(1);
+        await Assert.That(d.DeploymentService.History(run.PipelineId, "beta", new OffsetPagination(0, 20)).Items).Count().IsEqualTo(1);
     }
 
     [Test]

@@ -80,6 +80,25 @@ public class ApiErrorTests
         await Assert.That(Code(json)).IsEqualTo("invalid");
     }
 
+    // Catches: a query value the framework can't bind (an overflowing limit, an unknown view) answered with the
+    // framework's "could not be bound" text instead of the parameter's allowed values.
+    [Test]
+    [Arguments("limit=99999999999", "limit", "limit must be an integer from 1 to 500.")]
+    [Arguments("limit=abc", "limit", "limit must be an integer from 1 to 500.")]
+    [Arguments("offset=-99999999999", "offset", "offset must be an integer from 0 up.")]
+    [Arguments("view=everything", "view", "view must be full or summary.")]
+    public async Task AnUnbindableHistoryParameter_Is400_NamingItsAllowedValues(string query, string field, string message)
+    {
+        await using var host = await ApiErrorHost.StartAsync();
+        var (response, _, json) = await Send(host, HttpMethod.Get, $"/api/t/history?{query}");
+
+        await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.BadRequest);
+        var error = json.GetProperty("errors").EnumerateArray().Single();
+        await Assert.That(error.GetProperty("code").GetString()).IsEqualTo("invalid");
+        await Assert.That(error.GetProperty("field").GetString()).IsEqualTo(field);
+        await Assert.That(error.GetProperty("message").GetString()).IsEqualTo(message);
+    }
+
     // Catches: an UnavailableProblem mapped to 400, and its exception text leaking into the body.
     [Test]
     public async Task Unavailable_Is503_WithoutExceptionText()

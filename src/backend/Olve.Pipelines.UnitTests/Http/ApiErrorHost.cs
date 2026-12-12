@@ -74,6 +74,10 @@ internal sealed class ApiErrorHost : IAsyncDisposable
         app.MapGet("/api/t/number/{n:int}", Result<string> (int n, int limit) => n.ToString()).WithApiResultMapping<string>();
         app.MapPost("/api/t/body", Result<string> ([FromBody] Dictionary<string, string> body) => body.Count.ToString())
             .WithApiResultMapping<string>();
+        app.MapGet("/api/t/history", Result<string> (int? offset, int? limit, string? view) =>
+                $"{offset}/{limit}/{(view is null ? null : Api.PipelinesParameters.ParseDeploymentView(view, "view"))}")
+            .WithApiResultMapping<string>()
+            .WithMetadata(Api.PipelinesOperations.EnvironmentsHistory);
         app.MapDelete("/api/t/gone", DeletionResult () => DeletionResult.NotFound()).WithDeletionMapping();
 
         await app.StartAsync();

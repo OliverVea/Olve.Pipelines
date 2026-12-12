@@ -89,8 +89,9 @@ pl step cancel <pipeline>#<run>/<step>                 # the run ends Cancelled 
 pl step history <pipeline>/<step> [--limit <n>]
 
 # environments: what the deploy steps that declare env put where
-pl env list [--pipeline <pipeline>]                    # what each environment runs now: STATE ok | deploying | unknown, ATTEMPTED a newer attempt that did not succeed
-pl env history <pipeline> <env> [--limit <n>]          # its deploy attempts, newest first, with their OUTCOME
+pl env list [--pipeline <pipeline>] [--full]           # what each environment runs now: STATE ok | deploying | unknown, ATTEMPTED a newer attempt that did not succeed
+pl env history <pipeline> <env> [--limit <n>] [--offset <n>] [--all] [--full]   # its deploy attempts, newest first by start, with their OUTCOME; 20 a page (at most 500), the footer names the next --offset, --all reads every page
+                                                       # --json leaves out each record's input and output (they can be hundreds of KB); --full includes them
 
 # blocking steps (an operator hold; use sparingly)
 pl step blocked <pipeline>

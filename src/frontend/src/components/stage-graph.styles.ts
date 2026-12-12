@@ -82,6 +82,38 @@ export const stageGraphStyles = css`
   .lv-chips .col {
     gap: 0.4rem;
   }
+  /* A named stage: its name above its column (vertically: above its steps). */
+  .stagecol {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+  .sname {
+    height: 1.3rem;
+    padding-left: 0.15rem;
+    overflow: hidden;
+    color: var(--color-text-muted);
+    font-size: 0.72rem;
+    font-weight: 600;
+    line-height: 1.3rem;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  /* The name never widens the column: it takes the column's width and ellipsizes. */
+  .stagecol > .sname {
+    width: 0;
+    min-width: 100%;
+    box-sizing: border-box;
+  }
+  .sname.sys {
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    font-weight: 400;
+  }
+  .vsteps .sname {
+    padding: 0;
+    text-align: center;
+  }
   .lv-chips .barrier {
     width: 1.3rem;
   }

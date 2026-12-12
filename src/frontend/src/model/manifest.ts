@@ -68,7 +68,19 @@ export type ManifestStep = {
   [k: string]: unknown;
 };
 
-export type StepsStage = { steps: ManifestStep[] };
+/** A barrier stage. `systemName` names it in commands, `displayName` for people; both optional. */
+export type StepsStage = {
+  steps: ManifestStep[];
+  systemName?: string;
+  displayName?: string;
+};
+
+/** What the graph shows above a stage: its displayName, else its systemName (in mono); null when unnamed. */
+export function stageName(stage: StepsStage): { text: string; mono: boolean } | null {
+  if (stage.displayName) return { text: stage.displayName, mono: false };
+  if (stage.systemName) return { text: stage.systemName, mono: true };
+  return null;
+}
 export type WhenStage = { when: Record<string, unknown[]>; stages: Stage[] };
 /** A branch on config: the case named by the config value at `select.discriminator` runs. */
 export type SelectStage = {

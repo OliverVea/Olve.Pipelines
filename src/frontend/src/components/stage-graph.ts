@@ -5,6 +5,8 @@ import {
   type Manifest,
   type ManifestStep,
   type Stage,
+  type StepsStage,
+  stageName,
   isWhen,
   isSelect,
   formatCase,
@@ -308,8 +310,13 @@ export class StageGraph extends LitElement {
             </div>`,
           );
       } else {
+        const col = html`<div class="col">
+          ${stage.steps.map((s) => this._node(s, rel))}
+        </div>`;
         out.push(
-          html`<div class="col">${stage.steps.map((s) => this._node(s, rel))}</div>`,
+          stageName(stage)
+            ? html`<div class="stagecol">${this._stageName(stage)}${col}</div>`
+            : col,
         );
       }
     });
@@ -347,12 +354,30 @@ export class StageGraph extends LitElement {
         })}`;
       }
       counter.n++;
+      const steps = html`<div class="steps">
+        ${stage.steps.map((s) => this._node(s, rel))}
+      </div>`;
       return html`${down}
         <div class="stage">
           <span class="num">${counter.n}</span>
-          <div class="steps">${stage.steps.map((s) => this._node(s, rel))}</div>
+          ${
+            stageName(stage)
+              ? html`<div class="vsteps">${this._stageName(stage)}${steps}</div>`
+              : steps
+          }
         </div>`;
     });
+  }
+
+  /** The stage's name above its steps: displayName, or the systemName in mono. */
+  private _stageName(stage: StepsStage) {
+    const name = stageName(stage)!;
+    return html`<div
+      class="sname ${name.mono ? 'sys' : ''}"
+      title=${stage.systemName ?? ''}
+    >
+      ${name.text}
+    </div>`;
   }
 
   private _node(step: ManifestStep, rel: Related | null) {

@@ -639,7 +639,8 @@ deploy-beta
 daily; `RetentionPlanner` is one pure function over a snapshot of the bucket, the cluster and the
 stores. Settings and defaults are in [runs-and-operations.md](../setup/runs-and-operations.md#retention).
 
-- A run goes only when it is **both** beyond its pipeline's latest 20 and older than 183 days, and
+- A run goes only when it is **both** beyond its pipeline's latest N (default 20) and older than M days
+  (default 183; beta runs 3 and 14, `values-v2-beta.yaml`), and
   never while Running. Its objects go after the run is deleted and persistence has flushed;
   `run.json`, manifests and indexes belong to persistence and are never deleted by retention.
 - A binary stays while an active or draining version, a retained run or a running CI run uses it,
@@ -669,7 +670,7 @@ stores. Settings and defaults are in [runs-and-operations.md](../setup/runs-and-
   (cancelled and superseded runs say nothing about health; skipped steps never count as unhealthy).
 - **Live updates**: views open `/api/events` (change notices, never state) and re-fetch on a
   relevant notice ([runs-and-operations.md](../setup/runs-and-operations.md#live-events)).
-- `pl`: `trigger --input k=v`, `run continue`, `step rerun [--continue]`, `pipeline switch <version>`,
+- `pl`: `trigger --field k=v`, `run continue`, `step rerun`, `pipeline switch <version>`,
   `pipeline manifest`, and local development (§7.1); the full set is in [cli.md](../setup/cli.md).
 
 ### 7.1 Local development

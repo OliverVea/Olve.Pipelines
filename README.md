@@ -84,7 +84,7 @@ pl run get "<pipeline>#<run>"                     # stages and each step's statu
 pl step logs "<pipeline>#<run>/<step>" --follow
 pl trigger "<pipeline>" --field k=v               # a manual run
 pl run continue "<pipeline>#<run>" --field k=v    # go on with changed input
-pl step rerun "<pipeline>#<run>/<step>" --continue
+pl step rerun "<pipeline>#<run>/<step>"           # a failed or cancelled run continues downstream
 pl wait run "<pipeline>#<run>"                    # exit 0 succeeded, 1 failed
 ```
 

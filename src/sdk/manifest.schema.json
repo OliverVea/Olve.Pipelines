@@ -449,6 +449,12 @@
         {
           "additionalProperties": false,
           "properties": {
+            "displayName": {
+              "description": "The stage's name in the UI. Omitted = its systemName, if any.",
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
             "steps": {
               "description": "Steps run in parallel; the stage is a barrier.",
               "items": {
@@ -456,6 +462,11 @@
               },
               "minItems": 1,
               "type": "array"
+            },
+            "systemName": {
+              "description": "The stage's name in commands (`pl rollback --until-stage beta`), an alias of its id. Unique in the pipeline, except across cases of one select. Omitted = none.",
+              "pattern": "^[a-z][a-z0-9-]{0,62}$",
+              "type": "string"
             }
           },
           "required": [
@@ -757,6 +768,11 @@
         "reuse": {
           "const": false,
           "description": "CI always runs the step, even on a tree that already passed. Omitted = a CI step that succeeded on the same tree with the same code is reused. CD ignores it.",
+          "type": "boolean"
+        },
+        "rollbackSafe": {
+          "const": false,
+          "description": "A deploy of this step can't be rolled back past (it moves data or a schema the older build can't read): a rollback to a build older than a run that deployed it is refused. Only with env. Omitted = safe.",
           "type": "boolean"
         },
         "secrets": {

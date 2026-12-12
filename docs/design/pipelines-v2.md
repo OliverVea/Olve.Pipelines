@@ -507,11 +507,19 @@ reattaches to its Jobs by name.
 A step may declare the environment it deploys to (`env: "prod"`, manifest `env`). When an attempt of
 it succeeds, `DeploymentService` records a `Deployment`: environment, step, run, attempt, pinned
 version and config snapshot, commit (the input's `source.sha`, else the push's branch head), the
-attempt's input and output, links and finish time. That is enough to deploy the same build again
+attempt's input and output, links, finish time and the stage the step ran in. That is enough to deploy the same build again
 without rebuilding, as long as its run is kept: the input's file references (the `source` tree with
 the chart) point into the run's objects. Deployments live in their run's `run.json` (keyed by
 attempt, so recording is idempotent) and are deleted with the run. What an environment runs now is
-its newest deployment by finish time, per deploy step. `pl env list` and `pl env history` read them.
+its newest deployment by finish time, per deploy step; a step the active version no longer has
+(renamed or removed) is not current. `pl env list` and `pl env history` read them.
+
+**Stages** have an identity (`Pipelines.Stages.Stage`): an `Id<Stage>` derived from the version and
+the stage's place in the manifest (`stages[4].cases.ssh[0]`), so it is fixed when the version is
+reconciled and the same whatever select case a run's config picks, plus the manifest's optional
+`systemName` (a slug, an alias of the id in commands) and `displayName` (the UI's label).
+`RunPlanCache` sets each `PlanStage.Stage`. A deployment stores its stage; one recorded before
+stages had ids gets it from its run's plan (`DeploymentService.StageOf`).
 
 ### 5.5 Addressing and storage
 

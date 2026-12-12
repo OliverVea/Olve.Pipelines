@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Olve.Pipelines.Pipelines.Runs;
+using Olve.Pipelines.Pipelines.Stages;
 using Olve.Pipelines.Pipelines.Versions;
 using Olve.Utilities.Lookup;
 
@@ -15,6 +16,10 @@ namespace Olve.Pipelines.Pipelines.Deployments;
 /// <param name="ConfigSnapshot">The run's pinned config snapshot; null when the version declares no config.</param>
 /// <param name="Input">The attempt's <c>input.json</c> (null when it was not kept).</param>
 /// <param name="Output">The attempt's output JSON (null for a step without an output model).</param>
+/// <param name="StageId">The stage the step ran in (<see cref="Stage.IdOf"/>); null on records from before stages had ids,
+/// whose stage <see cref="DeploymentService.StageOf"/> works out from the run's plan.</param>
+/// <param name="StageName">The stage's systemName, when it has one.</param>
+/// <param name="StageDisplayName">The stage's displayName, when it has one.</param>
 public record Deployment(
     Id<Deployment> Id,
     Id<Pipeline> PipelineId,
@@ -32,7 +37,10 @@ public record Deployment(
     string? Input,
     string? Output,
     IReadOnlyList<AttemptLink>? Links,
-    DateTimeOffset DeployedAt) : IHasId<Id<Deployment>>
+    DateTimeOffset DeployedAt,
+    Id<Stage>? StageId = null,
+    string? StageName = null,
+    string? StageDisplayName = null) : IHasId<Id<Deployment>>
 {
     public static Id<Deployment> IdOf(Id<Attempt> attempt) => new(attempt.Value);
 

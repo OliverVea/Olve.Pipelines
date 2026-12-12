@@ -261,8 +261,18 @@ export interface StageStepNode {
   readonly step: AnyStep;
   readonly mapper?: MapperFunction;
 }
+/** A stage's names: `systemName` (a slug) works in commands as its id (`pl rollback --until-stage beta`), `displayName` in the UI. */
+export interface StageOptions {
+  readonly systemName?: string;
+  readonly displayName?: string;
+}
 export type StageNode =
-  | { readonly kind: 'stage'; readonly steps: readonly StageStepNode[] }
+  | {
+      readonly kind: 'stage';
+      readonly steps: readonly StageStepNode[];
+      readonly systemName?: string;
+      readonly displayName?: string;
+    }
   | {
       readonly kind: 'when';
       readonly cond: Readonly<Record<string, unknown>>;
@@ -472,10 +482,16 @@ export class Pipeline<In extends AnyModel, A extends AvailMap> {
    * *before* this stage.
    */
   stage<const E extends readonly StageEntry<A>[]>(
+    options: StageOptions,
     ...entries: CheckStage<E, A>
   ): Pipeline<In, Simplify<A & OutputsOf<E, false>>>;
-  stage(...entries: readonly unknown[]): unknown {
+  stage<const E extends readonly StageEntry<A>[]>(
+    ...entries: CheckStage<E, A>
+  ): Pipeline<In, Simplify<A & OutputsOf<E, false>>>;
+  stage(...args: readonly unknown[]): unknown {
     const data = this[PIPELINE];
+    const options = isStageOptions(args[0]) ? args[0] : undefined;
+    const entries = options ? args.slice(1) : args;
     const steps: StageStepNode[] = [];
     entries.forEach((e, i) => {
       if (
@@ -498,7 +514,12 @@ export class Pipeline<In extends AnyModel, A extends AvailMap> {
       }
     });
     if (entries.length === 0) data.problems.push('empty stage');
-    data.nodes.push({ kind: 'stage', steps });
+    data.nodes.push({
+      kind: 'stage',
+      steps,
+      ...(options?.systemName !== undefined ? { systemName: options.systemName } : {}),
+      ...(options?.displayName !== undefined ? { displayName: options.displayName } : {}),
+    });
     return this.next();
   }
 
@@ -587,4 +608,9 @@ export function pipeline<In extends AnyModel>(
   def: PipelineDef<In>,
 ): Pipeline<In, InitialAvail<In>> {
   return new Pipeline(def) as never;
+}
+
+/** A plain object that is neither a step nor a [step, mapper] pair: the stage's names. */
+function isStageOptions(x: unknown): x is StageOptions {
+  return typeof x === 'object' && x !== null && !Array.isArray(x) && !isStep(x);
 }

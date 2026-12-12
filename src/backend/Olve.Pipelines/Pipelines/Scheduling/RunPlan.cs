@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using Olve.Pipelines.Pipelines.Manifests;
+using Olve.Pipelines.Pipelines.Stages;
 using Olve.Pipelines.Pipelines.Versions;
 
 namespace Olve.Pipelines.Pipelines.Scheduling;
@@ -19,10 +20,16 @@ public sealed record RunPlan(Manifest Manifest, IReadOnlyList<PlanStage> Stages)
     /// <summary>The selects of the manifest that were resolved, as <c>select → chosen value</c> (empty without selects).</summary>
     public IReadOnlyDictionary<string, string> Selected { get; init; } = new Dictionary<string, string>();
 
+    /// <summary>The plan with each stage's <see cref="PlanStage.Stage"/> id taken from <paramref name="version"/> (see <see cref="Stage.IdOf"/>).</summary>
+    public RunPlan ForVersion(Id<PipelineVersion> version) => this with
+    {
+        Stages = [.. Stages.Select(s => s with { Stage = s.Stage with { Id = Stage.IdOf(version, s.Stage.Path) } })],
+    };
+
     public static RunPlan From(Manifest manifest)
     {
         var stages = new List<PlanStage>();
-        Flatten(manifest.Stages, [], [], stages, config: null, selected: null, problems: null);
+        Flatten(manifest.Stages, "stages", [], [], stages, config: null, selected: null, problems: null);
         return new RunPlan(manifest, stages);
     }
 
@@ -32,7 +39,7 @@ public sealed record RunPlan(Manifest Manifest, IReadOnlyList<PlanStage> Stages)
         var stages = new List<PlanStage>();
         var selected = new Dictionary<string, string>(StringComparer.Ordinal);
         var problems = new List<string>();
-        Flatten(manifest.Stages, [], [], stages, config, selected, problems);
+        Flatten(manifest.Stages, "stages", [], [], stages, config, selected, problems);
         if (problems.Count > 0)
             return new ResultProblem("{0}", string.Join("; ", problems));
         return new RunPlan(manifest, stages) { Selected = selected };
@@ -120,21 +127,27 @@ public sealed record RunPlan(Manifest Manifest, IReadOnlyList<PlanStage> Stages)
     }
 
     private static void Flatten(
-        IReadOnlyList<ManifestStage> source, IReadOnlyList<WhenCondition> conditions, IReadOnlyList<string> cases, List<PlanStage> target,
+        IReadOnlyList<ManifestStage> source, string path, IReadOnlyList<WhenCondition> conditions, IReadOnlyList<string> cases, List<PlanStage> target,
         JsonElement? config, Dictionary<string, string>? selected, List<string>? problems)
     {
-        foreach (var stage in source)
+        for (var i = 0; i < source.Count; i++)
         {
+            var stage = source[i];
+            var at = $"{path}[{i}]";
             switch (stage)
             {
                 case StepsStage steps:
-                    target.Add(new PlanStage(target.Count, conditions, steps.Steps) { Cases = cases });
+                    target.Add(new PlanStage(target.Count, conditions, steps.Steps)
+                    {
+                        Cases = cases,
+                        Stage = new Stage(default, at, steps.SystemName, steps.DisplayName),
+                    });
                     break;
                 case WhenStage block:
                     var inner = block.When.Count == 0
                         ? conditions
                         : [.. conditions, new WhenCondition(block.When)];
-                    Flatten(block.Stages, inner, cases, target, config, selected, problems);
+                    Flatten(block.Stages, $"{at}.stages", inner, cases, target, config, selected, problems);
                     break;
                 case SelectStage select when config is { } c:
                     var value = SelectedValue(select, c);
@@ -144,7 +157,7 @@ public sealed record RunPlan(Manifest Manifest, IReadOnlyList<PlanStage> Stages)
                         break;
                     }
                     selected?.TryAdd(select.Select, value);
-                    Flatten(chosen, conditions, [.. cases, select.Condition(value)], target, config, selected, problems);
+                    Flatten(chosen, $"{at}.cases.{value}", conditions, [.. cases, select.Condition(value)], target, config, selected, problems);
                     break;
             }
         }
@@ -172,6 +185,9 @@ public sealed record PlanStage(int Index, IReadOnlyList<WhenCondition> Condition
 
     /// <summary>The select cases the stage is in (<c>target.prod.kind=ssh</c>); the harness picks a same-named step's variant by them.</summary>
     public IReadOnlyList<string> Cases { get; init; } = [];
+
+    /// <summary>The stage's identity: its id (set for a version's plans by <see cref="RunPlanCache"/>), place in the manifest and names.</summary>
+    public Stage Stage { get; init; } = new(default, "", null, null);
 
     /// <summary>The pipeline-input fields the stage's conditions read.</summary>
     public IEnumerable<string> ConditionFields => Conditions.SelectMany(c => c.Fields.Keys);
@@ -236,7 +252,7 @@ public class RunPlanCache(PipelineVersionService versions)
             return plan;
         if (run.Config is null)
             return new ResultProblem("Run #{0} has no pinned config, but its version branches on config.", run.Number);
-        return _effective.GetOrAdd((run.VersionId, run.ConfigSnapshot ?? 0), _ => ForConfig(plan.Manifest, run.Config));
+        return _effective.GetOrAdd((run.VersionId, run.ConfigSnapshot ?? 0), _ => ForConfig(plan.Manifest, run.Config).Map(p => p.ForVersion(run.VersionId)));
     }
 
     /// <summary>
@@ -263,7 +279,7 @@ public class RunPlanCache(PipelineVersionService versions)
                 ? chosen is null
                     ? new ConflictProblem("Version {0} branches on config, and the pipeline has no config yet to pick its branches.", version.Number)
                     : Result.Failure<RunPlan>(invalid)
-                : ForConfig(plan.Manifest, effective.ToJsonString()));
+                : ForConfig(plan.Manifest, effective.ToJsonString()).Map(p => p.ForVersion(versionId)));
     }
 
     /// <summary>The effective plan of <paramref name="manifest"/> for an effective config document (JSON text).</summary>
@@ -284,7 +300,7 @@ public class RunPlanCache(PipelineVersionService versions)
         var parsed = ManifestParser.Parse(version.Manifest);
         Result<RunPlan> plan = parsed.TryPickProblems(out var problems, out var manifest)
             ? problems.Prepend("Manifest of version {0} does not parse.", version.Number)
-            : RunPlan.From(manifest);
+            : RunPlan.From(manifest).ForVersion(versionId);
         return _plans.GetOrAdd(versionId, plan);
     }
 }

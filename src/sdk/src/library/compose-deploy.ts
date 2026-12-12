@@ -44,6 +44,8 @@ export interface ComposeDeployDef<N extends string, K extends string> {
   timeoutSeconds?: number;
   /** The environment this step deploys to (`beta`, `prod`): each success is recorded as its deployment. */
   env?: string;
+  /** `false` for a deploy a rollback must not go back past (it moves data the older build can't read). */
+  rollbackSafe?: false;
 }
 
 const input = { image: PushedImage };
@@ -68,6 +70,7 @@ export function composeDeploy<const N extends string, const K extends string>(
     secrets: [def.token],
     timeoutSeconds: def.timeoutSeconds,
     ...(def.env !== undefined ? { env: def.env } : {}),
+    ...(def.rollbackSafe !== undefined ? { rollbackSafe: def.rollbackSafe } : {}),
     settings: { target: def.target, token: def.token.name },
   });
   return implement(contract, async ({ image }, ctx: Ctx) => {

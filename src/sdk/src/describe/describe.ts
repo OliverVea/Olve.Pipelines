@@ -20,7 +20,7 @@ import {
   type StepDescriptorT,
 } from './manifest-schema.ts';
 import { DescribeContext } from './context.ts';
-import { describeStages } from './stages.ts';
+import { checkStageNames, describeStages } from './stages.ts';
 import { describeFailureHandlers } from './failure-handlers.ts';
 import { describeTriggers } from './triggers.ts';
 
@@ -66,6 +66,7 @@ export function describePipeline(pipeline: unknown, opts: DescribeOptions): Mani
     data.nodes,
     new Map([['input', { model: inputModel.name, maybe: false }]]),
   );
+  checkStageNames(ctx.problems, stages);
   const failureHandlers = describeFailureHandlers(ctx, data.failureHandlers);
   const triggers = describeTriggers(ctx, data.triggers);
   const retention = describeRetention(ctx, data.retention);

@@ -66,6 +66,9 @@ public static class ManifestIssueCodes
     public const string StepRetriesInvalid = "step-retries-invalid";
     public const string StepEnvInvalid = "step-env-invalid";
     public const string StageEmpty = "stage-empty";
+    public const string StageNameInvalid = "stage-name-invalid";
+    public const string StageNameDuplicate = "stage-name-duplicate";
+    public const string StepRollbackSafeInvalid = "step-rollback-safe-invalid";
     public const string HarnessHashInvalid = "harness-hash-invalid";
 
     // ── inputs / mappings ──

@@ -110,6 +110,7 @@ export {
   type WhenCond,
   type PushEvent,
   type StageEntry,
+  type StageOptions,
   type CheckStage,
   type MapperFn,
 } from './builder/pipeline.ts';

@@ -56,7 +56,57 @@ function describeStage(
         maybe: false,
         ...(ss.step.matrix ? { matrix: true } : {}),
       });
-  return descs.length ? { steps: descs } : undefined;
+  if (n.systemName !== undefined && !STAGE_NAME.test(n.systemName))
+    ctx.problems.push(
+      `stage systemName '${String(n.systemName)}' must be 1-63 lowercase letters, digits or '-', starting with a letter`,
+    );
+  if (
+    n.displayName !== undefined &&
+    (typeof n.displayName !== 'string' ||
+      n.displayName.trim().length === 0 ||
+      n.displayName.length > 100)
+  )
+    ctx.problems.push('a stage displayName must be 1-100 characters');
+  return descs.length
+    ? {
+        steps: descs,
+        ...(n.systemName !== undefined ? { systemName: n.systemName } : {}),
+        ...(n.displayName !== undefined ? { displayName: n.displayName } : {}),
+      }
+    : undefined;
+}
+
+const STAGE_NAME = /^[a-z][a-z0-9-]{0,62}$/;
+
+/**
+ * Stage systemNames are unique in the pipeline, except across the cases of one select: only one case runs, so
+ * `beta` over helm and `beta` over ssh are the same stage name.
+ */
+export function checkStageNames(problems: string[], stages: readonly Stage[]): void {
+  stageNames(problems, stages);
+}
+
+function stageNames(problems: string[], stages: readonly Stage[]): string[] {
+  const out: string[] = [];
+  const add = (names: Iterable<string>) => {
+    for (const name of names) {
+      if (out.includes(name)) problems.push(`stage systemName '${name}' is used twice`);
+      out.push(name);
+    }
+  };
+  for (const stage of stages) {
+    if ('steps' in stage) {
+      if (stage.systemName !== undefined) add([stage.systemName]);
+    } else if ('when' in stage) add(stageNames(problems, stage.stages));
+    else {
+      const union = new Set<string>();
+      for (const kase of Object.values(stage.cases))
+        for (const name of stageNames(problems, kase)) union.add(name);
+      add(union);
+    }
+  }
+  // Duplicates are reported where they meet; the caller sees each name once.
+  return [...new Set(out)];
 }
 
 function describeWhen(

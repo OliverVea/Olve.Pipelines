@@ -61,7 +61,7 @@ internal sealed class TestRunDomain
     public PipelineSecretExpiryService SecretExpiryService => new(SecretExpiries, Time);
     public AttachmentStore<Pipeline, PipelineAvailability> Availability { get; }
     public EntityStore<Deployment> Deployments { get; }
-    public DeploymentService DeploymentService => new(Deployments, RunService, Plans, PipelineService, Microsoft.Extensions.Logging.Abstractions.NullLogger<DeploymentService>.Instance);
+    public DeploymentService DeploymentService => new(Deployments, RunService, Plans, PipelineService, ActivationService, Microsoft.Extensions.Logging.Abstractions.NullLogger<DeploymentService>.Instance);
     public PipelineAvailabilityService AvailabilityService => new(Availability, Pipelines, Time);
     public ConfigSnapshotService ConfigSnapshots { get; }
 

@@ -277,6 +277,26 @@ describe('manifest', () => {
     expect('retries' in p).toBe(false);
     expect(p.inputTypes.tag).toEqual({ schema: { output: { type: 'string' } } });
   });
+  test('stage names and rollbackSafe', () => {
+    const deploy = s({
+      name: 'deploy',
+      input: { req: Req },
+      env: 'beta',
+      rollbackSafe: false,
+    });
+    const m = manifestOf(
+      anyBase()
+        .stage({ systemName: 'build', displayName: 'Build' }, make)
+        .stage({ systemName: 'beta' }, deploy)
+        .stage(s({ name: 'after', input: { req: Req } })),
+    );
+    expect(m.stages[0]).toMatchObject({ systemName: 'build', displayName: 'Build' });
+    expect(m.stages[1].systemName).toBe('beta');
+    expect('displayName' in m.stages[1]).toBe(false);
+    expect('systemName' in m.stages[2]).toBe(false);
+    expect(m.stages[1].steps[0]).toMatchObject({ env: 'beta', rollbackSafe: false });
+    expect('rollbackSafe' in m.stages[0].steps[0]).toBe(false);
+  });
   test('triggers', () => {
     const U = secret('A_TOKEN', 'a');
     const m = manifestOf(
@@ -464,6 +484,19 @@ describe('describe-time checks', () => {
             q.stage(s({ name: 'db', settings: { t: r, l: [X.labels.app], n: null } })),
         }),
     ],
+    [
+      'the same stage systemName in both select cases',
+      () =>
+        anyBase().select(X.prod, {
+          a: (q: any) => q.stage({ systemName: 'beta' }, s({ name: 'n1' })),
+          b: (q: any) =>
+            q.stage({ systemName: 'beta', displayName: 'Beta' }, s({ name: 'n2' })),
+        }),
+    ],
+    [
+      'rollbackSafe: false on a deploy',
+      () => base().stage(s({ name: 'd', env: 'prod', rollbackSafe: false })),
+    ],
   ];
   test.each(accepted)('accepts %s', (_name, p) => expect(problems(p())).toEqual([]));
 
@@ -623,6 +656,37 @@ describe('describe-time checks', () => {
           s({ name: 's', env: 'prod', matrix: { axes: { os: ['linux', 'windows'] } } }),
         ),
       ["step 's': a matrix step cannot declare an env"],
+    ],
+    [
+      'rollbackSafe without an env',
+      () => base().stage(s({ name: 's', rollbackSafe: false })),
+      ["step 's': rollbackSafe: false needs an env (only deploys are rolled back)"],
+    ],
+    [
+      'a stage systemName that is not a slug',
+      () => base().stage({ systemName: 'Beta' }, make),
+      [
+        "stage systemName 'Beta' must be 1-63 lowercase letters, digits or '-', starting with a letter",
+      ],
+    ],
+    [
+      'a stage systemName used twice',
+      () =>
+        base()
+          .stage({ systemName: 'beta' }, make)
+          .when({ env: 'prod' }, (q: any) => q.stage({ systemName: 'beta' }, use)),
+      ["stage systemName 'beta' is used twice"],
+    ],
+    [
+      'a stage systemName in a select case and after it',
+      () =>
+        anyBase()
+          .select(X.prod, {
+            a: (q: any) => q.stage({ systemName: 'beta' }, s({ name: 'n1' })),
+            b: (q: any) => q.stage(s({ name: 'n2' })),
+          })
+          .stage({ systemName: 'beta' }, s({ name: 'n3' })),
+      ["stage systemName 'beta' is used twice"],
     ],
     [
       "a literal '$' settings key",

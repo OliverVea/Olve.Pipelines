@@ -98,6 +98,7 @@ public static partial class ManifestValidator
             if (UseModel(m.Input, "input", "pipeline input")) avail[ManifestRoots.Input] = new Avail(m.Input, false);
             else avail[ManifestRoots.Input] = new Avail(null, false);
             WalkStages(m.Stages, "stages", avail);
+            CheckStageNames(m.Stages, "stages");
 
             CheckFailureHandlers();
             CheckUnusedOutputs();
@@ -207,6 +208,49 @@ public static partial class ManifestValidator
         }
 
         // ── stages ──
+        /// <summary>
+        /// Stage names: a systemName is a slug and unique in the pipeline, except across the cases of one select
+        /// (only one case runs); a displayName is 1-100 characters. Returns the names the stages use.
+        /// </summary>
+        private HashSet<string> CheckStageNames(IReadOnlyList<ManifestStage> stages, string path)
+        {
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            void Add(string name, string at)
+            {
+                if (!names.Add(name))
+                    Error(ManifestIssueCodes.StageNameDuplicate, at, $"stage systemName '{name}' is used twice");
+            }
+
+            for (var i = 0; i < stages.Count; i++)
+            {
+                var stagePath = $"{path}[{i}]";
+                switch (stages[i])
+                {
+                    case StepsStage ss:
+                        if (ss.SystemName is { } name)
+                        {
+                            if (!EnvNameRegex().IsMatch(name))
+                                Error(ManifestIssueCodes.StageNameInvalid, $"{stagePath}.systemName", $"stage systemName '{name}' must match {EnvNameRegex()}");
+                            Add(name, $"{stagePath}.systemName");
+                        }
+                        if (ss.DisplayName is { } display && (string.IsNullOrWhiteSpace(display) || display.Length > 100))
+                            Error(ManifestIssueCodes.StageNameInvalid, $"{stagePath}.displayName", "a stage displayName must be 1-100 characters");
+                        break;
+                    case WhenStage ws:
+                        foreach (var inner in CheckStageNames(ws.Stages, $"{stagePath}.stages")) Add(inner, stagePath);
+                        break;
+                    case SelectStage sel:
+                        var union = new HashSet<string>(StringComparer.Ordinal);
+                        foreach (var (value, caseStages) in sel.Cases)
+                            union.UnionWith(CheckStageNames(caseStages, $"{stagePath}.cases.{value}"));
+                        foreach (var inner in union) Add(inner, stagePath);
+                        break;
+                }
+            }
+
+            return names;
+        }
+
         private void WalkStages(IReadOnlyList<ManifestStage> stages, string path, Dictionary<string, Avail> avail, IReadOnlyList<CaseOf>? cases = null)
         {
             cases ??= [];
@@ -381,6 +425,8 @@ public static partial class ManifestValidator
                 if (_ci)
                     Error(ManifestIssueCodes.StepEnvInvalid, $"{path}.env", $"CI step '{n}' declares an env; a pull request's run is not a deployment", n);
             }
+            if (!s.RollbackSafe && s.Env is null)
+                Error(ManifestIssueCodes.StepRollbackSafeInvalid, $"{path}.rollbackSafe", $"step '{n}': rollbackSafe: false needs an env (only deploys are rolled back)", n);
             if (s.Matrix is { } matrix)
             {
                 if (failureHandler)

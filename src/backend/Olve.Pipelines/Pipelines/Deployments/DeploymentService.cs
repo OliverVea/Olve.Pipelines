@@ -90,23 +90,24 @@ public class DeploymentService(
 
     /// <summary>
     /// The newest deployment of each (pipeline, env, step), by when it finished: what each environment runs now. A step
-    /// the pipeline's active version no longer has (renamed or removed) runs nothing now, so its old record is left out.
+    /// the pipeline's active version no longer deploys to that env (renamed, removed, moved to another env or no longer
+    /// declaring one) runs nothing there now, so its old record is left out.
     /// </summary>
     public IReadOnlyList<Deployment> Current(Id<Pipeline>? pipelineId = null)
     {
-        var steps = new Dictionary<Id<Pipeline>, IReadOnlySet<string>?>();
-        IReadOnlySet<string>? StepsOf(Id<Pipeline> id)
+        var steps = new Dictionary<Id<Pipeline>, IReadOnlySet<(string Step, string Env)>?>();
+        IReadOnlySet<(string Step, string Env)>? StepsOf(Id<Pipeline> id)
         {
             if (steps.TryGetValue(id, out var known)) return known;
-            IReadOnlySet<string>? names = null;
+            IReadOnlySet<(string Step, string Env)>? names = null;
             if (activations.TryGet(id, out var activation) && activation is PipelineActivation.Active active
                 && !plans.Get(active.VersionId).TryPickProblems(out _, out var plan))
-                names = ManifestSteps.Names(plan.Manifest.Stages);
+                names = ManifestSteps.Deploys(plan.Manifest.Stages);
             return steps[id] = names;
         }
 
         return Current(store.List(), pipelineId)
-            .Where(d => StepsOf(d.PipelineId) is not { } names || names.Contains(d.StepName))
+            .Where(d => StepsOf(d.PipelineId) is not { } names || names.Contains((d.StepName, d.Env)))
             .ToList();
     }
 

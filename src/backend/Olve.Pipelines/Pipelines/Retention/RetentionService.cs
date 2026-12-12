@@ -103,6 +103,7 @@ public class RetentionService(
             CiBinaries = CiRunsInUse(sp).Where(r => r.OwnDefinition)
                 .Select(r => StorageLayout.BuildBinaryKey(r.PipelineId, r.TestedSha)).ToHashSet(StringComparer.Ordinal),
             Deployments = sp.GetService<EntityStore<Deployments.Deployment>>()?.List() ?? [],
+            CurrentDeployments = sp.GetService<Deployments.DeploymentService>()?.Current(),
         };
 
         var plan = RetentionPlanner.Plan(inputs, options);

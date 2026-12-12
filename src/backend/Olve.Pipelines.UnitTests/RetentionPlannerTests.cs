@@ -133,6 +133,18 @@ public class RetentionPlannerTests
     }
 
     [Test]
+    public async Task AStaleCurrentRecord_DoesNotPinItsRun()
+    {
+        var runs = Enumerable.Range(1, 30).Select(n => Run(P, n, 400)).ToList();
+        var stale = Deployed(runs[2], "prod", ageDays: 398);   // its step no longer deploys to prod
+        var beta = Deployed(runs[3], "beta", ageDays: 397);
+
+        var plan = RetentionPlanner.Plan(Inputs(runs) with { Deployments = [stale, beta], CurrentDeployments = [beta] }, Options);
+
+        await Assert.That(plan.ExpiredRuns.Select(r => r.Number)).IsEquivalentTo(Enumerable.Range(1, 10).Except([4]));
+    }
+
+    [Test]
     public async Task APipelinePolicy_StillWidensTheWindow_ForDeployedRuns()
     {
         var runs = Enumerable.Range(1, 30).Select(n => Run(P, n, 300)).ToList();

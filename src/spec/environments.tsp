@@ -35,6 +35,15 @@ model Deployment {
 
   links?: AttemptLink[] | null;
   deployedAt: utcDateTime;
+
+  /** The stage the step ran in (its id in the run's version); null when the run's version is gone. */
+  @format("uuid") stageId?: string | null;
+
+  /** That stage's systemName, when the pipeline names it. */
+  stageName?: string | null;
+
+  /** That stage's displayName, when the pipeline gives one. */
+  stageDisplayName?: string | null;
 }
 
 @tag("Environments")

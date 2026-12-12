@@ -130,8 +130,6 @@ export interface HelmDeployOverSshDef<
   timeoutSeconds?: number;
   /** The environment this step deploys to (`beta`, `prod`): each success is recorded as its deployment. */
   env?: string;
-  /** `false` for a deploy a rollback must not go back past (it moves data the older build can't read). */
-  rollbackSafe?: false;
 }
 
 export interface HelmImageFlags {
@@ -438,7 +436,6 @@ function helmDeployOverSshLiteral(
     secrets: [def.sshKey],
     timeoutSeconds: def.timeoutSeconds,
     ...(def.env !== undefined ? { env: def.env } : {}),
-    ...(def.rollbackSafe !== undefined ? { rollbackSafe: def.rollbackSafe } : {}),
     settings: {
       host: def.host,
       hostKey: def.hostKey,

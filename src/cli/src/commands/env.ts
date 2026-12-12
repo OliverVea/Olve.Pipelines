@@ -2,7 +2,7 @@ import { environmentsHistory, environmentsList, type Deployment } from '@olve/ap
 import { resolvePipeline } from '../address';
 import { call } from '../api';
 import { CliError } from '../errors';
-import { short, time } from '../format';
+import { short, stageName, time } from '../format';
 import { table } from '../output';
 import type { Command } from '../registry';
 
@@ -26,6 +26,8 @@ export function imagesOf(input: unknown): string {
 /** What a step's `env` may be (the server's manifest check); no other name can have deployments. */
 const ENV_NAME = /^[a-z][a-z0-9-]{0,62}$/;
 
+const stage = (d: Deployment) => stageName(d.stageName, d.stageDisplayName) || '-';
+
 const row = (d: Deployment) => [
   `#${d.runNumber}@${d.attemptNumber}`,
   d.versionStamp,
@@ -44,7 +46,8 @@ export const envCommands: readonly Command[] = [
 
   One row per pipeline, environment and deploy step: the newest succeeded deploy of a step that
   declares \`env\` (a rerun of an older run's deploy counts from when it ran). RUN is
-  <run>@<attempt>; IMAGE is the tags of the images it deployed.`,
+  <run>@<attempt>; STAGE is the stage the step ran in, when the pipeline names it; IMAGE is the
+  tags of the images it deployed.`,
     async run(ctx) {
       const name = ctx.args.option('pipeline');
       const pipelineId = name ? (await resolvePipeline(ctx.api, name)).id : undefined;
@@ -63,8 +66,18 @@ export const envCommands: readonly Command[] = [
         }
         ctx.out.lines(
           table(
-            ['PIPELINE', 'ENV', 'STEP', 'RUN', 'VERSION', 'COMMIT', 'IMAGE', 'DEPLOYED'],
-            items.map((d) => [d.pipeline, d.env, d.step, ...row(d)]),
+            [
+              'PIPELINE',
+              'ENV',
+              'STAGE',
+              'STEP',
+              'RUN',
+              'VERSION',
+              'COMMIT',
+              'IMAGE',
+              'DEPLOYED',
+            ],
+            items.map((d) => [d.pipeline, d.env, stage(d), d.step, ...row(d)]),
           ),
         );
       });
@@ -107,8 +120,8 @@ export const envCommands: readonly Command[] = [
         }
         ctx.out.lines(
           table(
-            ['STEP', 'RUN', 'VERSION', 'COMMIT', 'IMAGE', 'DEPLOYED'],
-            items.map((d) => [d.step, ...row(d)]),
+            ['STAGE', 'STEP', 'RUN', 'VERSION', 'COMMIT', 'IMAGE', 'DEPLOYED'],
+            items.map((d) => [stage(d), d.step, ...row(d)]),
           ),
         );
       });

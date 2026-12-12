@@ -72,6 +72,8 @@ const run = (overrides: Partial<Run> = {}): Run => ({
     },
     {
       index: 1,
+      systemName: 'prod',
+      displayName: 'Production',
       when: [{ field: 'mode', values: ['normal'] }],
       steps: [
         {
@@ -196,7 +198,10 @@ describe('run get and list', () => {
       'version:   v4, config #13 · 2026.10.28.15 · commit dbdb4b0',
     );
     expect(result.stdout).toContain('input:     {"mode":"normal","sha":"1234567"}');
-    expect(result.stdout).toContain('stage 2  when mode in ["normal"]');
+    expect(result.stdout).toContain('stage 1\n');
+    expect(result.stdout).toContain(
+      'stage 2 · Production (prod)  when mode in ["normal"]',
+    );
     expect(result.stdout).toContain('@2/2');
     expect(result.stdout).toContain('uses @1; boom');
     expect(result.stdout).toContain('blocked');

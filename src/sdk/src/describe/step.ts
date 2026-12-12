@@ -101,14 +101,6 @@ export function describeStep(
     if (s.matrix !== undefined)
       problems.push(`${at}: a matrix step cannot declare an env`);
   }
-  if (s.rollbackSafe !== undefined) {
-    if (s.rollbackSafe !== false)
-      problems.push(`${at}: rollbackSafe can only be false (omit it for a safe step)`);
-    else if (s.env === undefined)
-      problems.push(
-        `${at}: rollbackSafe: false needs an env (only deploys are rolled back)`,
-      );
-  }
   const matrix = s.matrix !== undefined ? describeMatrix(ctx, at, s.matrix) : undefined;
 
   const out: StepDescriptorT = {
@@ -132,9 +124,6 @@ export function describeStep(
     ...(Object.keys(externalInputs).length ? { externalInputs } : {}),
     ...(preflight ? { preflight: true as const } : {}),
     ...(typeof s.env === 'string' ? { env: s.env } : {}),
-    ...(s.rollbackSafe === false && s.env !== undefined
-      ? { rollbackSafe: false as const }
-      : {}),
   };
   if (preflight && Object.keys(externalInputs).length === 0)
     problems.push(`${at}: a preflight needs at least one external input`);

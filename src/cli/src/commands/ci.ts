@@ -33,7 +33,15 @@ import {
 } from '../address';
 import { call, downloadStepFile, streamError } from '../api';
 import { CliError, describe } from '../errors';
-import { duration, indented, json, short, time, withoutEnvelope } from '../format';
+import {
+  duration,
+  indented,
+  json,
+  short,
+  stageName,
+  time,
+  withoutEnvelope,
+} from '../format';
 import { Output, table } from '../output';
 import type { Command, CommandContext } from '../registry';
 import { size } from './step';
@@ -183,7 +191,8 @@ export function printCiRun(out: Output, label: string, r: CiRun): void {
           .map((c) => `${c.field} in [${c.values.map((v) => json(v)).join(', ')}]`)
           .join(' and ')
       : '';
-    out.line(`stage ${stage.index + 1}${when}`);
+    const name = stageName(stage.systemName, stage.displayName);
+    out.line(`stage ${stage.index + 1}${name ? ` · ${name}` : ''}${when}`);
     out.lines(
       table(
         ['  STEP', 'STATUS', 'ATTEMPT', 'TOOK', 'NOTE'],

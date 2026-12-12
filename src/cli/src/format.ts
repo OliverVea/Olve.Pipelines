@@ -24,6 +24,18 @@ export function duration(
   return `${seconds}s`;
 }
 
+/**
+ * A named stage for people: `Beta (beta)` (displayName, then the systemName commands take), or whichever of the
+ * two it has; empty for an unnamed stage.
+ */
+export function stageName(
+  systemName: string | null | undefined,
+  displayName: string | null | undefined,
+): string {
+  if (displayName && systemName) return `${displayName} (${systemName})`;
+  return displayName ?? systemName ?? '';
+}
+
 /** The first seven characters of a commit sha; `-` for none. */
 export function short(sha: string | null | undefined): string {
   return sha ? (sha.length > 7 ? sha.slice(0, 7) : sha) : '-';

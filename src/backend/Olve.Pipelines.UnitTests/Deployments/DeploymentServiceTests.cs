@@ -146,6 +146,23 @@ public class DeploymentServiceTests
     }
 
     [Test]
+    public async Task TheApiView_NamesTheStage_AndTheRunViewNamesItsStages()
+    {
+        var (d, run) = Setup();
+        Succeed(d, run, "deploy-beta");
+
+        var view = DeploymentViews.ToApi(d.Deployments.List().Single(), "app", d.DeploymentService.StageOf(d.Deployments.List().Single()));
+        var stages = TestRunDomain.Pick(d.Views.Get(run.PipelineId, run.Number)).Stages;
+
+        await Assert.That(view.StageId).IsEqualTo(Stage.IdOf(run.VersionId, "stages[2]").Value.Value);
+        await Assert.That(view.StageName).IsEqualTo("beta");
+        await Assert.That(view.StageDisplayName).IsEqualTo("Beta");
+        await Assert.That(stages[2].SystemName).IsEqualTo("beta");
+        await Assert.That(stages[2].DisplayName).IsEqualTo("Beta");
+        await Assert.That(stages[0].SystemName).IsNull();
+    }
+
+    [Test]
     public async Task AnOlderRecordWithoutAStage_GetsItFromItsRunsPlan()
     {
         var (d, run) = Setup();

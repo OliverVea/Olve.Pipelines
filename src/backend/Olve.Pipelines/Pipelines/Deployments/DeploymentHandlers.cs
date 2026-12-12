@@ -15,7 +15,7 @@ public sealed class ListEnvironmentsHandler(DeploymentService deployments, Pipel
         var filter = request.PipelineId is { } id ? PipelineViews.PipelineId(id) : (Id<Pipeline>?)null;
         var current = deployments.Current(filter)
             .Where(d => names.ContainsKey(d.PipelineId))
-            .Select(d => DeploymentViews.ToApi(d, names[d.PipelineId]))
+            .Select(d => DeploymentViews.ToApi(d, names[d.PipelineId], deployments.StageOf(d)))
             .OrderBy(d => d.Pipeline, StringComparer.Ordinal).ThenBy(d => d.Env, StringComparer.Ordinal).ThenBy(d => d.Step, StringComparer.Ordinal)
             .ToList();
         return Task.FromResult<Contract.EnvironmentsListResponse>(new Contract.EnvironmentsListResponse.Ok(current));
@@ -34,14 +34,15 @@ public sealed class GetEnvironmentHistoryHandler(DeploymentService deployments, 
         if (limit is < 1 or > DeploymentService.MaxHistoryLimit)
             return Task.FromResult<Contract.EnvironmentsHistoryResponse>(new Contract.EnvironmentsHistoryResponse.BadRequest(ApiProblems.Of(
                 ValidationProblem.ForField("limit", "limit must be between 1 and {0}.", DeploymentService.MaxHistoryLimit))));
-        var history = deployments.History(id, request.Env, limit).Select(d => DeploymentViews.ToApi(d, pipeline.Name)).ToList();
+        var history = deployments.History(id, request.Env, limit).Select(d => DeploymentViews.ToApi(d, pipeline.Name, deployments.StageOf(d))).ToList();
         return Task.FromResult<Contract.EnvironmentsHistoryResponse>(new Contract.EnvironmentsHistoryResponse.Ok(history));
     }
 }
 
 public static class DeploymentViews
 {
-    public static Contract.Deployment ToApi(Deployment d, string pipelineName) => new()
+    /// <param name="stage">The stage the step ran in (<see cref="DeploymentService.StageOf"/>); null when unknown.</param>
+    public static Contract.Deployment ToApi(Deployment d, string pipelineName, Stages.Stage? stage = null) => new()
     {
         PipelineId = d.PipelineId.Value.Value,
         Pipeline = pipelineName,
@@ -57,6 +58,9 @@ public static class DeploymentViews
         Output = Json(d.Output),
         Links = RunViews.ToApi(d.Links),
         DeployedAt = d.DeployedAt,
+        StageId = stage is { } s && s.Id != default ? s.Id.Value.Value : null,
+        StageName = stage?.SystemName,
+        StageDisplayName = stage?.DisplayName,
     };
 
     private static JsonElement? Json(string? text)

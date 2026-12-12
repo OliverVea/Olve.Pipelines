@@ -245,8 +245,6 @@ export interface HelmTargetDeployDef<
   timeoutSeconds?: number;
   /** The environment this step deploys to (`beta`, `prod`): each success is recorded as its deployment. */
   env?: string;
-  /** `false` for a deploy a rollback must not go back past (it moves data the older build can't read). */
-  rollbackSafe?: false;
 }
 
 export interface HelmDeployInClusterDef<
@@ -322,8 +320,6 @@ export interface AnyTargetDef {
   healthPath?: string;
   timeoutSeconds?: number;
   env?: string;
-  /** `false` for a deploy a rollback must not go back past (it moves data the older build can't read). */
-  rollbackSafe?: false;
 }
 
 /** A chart the step brings itself instead of reading it from `source`: written into a directory at run time. */
@@ -378,7 +374,6 @@ export function targetDeploy(
     secrets: declaredSecrets,
     timeoutSeconds: def.timeoutSeconds,
     ...(def.env !== undefined ? { env: def.env } : {}),
-    ...(def.rollbackSafe !== undefined ? { rollbackSafe: def.rollbackSafe } : {}),
     ...(inCluster ? { clusterAccess: true } : {}),
     settings: {
       target: def.target,

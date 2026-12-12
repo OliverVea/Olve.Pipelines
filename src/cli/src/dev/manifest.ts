@@ -30,7 +30,7 @@ export type DevMatrix = {
 export type WhenCondition = { field: string; values: Json[] };
 
 export type StageNode =
-  | { kind: 'stage'; steps: DevStep[] }
+  | { kind: 'stage'; steps: DevStep[]; systemName?: string; displayName?: string }
   | { kind: 'when'; conditions: WhenCondition[]; nodes: StageNode[] }
   | {
       kind: 'select';
@@ -141,6 +141,12 @@ function parseNodes(nodes: Json[]): StageNode[] {
       result.push({
         kind: 'stage',
         steps: node.steps.flatMap((s) => (obj(s) ? [parseStep(obj(s)!, false)] : [])),
+        ...(str(node.systemName) !== undefined
+          ? { systemName: str(node.systemName) }
+          : {}),
+        ...(str(node.displayName) !== undefined
+          ? { displayName: str(node.displayName) }
+          : {}),
       });
     else if (obj(node.when))
       result.push({

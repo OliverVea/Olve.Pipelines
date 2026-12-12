@@ -425,8 +425,6 @@ public static partial class ManifestValidator
                 if (_ci)
                     Error(ManifestIssueCodes.StepEnvInvalid, $"{path}.env", $"CI step '{n}' declares an env; a pull request's run is not a deployment", n);
             }
-            if (!s.RollbackSafe && s.Env is null)
-                Error(ManifestIssueCodes.StepRollbackSafeInvalid, $"{path}.rollbackSafe", $"step '{n}': rollbackSafe: false needs an env (only deploys are rolled back)", n);
             if (s.Matrix is { } matrix)
             {
                 if (failureHandler)

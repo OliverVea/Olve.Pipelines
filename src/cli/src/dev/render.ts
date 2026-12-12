@@ -9,6 +9,7 @@ import {
 } from './manifest';
 import { outcomeStatus, type DevConsole, type StepOutcome } from './session';
 import { cellsOf } from './matrix';
+import { stageName } from '../format';
 
 type Schema = Record<string, Json>;
 
@@ -112,6 +113,11 @@ function renderStages(o: (line: string) => void, stages: StageNode[], indent: st
       if (node.kind === 'stage') {
         stage++;
         let label = `${stage}.`;
+        const name = stageName(node.systemName, node.displayName);
+        if (name) {
+          o(`${ind}${label.padEnd(4)}${name}:`);
+          label = '';
+        }
         for (const step of node.steps) {
           o(`${ind}${label.padEnd(4)}${stepLine(step)}`);
           label = '';

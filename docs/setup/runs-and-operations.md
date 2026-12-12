@@ -372,21 +372,44 @@ ref downloads as a tar). It is the one read outside the OpenAPI document, which 
 ## Environments
 
 A step that declares [`env`](pipeline-reference.md#steps) (`env: "prod"`) is a deploy to that
-environment. Each attempt of it that succeeds in a run is recorded as a **deployment**: the run and
-attempt, the run's pinned version and config snapshot, the commit (the input's `source.sha`, else the
-branch head the push fired for, which a `pl run rerun` with the same input keeps), the step's input as it ran (image digests, the source tree the chart
-comes from), its output and links, and when it finished. A deployment is kept in its run's
-`run.json` and goes when the run does.
+environment. Each attempt of it that starts deploying (its Job runs, past any preflight) is recorded
+as a **deployment**: the run and attempt, the run's pinned version and config snapshot, the commit
+(the input's `source.sha`, else the branch head the push fired for, which a `pl run rerun` with the
+same input keeps), the step's input as it ran (image digests, the source tree the chart comes from),
+its output and links, when it started and finished, and its **outcome**:
+
+| Outcome | The attempt |
+|---|---|
+| `in-progress` | is running: the environment may be part-way to its build |
+| `succeeded` | succeeded: the environment got its build |
+| `failed` | failed or timed out after it started |
+| `cancelled` | was cancelled after it started |
+| `lost` | its Job vanished (a server restart found it gone) or its pod was evicted |
+
+An attempt that ends before it starts deploying (it could not launch, was cancelled while scheduled
+or waiting, or its preflight failed) touched nothing and is not recorded; neither is one whose handler
+skipped. A deployment is kept in its run's `run.json` and goes when the run does.
 
 ```sh
-pl env list [--pipeline <pipeline>]          # what each environment of each pipeline runs now
-pl env history <pipeline> <env> [--limit n]  # the environment's deployments, newest first
+pl env list [--pipeline <pipeline>]          # what each environment of each pipeline runs now, and its state
+pl env history <pipeline> <env> [--limit n]  # the environment's deploy attempts, newest first, with their outcome
 ```
 
-What an environment runs now is its newest deployment by finish time, one per deploy step: a rerun
-of an older run's deploy counts from when it ran. STAGE is the [stage](pipeline-reference.md#stages)
-the step ran in, when the pipeline names it. The API is `GET /api/environments` and
-`GET /api/pipelines/{pipelineId}/environments/{env}/deployments`.
+What an environment runs now is its newest **successful** deployment by finish time, one per deploy
+step: a rerun of an older run's deploy counts from when it ran. Its **state** comes from its newest
+attempt:
+
+- `ok`: the newest attempt succeeded;
+- `deploying`: an attempt is running;
+- `unknown`: the newest attempt failed, was cancelled or was lost, so the environment may run the
+  last good build, the attempted one, or a mix. Only a later successful deploy to it clears this.
+
+`pl env list` shows the state, the last successful deployment and, in ATTEMPTED, the newer attempt
+with its outcome; an environment that never had a successful deploy shows only its newest attempt.
+STAGE is the [stage](pipeline-reference.md#stages) the step ran in, when the pipeline names it. The
+API is `GET /api/environments` (each row is the last successful deployment, else the newest attempt,
+with `state` and `attempted`) and `GET /api/pipelines/{pipelineId}/environments/{env}/deployments`
+(every attempt, with `outcome`).
 
 ## Retention
 
@@ -406,10 +429,12 @@ export default pipeline({ name: "my-app", input: M.DeployRequest, retention: { k
 The policy in force is the one in the pipeline's active version; a field left unset keeps the
 instance's value.
 
-Runs that hold a [deployment](#environments) are the builds an environment can go back to, so a
-pipeline's `retention` can't shorten their life below the instance's thresholds: such a run is kept
-while newer than 183 days **or** among its pipeline's 20 newest runs, or longer if the pipeline's
-`retention` says so. The run of what each environment runs now is never deleted.
+Runs that hold a successful [deployment](#environments) are the builds an environment can go back
+to, so a pipeline's `retention` can't shorten their life below the instance's thresholds: such a run
+is kept while newer than 183 days **or** among its pipeline's 20 newest runs, or longer if the
+pipeline's `retention` says so. The run of what each environment runs now is never deleted, and
+neither is the run of a newer attempt that did not succeed (an environment in state `unknown`), so
+what was attempted there stays visible.
 
 Retention runs 2 minutes after start-up and then daily, and is a **dry run by default**: it logs
 what it would delete. An operator turns it on with `Retention__DryRun=false`; every threshold is a

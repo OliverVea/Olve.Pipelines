@@ -206,10 +206,12 @@ export const deployBeta = step({
   input reads `input.pull`. A reused CI step may not read `input.pull` or the output of a `reuse:
   false` step; reconcile refuses it. CD ignores the flag.
 - **`env: "<name>"`** says which environment the step deploys to (lowercase letters, digits and `-`,
-  starting with a letter). Each succeeded attempt in a run is recorded as a **deployment** of that
-  environment: the run, attempt, pinned version and config snapshot, the commit, the step's input
-  (image digests, the source tree the chart comes from) and output. `pl env list` shows what each
-  environment runs now and `pl env history <pipeline> <env>` what it ran before (see
+  starting with a letter). Each attempt of it that starts deploying is recorded as a **deployment** of
+  that environment with its outcome (succeeded, failed, cancelled, lost, or still in progress): the
+  run, attempt, pinned version and config snapshot, the commit, the step's input (image digests, the
+  source tree the chart comes from) and output. `pl env list` shows what each environment runs now and
+  whether a newer attempt put that in doubt, and `pl env history <pipeline> <env>` what it ran and
+  attempted before (see
   [Environments](runs-and-operations.md#environments)). A matrix step, a failure handler and a CI step
   can't declare one, and steps of one name in different `select` cases must declare the same one.
   The library deploys take it too: `steps.helmDeployOverSsh({ …, env: "prod" })`.
@@ -631,7 +633,7 @@ export default pipeline({
 | `buildGraceDays` | an unused compiled binary is deleted this long after it was last written |
 
 Each field is a non-negative integer; a field left out keeps the instance's value. The policy that
-applies is the active version's. A run that holds a [deployment](runs-and-operations.md#environments)
+applies is the active version's. A run that holds a successful [deployment](runs-and-operations.md#environments)
 is kept at least as long as the instance's own thresholds say, whatever `retention` sets: a pipeline
 can widen the window of builds it can go back to, never narrow it. Changing it makes a new version like any other change to the
 definition.

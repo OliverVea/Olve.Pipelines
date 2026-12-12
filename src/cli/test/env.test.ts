@@ -58,9 +58,57 @@ describe('env', () => {
     expect(requests.at(-1)!.path).toBe(`/api/environments?pipelineId=${ID}`);
     expect(result.stdout).toContain('PIPELINE');
     expect(result.stdout).toMatch(
-      /alpha\s+beta\s+Beta \(beta\)\s+deploy-beta\s+#12@1\s+2026\.12\.12\.12\s+0123456\s+2026\.12\.12\.12/,
+      /alpha\s+beta\s+Beta \(beta\)\s+deploy-beta\s+ok\s+#12@1\s+2026\.12\.12\.12\s+0123456\s+2026\.12\.12\.12/,
     );
-    expect(result.stdout).toMatch(/alpha\s+prod\s+-\s+deploy-prod\s+#11@1/);
+    expect(result.stdout).toMatch(/alpha\s+prod\s+-\s+deploy-prod\s+ok\s+#11@1/);
+  });
+
+  test('list shows the state and a newer attempt that did not succeed', async () => {
+    const { fetch } = fakeFetch(() => ({
+      body: [
+        deployment('beta', 12, {
+          outcome: 'succeeded',
+          state: 'unknown',
+          attempted: deployment('beta', 13, { outcome: 'failed' }),
+        }),
+        deployment('dev', 4, { outcome: 'cancelled', state: 'unknown' }),
+        deployment('prod', 11, {
+          outcome: 'succeeded',
+          state: 'deploying',
+          attempted: deployment('prod', 12, { outcome: 'in-progress' }),
+        }),
+      ],
+    }));
+    const result = await pl(['env', 'list'], { fetch });
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain('ATTEMPTED');
+    expect(result.stdout).toMatch(/deploy-beta\s+unknown\s+#12@1\s.*#13@1 failed/);
+    // Never deployed successfully: no last good build, only the attempt.
+    expect(result.stdout).toMatch(
+      /deploy-dev\s+unknown\s+-\s+-\s+-\s+-\s+-\s+#4@1 cancelled/,
+    );
+    expect(result.stdout).toMatch(/deploy-prod\s+deploying\s+#11@1\s.*#12@1 in-progress/);
+  });
+
+  test('history marks each attempt with its outcome', async () => {
+    const { fetch } = fakeFetch((req) =>
+      req.path === '/api/pipelines'
+        ? { body: [alpha] }
+        : {
+            body: [
+              deployment('prod', 13, { outcome: 'lost' }),
+              deployment('prod', 12, { outcome: 'cancelled' }),
+              deployment('prod', 9),
+            ],
+          },
+    );
+    const result = await pl(['env', 'history', 'alpha', 'prod'], { fetch });
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain('OUTCOME');
+    expect(result.stdout).toMatch(/#13@1.*lost/);
+    expect(result.stdout).toMatch(/#12@1.*cancelled/);
+    // A record from before attempts were recorded succeeded.
+    expect(result.stdout).toMatch(/#9@1.*succeeded/);
   });
 
   test('list says when nothing is deployed', async () => {

@@ -144,6 +144,41 @@ public class RetentionPlannerTests
         await Assert.That(plan.ExpiredRuns.Select(r => r.Number)).IsEquivalentTo(Enumerable.Range(1, 10).Except([4]));
     }
 
+    // Catches: rollback losing what an environment last attempted (it may run part of that build) to retention.
+    [Test]
+    public async Task TheRunOfANewerAttemptThatDidNotSucceed_IsKept_WithTheLastSuccess()
+    {
+        var runs = Enumerable.Range(1, 30).Select(n => Run(P, n, 400)).ToList();
+        var deployments = new[]
+        {
+            Deployed(runs[1], "prod", ageDays: 399),                                                      // run 2: prod's last success
+            Deployed(runs[2], "prod", ageDays: 398) with { Outcome = DeploymentOutcome.Failed },          // run 3: failed after it started
+            Deployed(runs[3], "beta", ageDays: 397),                                                      // run 4: beta's last success
+            Deployed(runs[0], "beta", ageDays: 396.5) with { Outcome = DeploymentOutcome.Cancelled },     // run 1: older than…
+            Deployed(runs[4], "beta", ageDays: 396),                                                      // run 5: …beta's newest, a success
+        };
+
+        var plan = RetentionPlanner.Plan(Inputs(runs) with { Deployments = deployments }, Options);
+
+        await Assert.That(plan.ExpiredRuns.Select(r => r.Number)).IsEquivalentTo(Enumerable.Range(1, 10).Except([2, 3, 5]));
+    }
+
+    // Catches: a failed deploy attempt counting as a build the environment got, widening its run's life.
+    [Test]
+    public async Task AFailedAttempt_IsNotARollbackTarget()
+    {
+        var runs = Enumerable.Range(1, 30).Select(n => Run(P, n, 30)).ToList();
+        var deployments = new[]
+        {
+            Deployed(runs[4], ageDays: 31) with { Outcome = DeploymentOutcome.Failed },   // older than the last success
+            Deployed(runs[29]),
+        };
+
+        var plan = RetentionPlanner.Plan(Inputs(runs, policies: Narrow) with { Deployments = deployments }, Options);
+
+        await Assert.That(plan.ExpiredRuns.Select(r => r.Number)).IsEquivalentTo(Enumerable.Range(1, 28));
+    }
+
     [Test]
     public async Task APipelinePolicy_StillWidensTheWindow_ForDeployedRuns()
     {

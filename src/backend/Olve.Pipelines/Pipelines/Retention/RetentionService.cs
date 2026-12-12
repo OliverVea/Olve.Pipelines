@@ -104,6 +104,7 @@ public class RetentionService(
                 .Select(r => StorageLayout.BuildBinaryKey(r.PipelineId, r.TestedSha)).ToHashSet(StringComparer.Ordinal),
             Deployments = sp.GetService<EntityStore<Deployments.Deployment>>()?.List() ?? [],
             CurrentDeployments = sp.GetService<Deployments.DeploymentService>()?.Current(),
+            AttemptedDeployments = sp.GetService<Deployments.DeploymentService>()?.Attempted(),
         };
 
         var plan = RetentionPlanner.Plan(inputs, options);

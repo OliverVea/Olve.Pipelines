@@ -7,9 +7,9 @@ using Olve.Pipelines.Pipelines.Versions;
 namespace Olve.Pipelines.Pipelines.Deployments;
 
 /// <summary>
-/// Records a deployment when an attempt of a step that declares <c>env</c> succeeds (the env is read from the run's
-/// effective plan, so a step in a <c>select</c> case is judged by the case the run took), and answers what each
-/// environment runs now and what it ran before.
+/// Records every attempt of a step that declares <c>env</c> that starts deploying (the env is read from the run's
+/// effective plan, so a step in a <c>select</c> case is judged by the case the run took), and how it ends; answers what
+/// each environment runs now, what state it is in and what it ran before.
 /// </summary>
 public class DeploymentService(
     EntityStore<Deployment> store,
@@ -22,10 +22,60 @@ public class DeploymentService(
     public const int DefaultHistoryLimit = 20;
     public const int MaxHistoryLimit = 500;
 
-    public void HandleAttemptSucceeded(Attempt attempt)
+    /// <summary>
+    /// Follows an attempt of a deploy step: it starts deploying when it goes InProgress past its preflight (a preflight
+    /// only checks, so it never touches the env), and its record then takes the outcome it ends with. A success is
+    /// recorded whatever came before. An attempt that ends before it started deploying (launch failure, a cancel while
+    /// scheduled or waiting, a failed preflight) records nothing; a handler that skips after it started deployed nothing,
+    /// so its record is dropped.
+    /// </summary>
+    public void HandleAttemptChanged(Attempt before, Attempt after)
     {
-        if (attempt.Status is not AttemptStatus.Succeeded succeeded || store.TryGet(Deployment.IdOf(attempt.Id), out _))
+        var wasDeploying = IsDeploying(before);
+        if (IsDeploying(after))
+        {
+            if (!wasDeploying || !store.TryGet(Deployment.IdOf(after.Id), out _))
+                Record(after, DeploymentOutcome.InProgress);
             return;
+        }
+
+        var id = Deployment.IdOf(after.Id);
+        var known = store.TryGet(id, out var existing);
+        if (after.Status is AttemptStatus.Succeeded)
+        {
+            if (!known || existing!.Outcome is not DeploymentOutcome.Succeeded and not null)
+                Record(after, DeploymentOutcome.Succeeded, existing);
+            return;
+        }
+
+        if (!after.Status.IsTerminal() || !(wasDeploying || known && existing!.Outcome is DeploymentOutcome.InProgress))
+            return;
+        if (after.Status is AttemptStatus.Skipped)
+        {
+            if (known)
+                _ = store.Delete(id);
+            return;
+        }
+
+        Record(after, OutcomeOf(after.Status), existing);
+    }
+
+    /// <summary>The attempt runs its step's Job, past any preflight.</summary>
+    private static bool IsDeploying(Attempt attempt) => attempt.Status is AttemptStatus.InProgress && !attempt.InPreflight;
+
+    /// <summary>How a terminal, non-succeeded attempt that had started deploying ended.</summary>
+    public static DeploymentOutcome OutcomeOf(AttemptStatus status) => status switch
+    {
+        AttemptStatus.Succeeded => DeploymentOutcome.Succeeded,
+        AttemptStatus.Failed { } failed when AttemptFailures.KindOf(failed) is AttemptFailureKind.JobLost or AttemptFailureKind.Evicted
+            => DeploymentOutcome.Lost,
+        AttemptStatus.Failed => DeploymentOutcome.Failed,
+        AttemptStatus.InProgress => DeploymentOutcome.InProgress,
+        _ => DeploymentOutcome.Cancelled,
+    };
+
+    private void Record(Attempt attempt, DeploymentOutcome outcome, Deployment? existing = null)
+    {
         if (!runs.TryGet(attempt.RunId, out var run))
             return;
         if (plans.ForRun(run).TryPickProblems(out var problems, out var plan))
@@ -38,6 +88,10 @@ public class DeploymentService(
         if (!plan.TryGetStep(attempt.StepName, out var stage, out var step) || step.Env is not { } env)
             return;
 
+        var startedAt = existing?.StartedAt ?? attempt.StartedAt();
+        var deployedAt = outcome is DeploymentOutcome.InProgress
+            ? startedAt ?? attempt.CreatedAt
+            : attempt.FinishedAt() ?? startedAt ?? attempt.CreatedAt;
         var deployment = new Deployment(
             Deployment.IdOf(attempt.Id),
             run.PipelineId,
@@ -55,14 +109,21 @@ public class DeploymentService(
             attempt.Input,
             attempt.Output?.Json,
             attempt.Links,
-            succeeded.FinishedAt,
+            deployedAt,
             stage.Stage.Id,
             stage.Stage.SystemName,
-            stage.Stage.DisplayName);
+            stage.Stage.DisplayName,
+            outcome,
+            startedAt);
         store.Set(deployment);
-        logger.LogInformation(
-            "Recorded deployment of {Env} by step '{StepName}' in run #{RunNumber} (attempt {AttemptNumber}) of pipeline '{PipelineName}' ('{PipelineId}')",
-            env, attempt.StepName, run.Number, attempt.Number, NameOf(run.PipelineId), run.PipelineId);
+        if (outcome is DeploymentOutcome.Succeeded)
+            logger.LogInformation(
+                "Recorded deployment of {Env} by step '{StepName}' in run #{RunNumber} (attempt {AttemptNumber}) of pipeline '{PipelineName}' ('{PipelineId}')",
+                env, attempt.StepName, run.Number, attempt.Number, NameOf(run.PipelineId), run.PipelineId);
+        else
+            logger.LogInformation(
+                "Recorded deploy attempt of {Env} by step '{StepName}' in run #{RunNumber} (attempt {AttemptNumber}) of pipeline '{PipelineName}' ('{PipelineId}'): {Outcome}",
+                env, attempt.StepName, run.Number, attempt.Number, NameOf(run.PipelineId), run.PipelineId, outcome);
     }
 
     /// <summary>
@@ -89,11 +150,26 @@ public class DeploymentService(
     public IReadOnlyList<Deployment> ListByRun(Id<Run> runId) => store.List().Where(d => d.RunId == runId).ToList();
 
     /// <summary>
-    /// The newest deployment of each (pipeline, env, step), by when it finished: what each environment runs now. A step
-    /// the pipeline's active version no longer deploys to that env (renamed, removed, moved to another env or no longer
-    /// declaring one) runs nothing there now, so its old record is left out.
+    /// The newest successful deployment of each (pipeline, env, step), by when it finished: what each environment runs
+    /// now, as far as the service knows (<see cref="Environments"/> says whether a newer attempt put that in doubt). A
+    /// step the pipeline's active version no longer deploys to that env (renamed, removed, moved to another env or no
+    /// longer declaring one) runs nothing there now, so its old records are left out.
     /// </summary>
-    public IReadOnlyList<Deployment> Current(Id<Pipeline>? pipelineId = null)
+    public IReadOnlyList<Deployment> Current(Id<Pipeline>? pipelineId = null) =>
+        Environments(pipelineId).Where(e => e.LastSucceeded is not null).Select(e => e.LastSucceeded!).ToList();
+
+    /// <summary>
+    /// The newest attempt of each (pipeline, env, step) that did not succeed and is newer than its last success (the
+    /// environment's state is not <see cref="EnvironmentState.Ok"/>): what rollback must see was attempted.
+    /// </summary>
+    public IReadOnlyList<Deployment> Attempted(Id<Pipeline>? pipelineId = null) =>
+        Environments(pipelineId).Where(e => e.Attempted is not null).Select(e => e.Attempted!).ToList();
+
+    /// <summary>
+    /// Each (pipeline, env, step) with a record, its state, last success and newer attempt; steps the active version no
+    /// longer deploys there are left out (see <see cref="Current(Id{Pipeline}?)"/>).
+    /// </summary>
+    public IReadOnlyList<EnvironmentView> Environments(Id<Pipeline>? pipelineId = null)
     {
         var steps = new Dictionary<Id<Pipeline>, IReadOnlySet<(string Step, string Env)>?>();
         IReadOnlySet<(string Step, string Env)>? StepsOf(Id<Pipeline> id)
@@ -106,8 +182,8 @@ public class DeploymentService(
             return steps[id] = names;
         }
 
-        return Current(store.List(), pipelineId)
-            .Where(d => StepsOf(d.PipelineId) is not { } names || names.Contains((d.StepName, d.Env)))
+        return Environments(store.List(), pipelineId)
+            .Where(e => StepsOf(e.Newest.PipelineId) is not { } names || names.Contains((e.Newest.StepName, e.Newest.Env)))
             .ToList();
     }
 
@@ -124,18 +200,48 @@ public class DeploymentService(
         return plan.TryGetStep(deployment.StepName, out var stage, out _) ? stage.Stage : null;
     }
 
+    /// <summary>The newest successful deployment of each (pipeline, env, step), whatever the active version deploys.</summary>
     public static IReadOnlyList<Deployment> Current(IEnumerable<Deployment> deployments, Id<Pipeline>? pipelineId = null) =>
+        Environments(deployments, pipelineId).Where(e => e.LastSucceeded is not null).Select(e => e.LastSucceeded!).ToList();
+
+    /// <summary>Each (pipeline, env, step) with a record, whatever the active version deploys.</summary>
+    public static IReadOnlyList<EnvironmentView> Environments(IEnumerable<Deployment> deployments, Id<Pipeline>? pipelineId = null) =>
         deployments
             .Where(d => pipelineId is null || d.PipelineId == pipelineId)
             .GroupBy(d => (d.PipelineId, d.Env, d.StepName))
-            .Select(g => g.OrderByDescending(d => d.DeployedAt).ThenByDescending(d => d.RunNumber).First())
+            .Select(g => EnvironmentView.Of(Newest(g)))
             .ToList();
 
-    /// <summary>The environment's deployments of a pipeline, newest first.</summary>
+    /// <summary>Records newest first: by when they finished (a running one by when it started), then by run.</summary>
+    private static IReadOnlyList<Deployment> Newest(IEnumerable<Deployment> deployments) =>
+        deployments.OrderByDescending(d => d.DeployedAt).ThenByDescending(d => d.RunNumber).ThenByDescending(d => d.AttemptNumber).ToList();
+
+    /// <summary>The environment's deploy attempts of a pipeline, succeeded or not, newest first.</summary>
     public IReadOnlyList<Deployment> History(Id<Pipeline> pipelineId, string env, int limit) =>
-        store.List()
-            .Where(d => d.PipelineId == pipelineId && d.Env == env)
-            .OrderByDescending(d => d.DeployedAt).ThenByDescending(d => d.RunNumber)
-            .Take(limit)
-            .ToList();
+        Newest(store.List().Where(d => d.PipelineId == pipelineId && d.Env == env)).Take(limit).ToList();
+}
+
+/// <summary>
+/// One deploy step's environment: its newest record, its last success, and the state the newest says it is in.
+/// </summary>
+/// <param name="Newest">The newest attempt, succeeded or not.</param>
+/// <param name="LastSucceeded">The newest successful deployment; null when the step never deployed there successfully.</param>
+public sealed record EnvironmentView(Deployment Newest, Deployment? LastSucceeded)
+{
+    public EnvironmentState State => Newest.EffectiveOutcome switch
+    {
+        DeploymentOutcome.Succeeded => EnvironmentState.Ok,
+        DeploymentOutcome.InProgress => EnvironmentState.Deploying,
+        _ => EnvironmentState.Unknown,
+    };
+
+    /// <summary>The newest attempt when it did not succeed: newer than <see cref="LastSucceeded"/>.</summary>
+    public Deployment? Attempted => Newest.Succeeded ? null : Newest;
+
+    /// <summary>What a row shows: the last success, else the newest attempt.</summary>
+    public Deployment Shown => LastSucceeded ?? Newest;
+
+    /// <param name="newestFirst">One (pipeline, env, step)'s records, newest first; not empty.</param>
+    public static EnvironmentView Of(IReadOnlyList<Deployment> newestFirst) =>
+        new(newestFirst[0], newestFirst.FirstOrDefault(d => d.Succeeded));
 }

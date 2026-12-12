@@ -171,12 +171,17 @@ export function ciManifest(run: CiRun): Manifest {
       secrets: [],
       ...(s.cells?.length ? { matrix: matrixFromCells(s.cells.map((c) => c.cell)) } : {}),
     }));
+    const named = {
+      steps,
+      ...(stage.systemName ? { systemName: stage.systemName } : {}),
+      ...(stage.displayName ? { displayName: stage.displayName } : {}),
+    };
     return stage.when.length
       ? {
           when: Object.fromEntries(stage.when.map((w) => [w.field, w.values])),
-          stages: [{ steps }],
+          stages: [named],
         }
-      : { steps };
+      : named;
   });
   return {
     apiVersion: '2.0',

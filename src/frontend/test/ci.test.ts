@@ -22,7 +22,7 @@ import {
   stripOf,
 } from '../src/model/ci.js';
 import { matrixOf } from '../src/model/matrix.js';
-import type { StepsStage, WhenStage } from '../src/model/manifest.js';
+import { type StepsStage, type WhenStage, stageName } from '../src/model/manifest.js';
 
 const run = (over: Partial<CiRunSummary> = {}): CiRunSummary => ({
   id: 'r',
@@ -238,6 +238,32 @@ describe('the stage graph of a CI run', () => {
     );
     expect((m.stages[0] as StepsStage).steps.map((s) => s.name)).toEqual(['source']);
     expect((m.stages[1] as WhenStage).when).toEqual({ kind: ['full'] });
+  });
+
+  test('a stage keeps its names, and the graph shows displayName, else systemName in mono', () => {
+    const m = ciManifest(
+      ciRun([
+        { index: 0, when: [], steps: [step('source')] },
+        {
+          index: 1,
+          systemName: 'build',
+          displayName: null,
+          when: [],
+          steps: [step('test')],
+        },
+        {
+          index: 2,
+          systemName: 'preview',
+          displayName: 'Preview',
+          when: [{ field: 'kind', values: ['pull'] }],
+          steps: [step('deploy-preview')],
+        },
+      ]),
+    );
+    const named = (m.stages[2] as WhenStage).stages[0] as StepsStage;
+    expect(stageName(m.stages[0] as StepsStage)).toBeNull();
+    expect(stageName(m.stages[1] as StepsStage)).toEqual({ text: 'build', mono: true });
+    expect(stageName(named)).toEqual({ text: 'Preview', mono: false });
   });
 
   test("a matrix step's cells are exactly the ones that ran", () => {

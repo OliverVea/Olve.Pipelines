@@ -90,6 +90,8 @@ export interface Step<
   readonly matrix?: Matrix;
   /** The environment a deploy step deploys to: each success is recorded as what that environment runs. */
   readonly env?: string;
+  /** False: a rollback past a deploy of this step is refused. */
+  readonly rollbackSafe?: false;
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type AnyStep = Step<string, any, AnyModel | null, any, any>;
@@ -161,6 +163,11 @@ export interface StepDef<
    * `-`; not on a matrix step or a failure handler.
    */
   env?: string;
+  /**
+   * `false` for a deploy a rollback must not go back past: it moves data or a schema the older build can't read.
+   * A rollback to a build older than a run that deployed this step is then refused. Only with `env`.
+   */
+  rollbackSafe?: false;
 }
 
 function makeStep(def: Record<string, unknown>): AnyStep {
@@ -187,6 +194,7 @@ function makeStep(def: Record<string, unknown>): AnyStep {
       ? { matrix: makeMatrix(def.matrix as MatrixDef<Axes>) }
       : {}),
     ...(def.env !== undefined ? { env: def.env } : {}),
+    ...(def.rollbackSafe !== undefined ? { rollbackSafe: def.rollbackSafe } : {}),
   };
   return Object.freeze(s) as unknown as AnyStep;
 }

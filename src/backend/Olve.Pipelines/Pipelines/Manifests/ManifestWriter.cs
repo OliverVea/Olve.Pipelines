@@ -190,6 +190,8 @@ public static class ManifestWriter
                 w.WriteStartArray("steps");
                 foreach (var step in ss.Steps) Write(w, step);
                 w.WriteEndArray();
+                if (ss.SystemName is not null) w.WriteString("systemName", ss.SystemName);
+                if (ss.DisplayName is not null) w.WriteString("displayName", ss.DisplayName);
                 break;
             case WhenStage ws:
                 w.WriteStartObject("when");
@@ -263,6 +265,7 @@ public static class ManifestWriter
         WriteExternalInputs(w, s, model => model);
         if (s.Preflight) w.WriteBoolean("preflight", true);
         if (s.Env is not null) w.WriteString("env", s.Env);
+        if (!s.RollbackSafe) w.WriteBoolean("rollbackSafe", false);
         if (s.Matrix is { } matrix)
         {
             w.WritePropertyName("matrix");

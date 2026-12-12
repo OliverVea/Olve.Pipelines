@@ -1,6 +1,7 @@
 using Olve.Pipelines.Pipelines;
 using Olve.Pipelines.Pipelines.Deployments;
 using Olve.Pipelines.Pipelines.Runs;
+using Olve.Pipelines.Pipelines.Stages;
 using Olve.Pipelines.UnitTests.Manifests;
 using Olve.Utilities.Ids;
 
@@ -13,7 +14,12 @@ public class DeploymentServiceTests
     private static (TestRunDomain D, Run Run) Setup(RunTrigger? trigger = null)
     {
         var d = new TestRunDomain().WireEvents();
-        var manifest = ManifestFixture.Edit(r => ManifestFixture.Step(r, "deploy-beta")["env"] = "beta");
+        var manifest = ManifestFixture.Edit(r =>
+        {
+            ManifestFixture.Step(r, "deploy-beta")["env"] = "beta";
+            r["stages"]![2]!["systemName"] = "beta";
+            r["stages"]![2]!["displayName"] = "Beta";
+        });
         var version = d.AddVersion(d.CreatePipeline("app").Id, manifest);
         return (d, d.CreateRun(version, trigger: trigger));
     }
@@ -124,5 +130,66 @@ public class DeploymentServiceTests
         await Assert.That(history.Select(h => (h.RunNumber, h.AttemptNumber))).IsEquivalentTo(new[] { (first.Number, 2), (second.Number, 1), (first.Number, 1) }, TUnit.Assertions.Enums.CollectionOrdering.Matching);
         await Assert.That(current.Single().AttemptNumber).IsEqualTo(2);
         await Assert.That(current.Single().RunNumber).IsEqualTo(first.Number);
+    }
+
+    [Test]
+    public async Task ARecord_StoresItsStage()
+    {
+        var (d, run) = Setup();
+
+        Succeed(d, run, "deploy-beta");
+
+        var deployment = d.Deployments.List().Single();
+        await Assert.That(deployment.StageId).IsEqualTo(Stage.IdOf(run.VersionId, "stages[2]"));
+        await Assert.That(deployment.StageName).IsEqualTo("beta");
+        await Assert.That(deployment.StageDisplayName).IsEqualTo("Beta");
+    }
+
+    [Test]
+    public async Task AnOlderRecordWithoutAStage_GetsItFromItsRunsPlan()
+    {
+        var (d, run) = Setup();
+        Succeed(d, run, "deploy-beta");
+        var old = d.Deployments.List().Single() with { StageId = null, StageName = null, StageDisplayName = null };
+
+        var stage = d.DeploymentService.StageOf(old);
+
+        await Assert.That(stage!.Id).IsEqualTo(Stage.IdOf(run.VersionId, "stages[2]"));
+        await Assert.That(stage.SystemName).IsEqualTo("beta");
+        await Assert.That(stage.Label).IsEqualTo("Beta");
+    }
+
+    [Test]
+    public async Task ARenamedStep_IsNoLongerCurrent()
+    {
+        var (d, run) = Setup();
+        Succeed(d, run, "deploy-beta");
+        var renamed = d.AddVersion(run.PipelineId, ManifestFixture.Edit(r =>
+        {
+            ManifestFixture.Step(r, "deploy-beta")["name"] = "deploy-staging";
+        }));
+
+        TestRunDomain.Pick(d.ActivationService.BeginSwitch(run.PipelineId, run.VersionId));
+        var before = d.DeploymentService.Current();
+        TestRunDomain.Pick(d.ActivationService.BeginSwitch(run.PipelineId, renamed.Id));
+        _ = d.ActivationService.CompleteSwitch(run.PipelineId);
+        var after = d.DeploymentService.Current();
+
+        await Assert.That(before.Single().StepName).IsEqualTo("deploy-beta");
+        await Assert.That(after).IsEmpty();
+    }
+
+    [Test]
+    public async Task StageIds_AreFixedPerVersionAndPlace()
+    {
+        var (d, run) = Setup();
+        var other = d.AddVersion(run.PipelineId, ManifestFixture.Text);
+
+        await Assert.That(Stage.IdOf(run.VersionId, "stages[2]")).IsEqualTo(Stage.IdOf(run.VersionId, "stages[2]"));
+        await Assert.That(Stage.IdOf(run.VersionId, "stages[2]")).IsNotEqualTo(Stage.IdOf(run.VersionId, "stages[1]"));
+        await Assert.That(Stage.IdOf(run.VersionId, "stages[2]")).IsNotEqualTo(Stage.IdOf(other.Id, "stages[2]"));
+        var plan = TestRunDomain.Pick(d.Plans.Get(run.VersionId));
+        await Assert.That(plan.Stages[2].Stage.Id).IsEqualTo(Stage.IdOf(run.VersionId, "stages[2]"));
+        await Assert.That(plan.Stages[3].Stage.Path).IsEqualTo("stages[3].stages[0]");
     }
 }

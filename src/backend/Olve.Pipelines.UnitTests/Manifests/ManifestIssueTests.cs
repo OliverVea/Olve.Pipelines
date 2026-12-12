@@ -210,6 +210,15 @@ public class ManifestIssueTests
             Step(r, "test")["matrix"] = Matrix(axes: [("os", ["linux"])]);
             Step(r, "test")["env"] = "prod";
         }),
+        ["rollbackSafe not false"] = Row(C.WrongType, "stages[2].steps[0].rollbackSafe", "rollbackSafe must be false (omit it otherwise)", r => Step(r, "deploy-beta")["rollbackSafe"] = true),
+        ["rollbackSafe without env"] = Row(C.StepRollbackSafeInvalid, "stages[1].steps[0].rollbackSafe", "step 'build': rollbackSafe: false needs an env (only deploys are rolled back)", r => Step(r, "build")["rollbackSafe"] = false),
+        ["stage systemName not a name"] = Row(C.StageNameInvalid, "stages[2].systemName", "stage systemName 'Beta' must match ^[a-z][a-z0-9-]{0,62}$", r => r["stages"]![2]!["systemName"] = "Beta"),
+        ["stage displayName blank"] = Row(C.StageNameInvalid, "stages[2].displayName", "a stage displayName must be 1-100 characters", r => r["stages"]![2]!["displayName"] = " "),
+        ["stage systemName twice"] = Row(C.StageNameDuplicate, "stages[3]", "stage systemName 'beta' is used twice", r =>
+        {
+            r["stages"]![2]!["systemName"] = "beta";
+            r["stages"]![3]!["stages"]![0]!["systemName"] = "beta";
+        }),
 
         // secrets
         ["undeclared step secret"] = Row(C.SecretUndeclared, "stages[2].steps[0].secrets[0]", "step 'deploy-beta' uses secret 'NOPE', which is not in the pipeline's secrets", r => Step(r, "deploy-beta")["secrets"] = new JsonArray("NOPE")),

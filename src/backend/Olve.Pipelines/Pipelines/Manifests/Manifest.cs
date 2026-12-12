@@ -90,7 +90,14 @@ public sealed record BearerTriggerVerify(string Secret) : WebhookTriggerVerify(S
 public abstract record ManifestStage;
 
 /// <summary>A barrier stage: its steps run in parallel.</summary>
-public sealed record StepsStage(IReadOnlyList<StepDescriptor> Steps) : ManifestStage;
+public sealed record StepsStage(IReadOnlyList<StepDescriptor> Steps) : ManifestStage
+{
+    /// <summary>The stage's name in commands (<c>pl rollback --until-stage beta</c>), an alias of its id; null = none.</summary>
+    public string? SystemName { get; init; }
+
+    /// <summary>The stage's name in the UI; null = its <see cref="SystemName"/>.</summary>
+    public string? DisplayName { get; init; }
+}
 
 /// <summary>A conditional block: pipeline-input field → accepted values (string/number/boolean). Empty = always.</summary>
 public sealed record WhenStage(
@@ -146,6 +153,9 @@ public sealed record StepDescriptor(
 
     /// <summary>The environment the step deploys to: each succeeded attempt in a run is recorded as a deployment of it (null = not a deploy).</summary>
     public string? Env { get; init; }
+
+    /// <summary>False: a rollback to a build older than a run that deployed this step is refused (it moved data the older build can't read).</summary>
+    public bool RollbackSafe { get; init; } = true;
 }
 
 /// <summary>A matrix step's axes (in order: the first is outermost), excluded cells, failure strategy and parallelism.</summary>

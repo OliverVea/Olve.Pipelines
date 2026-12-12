@@ -213,6 +213,10 @@ export const deployBeta = step({
   [Environments](runs-and-operations.md#environments)). A matrix step, a failure handler and a CI step
   can't declare one, and steps of one name in different `select` cases must declare the same one.
   The library deploys take it too: `steps.helmDeployOverSsh({ …, env: "prod" })`.
+- **`rollbackSafe: false`** (only with `env`) marks a deploy that moves data or a schema the older
+  build can't read: a [rollback](runs-and-operations.md#environments) to a build older than a run
+  that deployed this step is refused. Stored data should change expand-then-contract, so the older
+  build can always read it; this is for the release that can't. The library deploys take it too.
 
 ## Matrix steps
 
@@ -303,7 +307,7 @@ a step only one pipeline needs stays a custom step there.
 | `steps.staticSite` | kaniko (`image`), `alpine/helm:4.3.2` (deploys, previews), `node:24-trixie-slim` (`pages`) | `{ site: Site }` → `PushedImage`; `{ image: PushedImage }` → `HelmRelease`; previews also read `CiInput`; `pages`: `{ site: Site }` → `PagesDeployment` | `name` (step name prefix), `repository?` (needed by `image`), `registryMap?`, `registryAuth?`, `secrets?`, `wasm?`, `spa?`, `dir?`; then `deploy({ name, target, sshKey?, ingress?, healthPath?, … })`, `preview({ kubeconfig, namespace, domain, tlsSecret?, className?, annotations?, release? })` and `pages({ name, accountId, project, apiToken, link?, branch? })` |
 
 All take `name`, `description` and `timeoutSeconds?`; `helmDeployOverSsh`, `helmDeployInCluster`
-and `composeDeploy` also take `env?` (the [environment](#steps) they deploy to). Fields that don't change the step's inputs or
+and `composeDeploy` also take `env?` (the [environment](#steps) they deploy to) and `rollbackSafe?`. Fields that don't change the step's inputs or
 output take a config reference instead of a literal (`repository: PUBLISH.server.repository`); `push`,
 `contentTag`, `images`, `imageRefs`, `fromRegistry` and `chart` stay literals. A reference is recorded
 in the manifest as `{"$config": "publish.server.repository"}`; keys starting with `$` in literal
@@ -641,6 +645,14 @@ definition.
 Stages run in order; the steps of one stage run in parallel. A stage is a **barrier**: the next stage
 starts only when every step of this one succeeded or was skipped. That is what gates a deploy on the
 tests — `build` and `test` in one stage, `deploy` in the next.
+
+A stage can be named: `.stage({ systemName: 'beta', displayName: 'Beta' }, deployBeta, smokeBeta)`
+(the plain `.stage(a, b)` form stays). Every stage also gets an id when its version is reconciled,
+fixed for that stage in that version. `systemName` (lowercase letters, digits and `-`, starting with
+a letter) works in commands in place of the id, e.g. where a rollback cuts the pipeline; it is
+unique in the pipeline, except across the cases of one `select`, since only one case runs (beta over
+helm and beta over SSH may both be `beta`). `displayName` is what the UI shows, falling back to
+`systemName`. A deployment records the stage its step ran in.
 
 ### Input matching and mappers
 

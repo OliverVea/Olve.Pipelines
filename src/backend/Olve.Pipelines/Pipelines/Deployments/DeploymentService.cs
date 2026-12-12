@@ -1,5 +1,8 @@
 using Olve.Pipelines.Pipelines.Runs;
+using Olve.Pipelines.Pipelines.Manifests;
 using Olve.Pipelines.Pipelines.Scheduling;
+using Olve.Pipelines.Pipelines.Stages;
+using Olve.Pipelines.Pipelines.Versions;
 
 namespace Olve.Pipelines.Pipelines.Deployments;
 
@@ -13,6 +16,7 @@ public class DeploymentService(
     RunService runs,
     RunPlanCache plans,
     PipelineService pipelines,
+    PipelineActivationService activations,
     ILogger<DeploymentService> logger)
 {
     public const int DefaultHistoryLimit = 20;
@@ -31,7 +35,7 @@ public class DeploymentService(
                 run.Number, NameOf(run.PipelineId), run.PipelineId, attempt.StepName);
             return;
         }
-        if (!plan.TryGetStep(attempt.StepName, out _, out var step) || step.Env is not { } env)
+        if (!plan.TryGetStep(attempt.StepName, out var stage, out var step) || step.Env is not { } env)
             return;
 
         var deployment = new Deployment(
@@ -51,7 +55,10 @@ public class DeploymentService(
             attempt.Input,
             attempt.Output?.Json,
             attempt.Links,
-            succeeded.FinishedAt);
+            succeeded.FinishedAt,
+            stage.Stage.Id,
+            stage.Stage.SystemName,
+            stage.Stage.DisplayName);
         store.Set(deployment);
         logger.LogInformation(
             "Recorded deployment of {Env} by step '{StepName}' in run #{RunNumber} (attempt {AttemptNumber}) of pipeline '{PipelineName}' ('{PipelineId}')",
@@ -81,8 +88,40 @@ public class DeploymentService(
 
     public IReadOnlyList<Deployment> ListByRun(Id<Run> runId) => store.List().Where(d => d.RunId == runId).ToList();
 
-    /// <summary>The newest deployment of each (pipeline, env, step), by when it finished: what each environment runs now.</summary>
-    public IReadOnlyList<Deployment> Current(Id<Pipeline>? pipelineId = null) => Current(store.List(), pipelineId);
+    /// <summary>
+    /// The newest deployment of each (pipeline, env, step), by when it finished: what each environment runs now. A step
+    /// the pipeline's active version no longer has (renamed or removed) runs nothing now, so its old record is left out.
+    /// </summary>
+    public IReadOnlyList<Deployment> Current(Id<Pipeline>? pipelineId = null)
+    {
+        var steps = new Dictionary<Id<Pipeline>, IReadOnlySet<string>?>();
+        IReadOnlySet<string>? StepsOf(Id<Pipeline> id)
+        {
+            if (steps.TryGetValue(id, out var known)) return known;
+            IReadOnlySet<string>? names = null;
+            if (activations.TryGet(id, out var activation) && activation is PipelineActivation.Active active
+                && !plans.Get(active.VersionId).TryPickProblems(out _, out var plan))
+                names = ManifestSteps.Names(plan.Manifest.Stages);
+            return steps[id] = names;
+        }
+
+        return Current(store.List(), pipelineId)
+            .Where(d => StepsOf(d.PipelineId) is not { } names || names.Contains(d.StepName))
+            .ToList();
+    }
+
+    /// <summary>
+    /// The stage a deployment's step ran in: as recorded, else (a record from before stages had ids) worked out from its
+    /// run's plan; null when neither is known (the run's version is gone).
+    /// </summary>
+    public Stage? StageOf(Deployment deployment)
+    {
+        if (deployment.StageId is { } id)
+            return new Stage(id, "", deployment.StageName, deployment.StageDisplayName);
+        if (!runs.TryGet(deployment.RunId, out var run) || plans.ForRun(run).TryPickProblems(out _, out var plan))
+            return null;
+        return plan.TryGetStep(deployment.StepName, out var stage, out _) ? stage.Stage : null;
+    }
 
     public static IReadOnlyList<Deployment> Current(IEnumerable<Deployment> deployments, Id<Pipeline>? pipelineId = null) =>
         deployments

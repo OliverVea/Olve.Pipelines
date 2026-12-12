@@ -298,15 +298,19 @@ public static class ManifestParser
         if (!ctx.Expect(e, JsonValueKind.Object, path, "an object")) return null;
         if (e.TryGetProperty("steps", out _))
         {
-            if (!ctx.Object(e, path, ["steps"], [])) return null;
+            if (!ctx.Object(e, path, ["steps"], ["systemName", "displayName"])) return null;
             var steps = ctx.Array(e, "steps", path, (v, sp) => ParseStep(ctx, v, sp));
-            if (steps is null) return null;
+            var systemName = ctx.OptionalString(e, "systemName", path);
+            var displayName = ctx.OptionalString(e, "displayName", path);
+            if (steps is null
+                || (e.TryGetProperty("systemName", out _) && systemName is null)
+                || (e.TryGetProperty("displayName", out _) && displayName is null)) return null;
             if (steps.Count == 0)
             {
                 ctx.Error(ManifestIssueCodes.StageEmpty, Ctx.Child(path, "steps"), "a stage needs at least one step");
                 return null;
             }
-            return new StepsStage(steps);
+            return new StepsStage(steps) { SystemName = systemName, DisplayName = displayName };
         }
         if (e.TryGetProperty("when", out _) || e.TryGetProperty("stages", out _))
         {
@@ -359,7 +363,7 @@ public static class ManifestParser
 
     private static StepDescriptor? ParseStep(Ctx ctx, JsonElement e, string path)
     {
-        if (!ctx.Object(e, path, ["name", "kind", "image", "inputTypes", "input", "output", "secrets"], ["description", "handlerHash", "timeoutSeconds", "retries", "config", "configEntries", "clusterAccess", "reuse", "externalInputs", "preflight", "matrix", "env"]))
+        if (!ctx.Object(e, path, ["name", "kind", "image", "inputTypes", "input", "output", "secrets"], ["description", "handlerHash", "timeoutSeconds", "retries", "config", "configEntries", "clusterAccess", "reuse", "externalInputs", "preflight", "matrix", "env", "rollbackSafe"]))
             return null;
         var name = ctx.String(e, "name", path);
         // Optional only so versions built before step descriptions still load.
@@ -418,9 +422,15 @@ public static class ManifestParser
         var matrixOk = !e.TryGetProperty("matrix", out _) || matrix is not null;
         var env = ctx.OptionalString(e, "env", path);
         var envOk = !e.TryGetProperty("env", out _) || env is not null;
+        var rollbackSafeOk = true;
+        if (e.TryGetProperty("rollbackSafe", out var rollbackSafeEl) && rollbackSafeEl.ValueKind != JsonValueKind.False)
+        {
+            ctx.Error(ManifestIssueCodes.WrongType, Ctx.Child(path, "rollbackSafe"), "rollbackSafe must be false (omit it otherwise)");
+            rollbackSafeOk = false;
+        }
 
         if (!matrixOk || name is null || description is null || kind is null || image is null || inputTypes is null || input is null || !outputOk || secrets is null
-            || !timeoutOk || !retriesOk || !configOk || configEntries is null || !clusterAccessOk || !reuseOk || !preflightOk || externalInputs is null || !envOk)
+            || !timeoutOk || !retriesOk || !configOk || configEntries is null || !clusterAccessOk || !reuseOk || !preflightOk || externalInputs is null || !envOk || !rollbackSafeOk)
             return null;
         return new StepDescriptor(name, description, kind, image, inputTypes!, input!, output, secrets, handlerHash, timeout, retries, config)
         {
@@ -431,6 +441,7 @@ public static class ManifestParser
             Preflight = e.TryGetProperty("preflight", out _),
             Matrix = matrix,
             Env = env,
+            RollbackSafe = !e.TryGetProperty("rollbackSafe", out _),
         };
     }
 

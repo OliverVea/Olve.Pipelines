@@ -199,6 +199,12 @@ export const StepDescriptor = z
       .describe(
         'The environment the step deploys to: each succeeded attempt in a deploy run is recorded as a deployment of it. Never on a matrix step or a failure handler. Omitted = not a deployment.',
       ),
+    rollbackSafe: z
+      .literal(false)
+      .optional()
+      .describe(
+        "A deploy of this step can't be rolled back past (it moves data or a schema the older build can't read): a rollback to a build older than a run that deployed it is refused. Only with env. Omitted = safe.",
+      ),
     externalInputs: z
       .record(
         z.string(),
@@ -264,7 +270,11 @@ export const StepDescriptor = z
   .meta({ id: 'Step' });
 
 export type Stage =
-  | { steps: z.infer<typeof StepDescriptor>[] }
+  | {
+      steps: z.infer<typeof StepDescriptor>[];
+      systemName?: string;
+      displayName?: string;
+    }
   | { when: Record<string, (string | number | boolean)[]>; stages: Stage[] }
   | { select: string; discriminator: string; cases: Record<string, Stage[]> };
 export const Stage: z.ZodType<Stage> = z
@@ -274,6 +284,19 @@ export const Stage: z.ZodType<Stage> = z
         .array(StepDescriptor)
         .min(1)
         .describe('Steps run in parallel; the stage is a barrier.'),
+      systemName: z
+        .string()
+        .regex(/^[a-z][a-z0-9-]{0,62}$/)
+        .optional()
+        .describe(
+          "The stage's name in commands (`pl rollback --until-stage beta`), an alias of its id. Unique in the pipeline, except across cases of one select. Omitted = none.",
+        ),
+      displayName: z
+        .string()
+        .min(1)
+        .max(100)
+        .optional()
+        .describe("The stage's name in the UI. Omitted = its systemName, if any."),
     }),
     z.strictObject({
       when: z

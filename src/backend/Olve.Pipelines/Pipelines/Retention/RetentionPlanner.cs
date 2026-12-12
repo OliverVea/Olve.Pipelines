@@ -46,6 +46,12 @@ public sealed record RetentionInputs(
     /// now is never expired.
     /// </summary>
     public IReadOnlyList<Deployment> Deployments { get; init; } = [];
+
+    /// <summary>
+    /// What each environment runs now (<see cref="DeploymentService.Current(Id{Pipeline}?)"/>): their runs are pinned. Null
+    /// means the newest of <see cref="Deployments"/> per (pipeline, env, step), records of steps that no longer deploy there included.
+    /// </summary>
+    public IReadOnlyList<Deployment>? CurrentDeployments { get; init; }
 }
 
 public enum RetentionCategory
@@ -100,7 +106,7 @@ public static class RetentionPlanner
         RetentionPolicy PolicyOf(Id<Pipeline> p) => inputs.Policies is { } policies && policies.TryGetValue(p, out var policy) ? policy : fallback;
 
         var pinned = new HashSet<Id<Run>>(inputs.PinnedRuns ?? new HashSet<Id<Run>>());
-        pinned.UnionWith(DeploymentService.Current(inputs.Deployments).Select(d => d.RunId));
+        pinned.UnionWith((inputs.CurrentDeployments ?? DeploymentService.Current(inputs.Deployments)).Select(d => d.RunId));
         var deployed = inputs.Deployments.Select(d => d.RunId).ToHashSet();
         var (expired, kept) = SelectExpiredRuns(inputs.Runs, inputs.Now, PolicyOf, pinned, deployed, fallback);
         var expiredIds = expired.Select(r => r.Id).ToHashSet();

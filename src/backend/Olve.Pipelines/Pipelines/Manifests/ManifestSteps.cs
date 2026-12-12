@@ -25,4 +25,8 @@ public static class ManifestSteps
 
     public static IReadOnlySet<string> Names(IReadOnlyList<ManifestStage> stages) =>
         All(stages).Select(s => s.Name).ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>Every step that declares an env, with that env: what the version deploys where.</summary>
+    public static IReadOnlySet<(string Step, string Env)> Deploys(IReadOnlyList<ManifestStage> stages) =>
+        All(stages).Where(s => s.Env is not null).Select(s => (s.Name, s.Env!)).ToHashSet();
 }

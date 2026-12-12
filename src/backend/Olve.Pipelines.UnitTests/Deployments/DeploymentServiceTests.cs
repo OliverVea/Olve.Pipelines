@@ -197,6 +197,27 @@ public class DeploymentServiceTests
     }
 
     [Test]
+    [Arguments("staging")]
+    [Arguments(null)]
+    public async Task AStepThatNoLongerDeploysToItsEnv_IsNoLongerCurrentThere(string? env)
+    {
+        var (d, run) = Setup();
+        Succeed(d, run, "deploy-beta");
+        var moved = d.AddVersion(run.PipelineId, ManifestFixture.Edit(r =>
+        {
+            var step = ManifestFixture.Step(r, "deploy-beta");
+            if (env is null) step.Remove("env");
+            else step["env"] = env;
+        }));
+
+        TestRunDomain.Pick(d.ActivationService.BeginSwitch(run.PipelineId, moved.Id));
+        _ = d.ActivationService.CompleteSwitch(run.PipelineId);
+
+        await Assert.That(d.DeploymentService.Current()).IsEmpty();
+        await Assert.That(d.DeploymentService.History(run.PipelineId, "beta", 20)).Count().IsEqualTo(1);
+    }
+
+    [Test]
     public async Task StageIds_AreFixedPerVersionAndPlace()
     {
         var (d, run) = Setup();

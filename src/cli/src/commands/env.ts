@@ -23,6 +23,9 @@ export function imagesOf(input: unknown): string {
   return tags.length ? [...new Set(tags)].join(', ') : '-';
 }
 
+/** What a step's `env` may be (the server's manifest check); no other name can have deployments. */
+const ENV_NAME = /^[a-z][a-z0-9-]{0,62}$/;
+
 const row = (d: Deployment) => [
   `#${d.runNumber}@${d.attemptNumber}`,
   d.versionStamp,
@@ -84,7 +87,11 @@ export const envCommands: readonly Command[] = [
         if (!/^\d+$/.test(limitText) || limit < 1)
           throw new CliError('--limit must be a positive integer.');
       }
-      const env = ctx.args.operand(1)!;
+      const env = ctx.args.operand(1) ?? '';
+      if (!ENV_NAME.test(env))
+        throw new CliError(
+          `'${env}' is not an environment name: lowercase letters, digits and '-', starting with a letter.`,
+        );
       const { id } = await resolvePipeline(ctx.api, ctx.args.operand(0)!);
       const items = await call(
         environmentsHistory({

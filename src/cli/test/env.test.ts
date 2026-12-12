@@ -89,6 +89,16 @@ describe('env', () => {
     expect(result.stderr).toContain('--limit must be a positive integer.');
   });
 
+  test('history refuses an env name no step can declare, before calling the server', async () => {
+    for (const env of ['..', '.', '', 'Prod', 'a/b']) {
+      const { fetch, requests } = fakeFetch(() => ({ body: [alpha] }));
+      const result = await pl(['env', 'history', 'alpha', env], { fetch });
+      expect(result.code).not.toBe(0);
+      expect(result.stderr).toContain('is not an environment name');
+      expect(requests.some((r) => r.path.includes('/environments'))).toBe(false);
+    }
+  });
+
   test('imagesOf lists the tags of the pushed images, not the source or config', () => {
     expect(imagesOf(deployment('prod', 3).input)).toBe('2026.12.12.3');
     expect(imagesOf({ source: { sha: 'x' } })).toBe('-');

@@ -357,7 +357,7 @@ Each instance has its own Garage (S3-compatible) bucket:
 ```
 versions/<pipelineId>/builds/<sha>/step.tar.gz      compiled binary per config commit
 versions/<pipelineId>/<n>/manifest.json             one manifest per version
-runs/<pipelineId>/<run>/run.json                    the run and all its attempts
+runs/<pipelineId>/<run>/run.json                    the run, its attempts and the deployments they made
 runs/<pipelineId>/<run>/<step>/<attempt>/output.json
 runs/<pipelineId>/<run>/<step>/<attempt>/files/…    a directory ref dir/ is stored as dir.tar
 runs/<pipelineId>/<run>/<step>/<attempt>/log
@@ -368,6 +368,24 @@ A file reference carries its full address (`{ run, step, attempt, path, sha256 }
 reruns reuse earlier outputs without copying them. `pl step file` downloads one stored file
 (`GET /api/pipelines/{pipelineId}/runs/{number}/steps/{step}/files/{path}?attempt=<n>`; a directory
 ref downloads as a tar). It is the one read outside the OpenAPI document, which has no binary bodies.
+
+## Environments
+
+A step that declares [`env`](pipeline-reference.md#steps) (`env: "prod"`) is a deploy to that
+environment. Each attempt of it that succeeds in a run is recorded as a **deployment**: the run and
+attempt, the run's pinned version and config snapshot, the commit (the input's `source.sha`, else the
+branch head the push fired for), the step's input as it ran (image digests, the source tree the chart
+comes from), its output and links, and when it finished. A deployment is kept in its run's
+`run.json` and goes when the run does.
+
+```sh
+pl env list [--pipeline <pipeline>]          # what each environment of each pipeline runs now
+pl env history <pipeline> <env> [--limit n]  # the environment's deployments, newest first
+```
+
+What an environment runs now is its newest deployment by finish time, one per deploy step: a rerun
+of an older run's deploy counts from when it ran. The API is `GET /api/environments` and
+`GET /api/pipelines/{pipelineId}/environments/{env}/deployments`.
 
 ## Retention
 
@@ -386,6 +404,11 @@ export default pipeline({ name: "my-app", input: M.DeployRequest, retention: { k
 
 The policy in force is the one in the pipeline's active version; a field left unset keeps the
 instance's value.
+
+Runs that hold a [deployment](#environments) are the builds an environment can go back to, so a
+pipeline's `retention` can't shorten their life below the instance's thresholds: such a run is kept
+while newer than 183 days **or** among its pipeline's 20 newest runs, or longer if the pipeline's
+`retention` says so. The run of what each environment runs now is never deleted.
 
 Retention runs 2 minutes after start-up and then daily, and is a **dry run by default**: it logs
 what it would delete. An operator turns it on with `Retention__DryRun=false`; every threshold is a

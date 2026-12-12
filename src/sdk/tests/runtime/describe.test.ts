@@ -244,6 +244,7 @@ describe('manifest', () => {
       timeoutSeconds: 600,
       retries: 2,
       secrets: [B, A],
+      env: 'prod',
     });
     const once = s({ name: 'once', input: { req: Req }, retries: 0 });
     const consume = s({ name: 'consume', input: { art: Art } });
@@ -257,8 +258,10 @@ describe('manifest', () => {
       timeoutSeconds: 600,
       retries: 2,
       secrets: ['A_KEY', 'B_KEY'],
+      env: 'prod',
     });
     expect(o.retries).toBe(0);
+    expect('env' in o).toBe(false);
     expect('timeoutSeconds' in o).toBe(false);
     expect(c).toEqual({
       name: 'consume',
@@ -597,6 +600,29 @@ describe('describe-time checks', () => {
       'retries -1',
       () => base().stage(s({ name: 's', retries: -1 })),
       ["step 's': retries must be a non-negative integer"],
+    ],
+    [
+      'an env that is not a name',
+      () => base().stage(s({ name: 's', env: 'Prod' })),
+      [
+        "step 's': env must be 1-63 lowercase letters, digits or '-', starting with a letter",
+      ],
+    ],
+    [
+      'an env on a failure handler',
+      () =>
+        anyBase()
+          .stage(make)
+          .onFailure(s({ name: 'fh', input: { ctx: FailureContext }, env: 'prod' })),
+      ["step 'fh': a failure handler cannot declare an env"],
+    ],
+    [
+      'an env on a matrix step',
+      () =>
+        base().stage(
+          s({ name: 's', env: 'prod', matrix: { axes: { os: ['linux', 'windows'] } } }),
+        ),
+      ["step 's': a matrix step cannot declare an env"],
     ],
     [
       "a literal '$' settings key",

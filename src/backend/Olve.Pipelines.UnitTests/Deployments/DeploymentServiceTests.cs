@@ -1,0 +1,108 @@
+using Olve.Pipelines.Pipelines;
+using Olve.Pipelines.Pipelines.Deployments;
+using Olve.Pipelines.Pipelines.Runs;
+using Olve.Pipelines.UnitTests.Manifests;
+using Olve.Utilities.Ids;
+
+namespace Olve.Pipelines.UnitTests.Deployments;
+
+public class DeploymentServiceTests
+{
+    private const string Input = """{"source":{"repo":"o/r","sha":"0123abc","tree":{"run":1,"step":"checkout","attempt":1,"path":"tree/","sha256":"x"}},"image":{"repository":"r/app","tag":"t","digest":"sha256:42"}}""";
+
+    private static (TestRunDomain D, Run Run) Setup(RunTrigger? trigger = null)
+    {
+        var d = new TestRunDomain().WireEvents();
+        var manifest = ManifestFixture.Edit(r => ManifestFixture.Step(r, "deploy-beta")["env"] = "beta");
+        var version = d.AddVersion(d.CreatePipeline("app").Id, manifest);
+        return (d, d.CreateRun(version, trigger: trigger));
+    }
+
+    private static Attempt Succeed(TestRunDomain d, Run run, string step, string? input = Input)
+    {
+        var attempt = TestRunDomain.Pick(d.AttemptService.Schedule(run.Id, step, input: input));
+        TestRunDomain.Pick(d.AttemptService.MarkInProgress(attempt.Id));
+        _ = d.AttemptService.MarkSucceeded(attempt.Id, """{"release":"app","namespace":"apps-beta"}""");
+        return d.Get(attempt.Id);
+    }
+
+    [Test]
+    public async Task ASucceededDeployStep_RecordsWhatItDeployed()
+    {
+        var (d, run) = Setup();
+
+        var attempt = Succeed(d, run, "deploy-beta");
+
+        var deployment = d.Deployments.List().Single();
+        await Assert.That(deployment.Env).IsEqualTo("beta");
+        await Assert.That(deployment.StepName).IsEqualTo("deploy-beta");
+        await Assert.That(deployment.RunNumber).IsEqualTo(run.Number);
+        await Assert.That(deployment.AttemptId).IsEqualTo(attempt.Id);
+        await Assert.That(deployment.VersionId).IsEqualTo(run.VersionId);
+        await Assert.That(deployment.Commit).IsEqualTo("0123abc");
+        await Assert.That(deployment.Input).IsEqualTo(Input);
+        await Assert.That(deployment.Output).IsEqualTo("""{"release":"app","namespace":"apps-beta"}""");
+        await Assert.That(deployment.DeployedAt).IsEqualTo(((AttemptStatus.Succeeded)attempt.Status).FinishedAt);
+    }
+
+    [Test]
+    public async Task AStepWithoutEnv_RecordsNothing()
+    {
+        var (d, run) = Setup();
+
+        Succeed(d, run, "build");
+
+        await Assert.That(d.Deployments.List()).IsEmpty();
+    }
+
+    [Test]
+    public async Task AFailedDeploy_RecordsNothing()
+    {
+        var (d, run) = Setup();
+        var attempt = TestRunDomain.Pick(d.AttemptService.Schedule(run.Id, "deploy-beta", input: Input));
+        TestRunDomain.Pick(d.AttemptService.MarkInProgress(attempt.Id));
+
+        _ = d.AttemptService.MarkFailed(attempt.Id, "helm failed");
+
+        await Assert.That(d.Deployments.List()).IsEmpty();
+    }
+
+    [Test]
+    public async Task WithoutASourceInput_TheCommitIsThePushedHead()
+    {
+        var (d, run) = Setup(new RunTrigger(RunTriggerKind.Push, Origin: new RunOrigin(DateTimeOffset.UnixEpoch, "webhook", PushSha: "feedbee")));
+
+        Succeed(d, run, "deploy-beta", """{"image":{"digest":"sha256:42"}}""");
+
+        await Assert.That(d.Deployments.List().Single().Commit).IsEqualTo("feedbee");
+    }
+
+    [Test]
+    public async Task ADeletedRun_TakesItsDeploymentsWithIt()
+    {
+        var (d, run) = Setup();
+        Succeed(d, run, "deploy-beta");
+
+        _ = d.RunService.Delete(run.Id);
+
+        await Assert.That(d.Deployments.List()).IsEmpty();
+    }
+
+    [Test]
+    public async Task History_IsNewestFirst_AndCurrentIsTheNewestByTime()
+    {
+        var (d, first) = Setup();
+        Succeed(d, first, "deploy-beta");
+        var second = d.CreateRun(d.VersionService.ListByPipeline(first.PipelineId).Single());
+        Succeed(d, second, "deploy-beta");
+        // A rerun of the older run's deploy is what beta runs now.
+        Succeed(d, first, "deploy-beta");
+
+        var history = d.DeploymentService.History(first.PipelineId, "beta", 20);
+        var current = d.DeploymentService.Current();
+
+        await Assert.That(history.Select(h => (h.RunNumber, h.AttemptNumber))).IsEquivalentTo(new[] { (first.Number, 2), (second.Number, 1), (first.Number, 1) }, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(current.Single().AttemptNumber).IsEqualTo(2);
+        await Assert.That(current.Single().RunNumber).IsEqualTo(first.Number);
+    }
+}

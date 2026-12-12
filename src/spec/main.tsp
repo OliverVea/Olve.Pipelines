@@ -6,6 +6,7 @@ import "./bindings.tsp";
 import "./ci.tsp";
 import "./config.tsp";
 import "./distribution.tsp";
+import "./environments.tsp";
 import "./errors.tsp";
 import "./events.tsp";
 import "./hooks.tsp";

@@ -29,8 +29,8 @@ public class RunEventRegistration(
         runEvents.OnDeleted.Subscribe(e => sp.GetRequiredService<DeploymentService>().HandleRunDeleted(e.Entity));
         attemptEvents.OnUpdated.Subscribe(e =>
         {
-            if (e.After.Status is AttemptStatus.Succeeded && e.Before.Status is not AttemptStatus.Succeeded)
-                sp.GetRequiredService<DeploymentService>().HandleAttemptSucceeded(e.After);
+            if (e.After.Status != e.Before.Status)
+                sp.GetRequiredService<DeploymentService>().HandleAttemptChanged(e.Before, e.After);
         });
 
         return Result.Success();

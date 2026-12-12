@@ -168,6 +168,30 @@ public class RunPersistenceServiceTests
         await Assert.That(restarted.Domain.Deployments.List().Single()).IsEqualTo(deployment);
     }
 
+    // Catches: deploy attempts that did not succeed losing their outcome on a restart, so the env reads as ok again.
+    [Test]
+    public async Task DeployAttempts_KeepTheirOutcome_AcrossARestart()
+    {
+        var store = new FakeObjectStore();
+        var node = await StartNode(store);
+        var d = node.Domain;
+        var run = d.CreateRun(d.AddVersion(d.CreatePipeline().Id));
+        Olve.Pipelines.Pipelines.Deployments.Deployment Attempt(Olve.Pipelines.Pipelines.Deployments.DeploymentOutcome outcome, string step) => new(
+            Id.New<Olve.Pipelines.Pipelines.Deployments.Deployment>(), run.PipelineId, "prod", step, run.Id, run.Number, run.VersionStamp,
+            Id.New<Attempt>(), 1, run.VersionId, run.VersionNumber, null, "abc", "{}", null, null, DateTimeOffset.UnixEpoch.AddMinutes(1),
+            Outcome: outcome, StartedAt: DateTimeOffset.UnixEpoch);
+        var running = Attempt(Olve.Pipelines.Pipelines.Deployments.DeploymentOutcome.InProgress, "deploy-a");
+        var failed = Attempt(Olve.Pipelines.Pipelines.Deployments.DeploymentOutcome.Failed, "deploy-b");
+        d.Deployments.Set(running);
+        d.Deployments.Set(failed);
+        await Assert.That(await node.Service.SavedAsync()).Succeeded();
+
+        var restarted = await StartNode(store);
+
+        await Assert.That(restarted.Domain.Deployments.List().OrderBy(x => x.StepName)).IsEquivalentTo(new[] { running, failed },
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
     [Test]
     public async Task Saved_WithStorageHanging_AnswersWithinItsTimeout()
     {

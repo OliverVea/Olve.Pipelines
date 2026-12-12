@@ -36,6 +36,18 @@ const row = (d: Deployment) => [
   time(d.deployedAt),
 ];
 
+/** How the attempt ended; a record from before attempts were recorded succeeded. */
+const outcome = (d: Deployment) => d.outcome ?? 'succeeded';
+
+/**
+ * The newer attempt that did not succeed, as `#<run>@<attempt> <outcome>`, or `-`. An environment that never
+ * deployed successfully shows its newest attempt as the row itself, so that is named here too.
+ */
+const attempted = (d: Deployment) => {
+  const a = d.attempted ?? (outcome(d) === 'succeeded' ? undefined : d);
+  return a ? `#${a.runNumber}@${a.attemptNumber} ${outcome(a)}` : '-';
+};
+
 export const envCommands: readonly Command[] = [
   {
     noun: 'env',
@@ -47,7 +59,13 @@ export const envCommands: readonly Command[] = [
   One row per pipeline, environment and deploy step: the newest succeeded deploy of a step that
   declares \`env\` (a rerun of an older run's deploy counts from when it ran). RUN is
   <run>@<attempt>; STAGE is the stage the step ran in, when the pipeline names it; IMAGE is the
-  tags of the images it deployed.`,
+  tags of the images it deployed.
+
+  STATE is ok when the newest deploy attempt succeeded, deploying while one runs, and unknown
+  when the newest attempt failed, was cancelled or was lost (a restart found its Job gone, or
+  its pod was evicted): the environment may then run the last good build, the attempted one,
+  or a mix, until a later deploy succeeds. ATTEMPTED is that newer attempt and its outcome. An
+  environment that never had a successful deploy shows its newest attempt (RUN is then "-").`,
     async run(ctx) {
       const name = ctx.args.option('pipeline');
       const pipelineId = name ? (await resolvePipeline(ctx.api, name)).id : undefined;
@@ -59,9 +77,7 @@ export const envCommands: readonly Command[] = [
       );
       ctx.out.emit(items, () => {
         if (items.length === 0) {
-          ctx.out.line(
-            '(no deployments: no deploy step that declares env has succeeded)',
-          );
+          ctx.out.line('(no deployments: no deploy step that declares env has started)');
           return;
         }
         ctx.out.lines(
@@ -71,13 +87,26 @@ export const envCommands: readonly Command[] = [
               'ENV',
               'STAGE',
               'STEP',
+              'STATE',
               'RUN',
               'VERSION',
               'COMMIT',
               'IMAGE',
               'DEPLOYED',
+              'ATTEMPTED',
             ],
-            items.map((d) => [d.pipeline, d.env, stage(d), d.step, ...row(d)]),
+            items.map((d) => {
+              const good = outcome(d) === 'succeeded';
+              return [
+                d.pipeline,
+                d.env,
+                stage(d),
+                d.step,
+                d.state ?? 'ok',
+                ...(good ? row(d) : ['-', '-', '-', '-', '-']),
+                attempted(d),
+              ];
+            }),
           ),
         );
       });
@@ -88,10 +117,12 @@ export const envCommands: readonly Command[] = [
     verb: 'history',
     operands: 2,
     options: ['limit'],
-    summary: "An environment's deployments, newest first",
+    summary: "An environment's deploy attempts, newest first",
     detail: `pl env history <pipeline> <env> [--limit <n>]
 
-  Every deployment of the environment that its runs still hold (default 20, at most 500).`,
+  Every deploy attempt of the environment that its runs still hold, succeeded or not (default
+  20, at most 500). OUTCOME is succeeded, in-progress, failed, cancelled or lost; DEPLOYED is
+  when it finished (while in progress, when it started).`,
     async run(ctx) {
       let limit: number | undefined;
       const limitText = ctx.args.option('limit');
@@ -120,8 +151,8 @@ export const envCommands: readonly Command[] = [
         }
         ctx.out.lines(
           table(
-            ['STAGE', 'STEP', 'RUN', 'VERSION', 'COMMIT', 'IMAGE', 'DEPLOYED'],
-            items.map((d) => [stage(d), d.step, ...row(d)]),
+            ['STAGE', 'STEP', 'RUN', 'VERSION', 'COMMIT', 'IMAGE', 'DEPLOYED', 'OUTCOME'],
+            items.map((d) => [stage(d), d.step, ...row(d), outcome(d)]),
           ),
         );
       });

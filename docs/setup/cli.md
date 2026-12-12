@@ -89,8 +89,8 @@ pl step cancel <pipeline>#<run>/<step>                 # the run ends Cancelled 
 pl step history <pipeline>/<step> [--limit <n>]
 
 # environments: what the deploy steps that declare env put where
-pl env list [--pipeline <pipeline>]                    # what each environment runs now
-pl env history <pipeline> <env> [--limit <n>]          # its deployments, newest first
+pl env list [--pipeline <pipeline>]                    # what each environment runs now: STATE ok | deploying | unknown, ATTEMPTED a newer attempt that did not succeed
+pl env history <pipeline> <env> [--limit <n>]          # its deploy attempts, newest first, with their OUTCOME
 
 # blocking steps (an operator hold; use sparingly)
 pl step blocked <pipeline>

@@ -13,9 +13,9 @@ public sealed class ListEnvironmentsHandler(DeploymentService deployments, Pipel
     {
         var names = pipelines.List().ToDictionary(p => p.Id, p => p.Name);
         var filter = request.PipelineId is { } id ? PipelineViews.PipelineId(id) : (Id<Pipeline>?)null;
-        var current = deployments.Current(filter)
-            .Where(d => names.ContainsKey(d.PipelineId))
-            .Select(d => DeploymentViews.ToApi(d, names[d.PipelineId], deployments.StageOf(d)))
+        var current = deployments.Environments(filter)
+            .Where(e => names.ContainsKey(e.Shown.PipelineId))
+            .Select(e => DeploymentViews.ToApi(e, names[e.Shown.PipelineId], deployments))
             .OrderBy(d => d.Pipeline, StringComparer.Ordinal).ThenBy(d => d.Env, StringComparer.Ordinal).ThenBy(d => d.Step, StringComparer.Ordinal)
             .ToList();
         return Task.FromResult<Contract.EnvironmentsListResponse>(new Contract.EnvironmentsListResponse.Ok(current));
@@ -41,6 +41,30 @@ public sealed class GetEnvironmentHistoryHandler(DeploymentService deployments, 
 
 public static class DeploymentViews
 {
+    /// <summary>An environment's row: its last success (else its newest attempt), its state and a newer attempt.</summary>
+    public static Contract.Deployment ToApi(EnvironmentView e, string pipelineName, DeploymentService deployments) =>
+        ToApi(e.Shown, pipelineName, deployments.StageOf(e.Shown)) with
+        {
+            State = e.State switch
+            {
+                EnvironmentState.Ok => Contract.EnvironmentState.Ok,
+                EnvironmentState.Deploying => Contract.EnvironmentState.Deploying,
+                _ => Contract.EnvironmentState.Unknown,
+            },
+            Attempted = e.Attempted is { } attempted && attempted != e.Shown
+                ? ToApi(attempted, pipelineName, deployments.StageOf(attempted))
+                : null,
+        };
+
+    public static Contract.DeploymentOutcome ToApi(DeploymentOutcome outcome) => outcome switch
+    {
+        DeploymentOutcome.InProgress => Contract.DeploymentOutcome.InProgress,
+        DeploymentOutcome.Succeeded => Contract.DeploymentOutcome.Succeeded,
+        DeploymentOutcome.Failed => Contract.DeploymentOutcome.Failed,
+        DeploymentOutcome.Cancelled => Contract.DeploymentOutcome.Cancelled,
+        _ => Contract.DeploymentOutcome.Lost,
+    };
+
     /// <param name="stage">The stage the step ran in (<see cref="DeploymentService.StageOf"/>); null when unknown.</param>
     public static Contract.Deployment ToApi(Deployment d, string pipelineName, Stages.Stage? stage = null) => new()
     {
@@ -61,6 +85,7 @@ public static class DeploymentViews
         StageId = stage is { } s && s.Id != default ? s.Id.Value.Value : null,
         StageName = stage?.SystemName,
         StageDisplayName = stage?.DisplayName,
+        Outcome = ToApi(d.EffectiveOutcome),
     };
 
     private static JsonElement? Json(string? text)

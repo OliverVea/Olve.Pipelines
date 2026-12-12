@@ -52,6 +52,13 @@ public sealed record RetentionInputs(
     /// means the newest of <see cref="Deployments"/> per (pipeline, env, step), records of steps that no longer deploy there included.
     /// </summary>
     public IReadOnlyList<Deployment>? CurrentDeployments { get; init; }
+
+    /// <summary>
+    /// The newest deploy attempt of each environment that did not succeed and is newer than its last success
+    /// (<see cref="DeploymentService.Attempted"/>): their runs are pinned too, so rollback can see what was attempted.
+    /// Null means worked out from <see cref="Deployments"/>, as <see cref="CurrentDeployments"/> is.
+    /// </summary>
+    public IReadOnlyList<Deployment>? AttemptedDeployments { get; init; }
 }
 
 public enum RetentionCategory
@@ -107,7 +114,10 @@ public static class RetentionPlanner
 
         var pinned = new HashSet<Id<Run>>(inputs.PinnedRuns ?? new HashSet<Id<Run>>());
         pinned.UnionWith((inputs.CurrentDeployments ?? DeploymentService.Current(inputs.Deployments)).Select(d => d.RunId));
-        var deployed = inputs.Deployments.Select(d => d.RunId).ToHashSet();
+        pinned.UnionWith((inputs.AttemptedDeployments ?? DeploymentService.Environments(inputs.Deployments)
+            .Where(e => e.Attempted is not null).Select(e => e.Attempted!)).Select(d => d.RunId));
+        // Only a build an environment got is a rollback target; a failed attempt's run is kept only while it is pinned.
+        var deployed = inputs.Deployments.Where(d => d.Succeeded).Select(d => d.RunId).ToHashSet();
         var (expired, kept) = SelectExpiredRuns(inputs.Runs, inputs.Now, PolicyOf, pinned, deployed, fallback);
         var expiredIds = expired.Select(r => r.Id).ToHashSet();
         var retainedRuns = inputs.Runs.Where(r => !expiredIds.Contains(r.Id)).ToList();

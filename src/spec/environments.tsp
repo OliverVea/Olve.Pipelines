@@ -6,10 +6,31 @@ using Http;
 
 namespace Pipelines;
 
+/** How a deploy attempt ended, or that it is still deploying. `lost`: its Job vanished (a server restart found it gone) or its pod was evicted. */
+enum DeploymentOutcome {
+  `in-progress`: "in-progress",
+  succeeded,
+  failed,
+  cancelled,
+  lost,
+}
+
 /**
- * A build an environment got: one succeeded attempt of a step that declares `env`. It holds what deploying the same
- * build again needs without rebuilding: the run's pinned version and config snapshot, and the step's input as it ran
- * (image digests, the source tree the chart is read from). A deployment lives as long as its run.
+ * What an environment's newest deploy attempt says about it. `ok`: it succeeded. `deploying`: it is running.
+ * `unknown`: it did not succeed, so the environment may run the last good build, the attempted one, or a mix; only a
+ * later successful deploy clears it.
+ */
+enum EnvironmentState {
+  ok,
+  deploying,
+  `unknown`: "unknown",
+}
+
+/**
+ * An attempt of a step that declares `env` that started deploying (`outcome`); once it succeeded, a build the
+ * environment got. It holds what deploying the same build again needs without rebuilding: the run's pinned version and
+ * config snapshot, and the step's input as it ran (image digests, the source tree the chart is read from). A deployment
+ * lives as long as its run.
  */
 model Deployment {
   @format("uuid") pipelineId: string;
@@ -34,6 +55,8 @@ model Deployment {
   output: unknown | null;
 
   links?: AttemptLink[] | null;
+
+  /** When the attempt finished; while it is deploying, when it started. */
   deployedAt: utcDateTime;
 
   /** The stage the step ran in (its id in the run's version); null when the run's version is gone. */
@@ -44,16 +67,32 @@ model Deployment {
 
   /** That stage's displayName, when the pipeline gives one. */
   stageDisplayName?: string | null;
+
+  /** How the attempt ended, or `in-progress`. Absent on records from before attempts were recorded, which all succeeded. */
+  outcome?: DeploymentOutcome | null;
+
+  /**
+   * In `GET /api/environments` only: the environment's state for this deploy step. The row itself is its last
+   * successful deployment, or, when it never had one, its newest attempt.
+   */
+  state?: EnvironmentState | null;
+
+  /** In `GET /api/environments` only: the newest attempt when it is newer than the row's successful deployment and did not succeed (or is still deploying). */
+  attempted?: Deployment | null;
 }
 
 @tag("Environments")
 @route("/api")
 interface Environments {
-  /** The newest deployment of each environment of each pipeline, one per deploy step: what every environment runs now. Sorted by pipeline, environment and step. */
+  /**
+   * Each environment of each pipeline, one row per deploy step: its last successful deployment (what it runs, as far as
+   * the service knows), its `state`, and a newer attempt that did not succeed (`attempted`). An environment that never
+   * had a successful deployment shows its newest attempt. Sorted by pipeline, environment and step.
+   */
   @summary("List what each environment runs")
   @get @route("environments") list(@query @format("uuid") pipelineId?: string): Deployment[];
 
-  /** The environment's deployments, newest first (default 20, at most 500). */
+  /** The environment's deploy attempts, succeeded or not (`outcome`), newest first (default 20, at most 500). */
   @summary("Get an environment's deployments")
   @get @route("pipelines/{pipelineId}/environments/{env}/deployments") history(
     @path @format("uuid") pipelineId: string,

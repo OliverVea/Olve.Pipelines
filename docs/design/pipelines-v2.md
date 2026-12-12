@@ -505,14 +505,23 @@ reattaches to its Jobs by name.
 ### 5.4.1 Environments and deployments
 
 A step may declare the environment it deploys to (`env: "prod"`, manifest `env`). When an attempt of
-it succeeds, `DeploymentService` records a `Deployment`: environment, step, run, attempt, pinned
-version and config snapshot, commit (the input's `source.sha`, else the push's branch head), the
-attempt's input and output, links, finish time and the stage the step ran in. That is enough to deploy the same build again
+it starts deploying (InProgress past its preflight), `DeploymentService` records a `Deployment` with
+`Outcome` `InProgress`, and updates it when the attempt ends: `Succeeded`, `Failed`, `Cancelled`, or
+`Lost` (failure kind `JobLost`, which a restart that finds the Job gone records, or `Evicted`). An
+attempt that ends before it started deploying records nothing; a handler skip drops the record. A
+record holds environment, step, run, attempt, pinned version and config snapshot, commit (the input's
+`source.sha`, else the push's branch head), the attempt's input and output, links, start and finish
+time and the stage the step ran in; a record without an outcome (from before attempts were recorded)
+succeeded. That is enough to deploy the same build again
 without rebuilding, as long as its run is kept: the input's file references (the `source` tree with
 the chart) point into the run's objects. Deployments live in their run's `run.json` (keyed by
 attempt, so recording is idempotent) and are deleted with the run. What an environment runs now is
-its newest deployment by finish time, per deploy step; a step the active version no longer has
-(renamed or removed) is not current. `pl env list` and `pl env history` read them.
+its newest successful deployment by finish time, per deploy step; a step the active version no longer
+has (renamed or removed) is not current. Its state (`EnvironmentView`) comes from its newest record:
+`Ok` (succeeded), `Deploying` (in progress) or `Unknown` (failed, cancelled or lost: it may run the
+last good build, the attempted one, or a mix); only a later success clears `Unknown`. Retention pins
+the run of the current deployment and of that newer attempt, and only successful deployments widen a
+run's window. `pl env list` and `pl env history` read them.
 
 **Stages** have an identity (`Pipelines.Stages.Stage`): an `Id<Stage>` derived from the version and
 the stage's place in the manifest (`stages[4].cases.ssh[0]`), so it is fixed when the version is

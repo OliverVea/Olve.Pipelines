@@ -61,16 +61,193 @@ public class DeploymentServiceTests
         await Assert.That(d.Deployments.List()).IsEmpty();
     }
 
+    private static Attempt Start(TestRunDomain d, Run run, string step, string? input = Input)
+    {
+        var attempt = TestRunDomain.Pick(d.AttemptService.Schedule(run.Id, step, input: input));
+        TestRunDomain.Pick(d.AttemptService.MarkInProgress(attempt.Id));
+        return d.Get(attempt.Id);
+    }
+
+    private static EnvironmentView Beta(TestRunDomain d) => d.DeploymentService.Environments().Single(e => e.Newest.Env == "beta");
+
     [Test]
-    public async Task AFailedDeploy_RecordsNothing()
+    public async Task ADeployThatStarts_IsRecordedInProgress_AndTheEnvIsDeploying()
     {
         var (d, run) = Setup();
-        var attempt = TestRunDomain.Pick(d.AttemptService.Schedule(run.Id, "deploy-beta", input: Input));
-        TestRunDomain.Pick(d.AttemptService.MarkInProgress(attempt.Id));
 
-        _ = d.AttemptService.MarkFailed(attempt.Id, "helm failed");
+        var attempt = Start(d, run, "deploy-beta");
+
+        var record = d.Deployments.List().Single();
+        await Assert.That(record.Outcome).IsEqualTo(DeploymentOutcome.InProgress);
+        await Assert.That(record.AttemptId).IsEqualTo(attempt.Id);
+        await Assert.That(record.Commit).IsEqualTo("0123abc");
+        await Assert.That(record.Input).IsEqualTo(Input);
+        await Assert.That(record.StartedAt).IsEqualTo(attempt.StartedAt());
+        await Assert.That(record.StageName).IsEqualTo("beta");
+        await Assert.That(Beta(d).State).IsEqualTo(EnvironmentState.Deploying);
+        await Assert.That(d.DeploymentService.Current()).IsEmpty();
+    }
+
+    [Test]
+    public async Task ASucceededDeploy_TurnsItsRecordSucceeded_AndTheEnvOk()
+    {
+        var (d, run) = Setup();
+
+        var attempt = Succeed(d, run, "deploy-beta");
+
+        var record = d.Deployments.List().Single();
+        await Assert.That(record.Outcome).IsEqualTo(DeploymentOutcome.Succeeded);
+        await Assert.That(record.StartedAt).IsEqualTo(attempt.StartedAt());
+        await Assert.That(record.DeployedAt).IsEqualTo(attempt.FinishedAt());
+        await Assert.That(Beta(d).State).IsEqualTo(EnvironmentState.Ok);
+        await Assert.That(Beta(d).Attempted).IsNull();
+    }
+
+    [Test]
+    [Arguments(AttemptFailureKind.Handler, DeploymentOutcome.Failed)]
+    [Arguments(AttemptFailureKind.DeadlineExceeded, DeploymentOutcome.Failed)]
+    [Arguments(AttemptFailureKind.JobLost, DeploymentOutcome.Lost)]
+    [Arguments(AttemptFailureKind.Evicted, DeploymentOutcome.Lost)]
+    public async Task ADeployThatFailsAfterItStarted_LeavesTheEnvUnknown_AndTheLastSuccessCurrent(AttemptFailureKind kind, DeploymentOutcome outcome)
+    {
+        var (d, first) = Setup();
+        Succeed(d, first, "deploy-beta");
+        var second = d.CreateRun(d.VersionService.ListByPipeline(first.PipelineId).Single());
+        var attempt = Start(d, second, "deploy-beta");
+
+        _ = d.AttemptService.MarkFailed(attempt.Id, "helm failed", kind);
+
+        var env = Beta(d);
+        await Assert.That(env.State).IsEqualTo(EnvironmentState.Unknown);
+        await Assert.That(env.LastSucceeded!.RunNumber).IsEqualTo(first.Number);
+        await Assert.That(env.Attempted!.RunNumber).IsEqualTo(second.Number);
+        await Assert.That(env.Attempted.Outcome).IsEqualTo(outcome);
+        await Assert.That(d.DeploymentService.Current().Single().RunNumber).IsEqualTo(first.Number);
+        await Assert.That(d.DeploymentService.Attempted().Single().RunNumber).IsEqualTo(second.Number);
+        await Assert.That(d.DeploymentService.History(first.PipelineId, "beta", 20).Select(h => h.EffectiveOutcome))
+            .IsEquivalentTo(new[] { outcome, DeploymentOutcome.Succeeded }, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task ADeployCancelledMidway_IsRecordedCancelled()
+    {
+        var (d, run) = Setup();
+        var attempt = Start(d, run, "deploy-beta");
+
+        _ = d.AttemptService.Cancel(attempt.Id);
+
+        await Assert.That(d.Deployments.List().Single().Outcome).IsEqualTo(DeploymentOutcome.Cancelled);
+        // Never deployed successfully: the row is the attempt.
+        await Assert.That(Beta(d).State).IsEqualTo(EnvironmentState.Unknown);
+        await Assert.That(Beta(d).LastSucceeded).IsNull();
+        await Assert.That(Beta(d).Shown.Outcome).IsEqualTo(DeploymentOutcome.Cancelled);
+    }
+
+    [Test]
+    public async Task OnlyALaterSuccess_ClearsUnknown()
+    {
+        var (d, first) = Setup();
+        var version = d.VersionService.ListByPipeline(first.PipelineId).Single();
+        Succeed(d, first, "deploy-beta");
+        var failed = Start(d, d.CreateRun(version), "deploy-beta");
+        _ = d.AttemptService.MarkFailed(failed.Id, "helm failed");
+        // Another step succeeding changes nothing for beta.
+        Succeed(d, first, "build");
+        var unknown = Beta(d).State;
+
+        var third = d.CreateRun(version);
+        Succeed(d, third, "deploy-beta");
+
+        await Assert.That(unknown).IsEqualTo(EnvironmentState.Unknown);
+        await Assert.That(Beta(d).State).IsEqualTo(EnvironmentState.Ok);
+        await Assert.That(Beta(d).LastSucceeded!.RunNumber).IsEqualTo(third.Number);
+        await Assert.That(d.DeploymentService.Attempted()).IsEmpty();
+    }
+
+    [Test]
+    public async Task AnAttemptThatEndsBeforeItDeploys_RecordsNothing()
+    {
+        var (d, run) = Setup();
+        var cancelled = TestRunDomain.Pick(d.AttemptService.Schedule(run.Id, "deploy-beta", input: Input));
+        _ = d.AttemptService.Cancel(cancelled.Id);
+        var notRun = TestRunDomain.Pick(d.AttemptService.Schedule(run.Id, "deploy-beta", input: Input));
+        _ = d.AttemptService.MarkFailed(notRun.Id, "K8s submission failed", AttemptFailureKind.LaunchFailed);
 
         await Assert.That(d.Deployments.List()).IsEmpty();
+    }
+
+    [Test]
+    public async Task APreflight_IsNotADeploy()
+    {
+        var (d, run) = Setup();
+        var attempt = TestRunDomain.Pick(d.AttemptService.Schedule(run.Id, "deploy-beta", input: Input, awaitsInput: true, preflight: true));
+        TestRunDomain.Pick(d.AttemptService.MarkInProgress(attempt.Id));
+        var during = d.Deployments.List().ToList();
+
+        _ = d.AttemptService.MarkFailed(attempt.Id, "preflight failed");
+
+        await Assert.That(during).IsEmpty();
+        await Assert.That(d.Deployments.List()).IsEmpty();
+    }
+
+    [Test]
+    public async Task AHandlerThatSkipsAfterItStarted_DeployedNothing()
+    {
+        var (d, run) = Setup();
+        var attempt = Start(d, run, "deploy-beta");
+
+        _ = d.AttemptService.MarkSkipped(attempt.Id, "nothing to deploy");
+
+        await Assert.That(d.Deployments.List()).IsEmpty();
+    }
+
+    [Test]
+    public async Task AFailedAttemptStartedBeforeRecordsWereKept_IsRecordedWhenItEnds()
+    {
+        var (d, run) = Setup();
+        var attempt = Start(d, run, "deploy-beta");
+        // As after an upgrade: the attempt was running before its start was recorded.
+        _ = d.Deployments.Delete(Deployment.IdOf(attempt.Id));
+
+        _ = d.AttemptService.MarkFailed(attempt.Id, "K8s Job 'x' no longer exists", AttemptFailureKind.JobLost);
+
+        await Assert.That(d.Deployments.List().Single().Outcome).IsEqualTo(DeploymentOutcome.Lost);
+    }
+
+    [Test]
+    public async Task TheApiRow_ShowsTheLastSuccess_TheStateAndTheNewerAttempt()
+    {
+        var (d, first) = Setup();
+        Succeed(d, first, "deploy-beta");
+        var second = d.CreateRun(d.VersionService.ListByPipeline(first.PipelineId).Single());
+        var attempt = Start(d, second, "deploy-beta");
+        _ = d.AttemptService.Cancel(attempt.Id);
+
+        var row = DeploymentViews.ToApi(Beta(d), "app", d.DeploymentService);
+        var history = d.DeploymentService.History(first.PipelineId, "beta", 20).Select(h => DeploymentViews.ToApi(h, "app")).ToList();
+
+        await Assert.That(row.RunNumber).IsEqualTo(first.Number);
+        await Assert.That(row.Outcome).IsEqualTo(Olve.Pipelines.Api.DeploymentOutcome.Succeeded);
+        await Assert.That(row.State).IsEqualTo(Olve.Pipelines.Api.EnvironmentState.Unknown);
+        await Assert.That(row.Attempted!.RunNumber).IsEqualTo(second.Number);
+        await Assert.That(row.Attempted.Outcome).IsEqualTo(Olve.Pipelines.Api.DeploymentOutcome.Cancelled);
+        await Assert.That(row.Attempted.State).IsNull();
+        await Assert.That(history.Select(h => h.Outcome)).IsEquivalentTo(
+            new Olve.Pipelines.Api.DeploymentOutcome?[] { Olve.Pipelines.Api.DeploymentOutcome.Cancelled, Olve.Pipelines.Api.DeploymentOutcome.Succeeded },
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        // History rows carry no state.
+        await Assert.That(history[0].State).IsNull();
+    }
+
+    [Test]
+    public async Task ALegacyRecordWithoutAnOutcome_IsASuccess()
+    {
+        var (d, run) = Setup();
+        Succeed(d, run, "deploy-beta");
+        d.Deployments.Set(d.Deployments.List().Single() with { Outcome = null, StartedAt = null });
+
+        await Assert.That(Beta(d).State).IsEqualTo(EnvironmentState.Ok);
+        await Assert.That(DeploymentViews.ToApi(Beta(d), "app", d.DeploymentService).Outcome).IsEqualTo(Olve.Pipelines.Api.DeploymentOutcome.Succeeded);
     }
 
     [Test]

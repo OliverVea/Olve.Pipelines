@@ -384,7 +384,8 @@ pl env history <pipeline> <env> [--limit n]  # the environment's deployments, ne
 ```
 
 What an environment runs now is its newest deployment by finish time, one per deploy step: a rerun
-of an older run's deploy counts from when it ran. The API is `GET /api/environments` and
+of an older run's deploy counts from when it ran. STAGE is the [stage](pipeline-reference.md#stages)
+the step ran in, when the pipeline names it. The API is `GET /api/environments` and
 `GET /api/pipelines/{pipelineId}/environments/{env}/deployments`.
 
 ## Retention

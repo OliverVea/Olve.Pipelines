@@ -46,16 +46,21 @@ describe('env', () => {
     const { fetch, requests } = fakeFetch((req) =>
       req.path === '/api/pipelines'
         ? { body: [alpha] }
-        : { body: [deployment('beta', 12), deployment('prod', 11)] },
+        : {
+            body: [
+              deployment('beta', 12, { stageName: 'beta', stageDisplayName: 'Beta' }),
+              deployment('prod', 11),
+            ],
+          },
     );
     const result = await pl(['env', 'list', '--pipeline', 'alpha'], { fetch });
     expect(result.code).toBe(0);
     expect(requests.at(-1)!.path).toBe(`/api/environments?pipelineId=${ID}`);
     expect(result.stdout).toContain('PIPELINE');
     expect(result.stdout).toMatch(
-      /alpha\s+beta\s+deploy-beta\s+#12@1\s+2026\.12\.12\.12\s+0123456\s+2026\.12\.12\.12/,
+      /alpha\s+beta\s+Beta \(beta\)\s+deploy-beta\s+#12@1\s+2026\.12\.12\.12\s+0123456\s+2026\.12\.12\.12/,
     );
-    expect(result.stdout).toMatch(/alpha\s+prod\s+deploy-prod\s+#11@1/);
+    expect(result.stdout).toMatch(/alpha\s+prod\s+-\s+deploy-prod\s+#11@1/);
   });
 
   test('list says when nothing is deployed', async () => {

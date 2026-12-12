@@ -149,6 +149,13 @@ model RunList {
 /** One barrier stage of the pinned plan, with the `when` conditions enclosing it (all must match). */
 model RunStage {
   index: int32;
+
+  /** The stage's name in commands, when the pipeline names it (`.stage({ systemName }, …)`). */
+  systemName?: string | null;
+
+  /** The stage's name for people, when the pipeline gives one. */
+  displayName?: string | null;
+
   when: RunStageCondition[];
   steps: RunStep[];
 }

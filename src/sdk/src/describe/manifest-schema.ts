@@ -199,12 +199,6 @@ export const StepDescriptor = z
       .describe(
         'The environment the step deploys to: each succeeded attempt in a deploy run is recorded as a deployment of it. Never on a matrix step or a failure handler. Omitted = not a deployment.',
       ),
-    rollbackSafe: z
-      .literal(false)
-      .optional()
-      .describe(
-        "A deploy of this step can't be rolled back past (it moves data or a schema the older build can't read): a rollback to a build older than a run that deployed it is refused. Only with env. Omitted = safe.",
-      ),
     externalInputs: z
       .record(
         z.string(),

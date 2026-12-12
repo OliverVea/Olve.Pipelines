@@ -363,7 +363,7 @@ public static class ManifestParser
 
     private static StepDescriptor? ParseStep(Ctx ctx, JsonElement e, string path)
     {
-        if (!ctx.Object(e, path, ["name", "kind", "image", "inputTypes", "input", "output", "secrets"], ["description", "handlerHash", "timeoutSeconds", "retries", "config", "configEntries", "clusterAccess", "reuse", "externalInputs", "preflight", "matrix", "env", "rollbackSafe"]))
+        if (!ctx.Object(e, path, ["name", "kind", "image", "inputTypes", "input", "output", "secrets"], ["description", "handlerHash", "timeoutSeconds", "retries", "config", "configEntries", "clusterAccess", "reuse", "externalInputs", "preflight", "matrix", "env"]))
             return null;
         var name = ctx.String(e, "name", path);
         // Optional only so versions built before step descriptions still load.
@@ -422,15 +422,9 @@ public static class ManifestParser
         var matrixOk = !e.TryGetProperty("matrix", out _) || matrix is not null;
         var env = ctx.OptionalString(e, "env", path);
         var envOk = !e.TryGetProperty("env", out _) || env is not null;
-        var rollbackSafeOk = true;
-        if (e.TryGetProperty("rollbackSafe", out var rollbackSafeEl) && rollbackSafeEl.ValueKind != JsonValueKind.False)
-        {
-            ctx.Error(ManifestIssueCodes.WrongType, Ctx.Child(path, "rollbackSafe"), "rollbackSafe must be false (omit it otherwise)");
-            rollbackSafeOk = false;
-        }
 
         if (!matrixOk || name is null || description is null || kind is null || image is null || inputTypes is null || input is null || !outputOk || secrets is null
-            || !timeoutOk || !retriesOk || !configOk || configEntries is null || !clusterAccessOk || !reuseOk || !preflightOk || externalInputs is null || !envOk || !rollbackSafeOk)
+            || !timeoutOk || !retriesOk || !configOk || configEntries is null || !clusterAccessOk || !reuseOk || !preflightOk || externalInputs is null || !envOk)
             return null;
         return new StepDescriptor(name, description, kind, image, inputTypes!, input!, output, secrets, handlerHash, timeout, retries, config)
         {
@@ -441,7 +435,6 @@ public static class ManifestParser
             Preflight = e.TryGetProperty("preflight", out _),
             Matrix = matrix,
             Env = env,
-            RollbackSafe = !e.TryGetProperty("rollbackSafe", out _),
         };
     }
 

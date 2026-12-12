@@ -253,6 +253,8 @@ public static class RunViews
     private static Contract.RunStage ToApi(RunStageView s) => new()
     {
         Index = s.Index,
+        SystemName = s.SystemName,
+        DisplayName = s.DisplayName,
         When = [.. s.When.Select(c => new Contract.RunStageCondition { Field = c.Field, Values = c.Values })],
         Steps = [.. s.Steps.Select(ToApi)],
     };

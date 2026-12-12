@@ -213,6 +213,8 @@ public class CiRunViewService(
         return [.. plan.Stages.Select(stage => new Contract.CiRunStage
         {
             Index = stage.Index,
+            SystemName = stage.Stage.SystemName,
+            DisplayName = stage.Stage.DisplayName,
             When = [.. stage.Conditions.SelectMany(c => c.Fields.OrderBy(f => f.Key, StringComparer.Ordinal))
                 .Select(f => new Contract.RunStageCondition { Field = f.Key, Values = [.. f.Value] })],
             Steps = [.. stage.Steps.Select(step =>

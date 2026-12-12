@@ -122,6 +122,13 @@ model CiRunStepCell {
 
 model CiRunStage {
   index: int32;
+
+  /** The stage's name in commands, when the pipeline names it. */
+  systemName?: string | null;
+
+  /** The stage's name for people, when the pipeline gives one. */
+  displayName?: string | null;
+
   when: RunStageCondition[];
   steps: CiRunStep[];
 }

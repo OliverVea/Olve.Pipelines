@@ -111,7 +111,9 @@ public class RunViewService(
                     cells.All(c => c.FinishedAt is not null) ? cells.Max(c => c.FinishedAt) : null,
                     isBlocked)
                 { Cells = cells };
-            }).ToArray())).ToArray();
+            }).ToArray(),
+            stage.Stage.SystemName,
+            stage.Stage.DisplayName)).ToArray();
     }
 
     /// <summary>One step or cell of a run: its latest attempt's state, or without one held / pending / not-run / excluded.</summary>

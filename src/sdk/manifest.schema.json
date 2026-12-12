@@ -770,11 +770,6 @@
           "description": "CI always runs the step, even on a tree that already passed. Omitted = a CI step that succeeded on the same tree with the same code is reused. CD ignores it.",
           "type": "boolean"
         },
-        "rollbackSafe": {
-          "const": false,
-          "description": "A deploy of this step can't be rolled back past (it moves data or a schema the older build can't read): a rollback to a build older than a run that deployed it is refused. Only with env. Omitted = safe.",
-          "type": "boolean"
-        },
         "secrets": {
           "description": "Declared secrets (sorted). Mount exactly these, as env vars of the same name.",
           "items": {

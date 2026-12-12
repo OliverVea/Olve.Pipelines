@@ -277,12 +277,11 @@ describe('manifest', () => {
     expect('retries' in p).toBe(false);
     expect(p.inputTypes.tag).toEqual({ schema: { output: { type: 'string' } } });
   });
-  test('stage names and rollbackSafe', () => {
+  test('stage names', () => {
     const deploy = s({
       name: 'deploy',
       input: { req: Req },
       env: 'beta',
-      rollbackSafe: false,
     });
     const m = manifestOf(
       anyBase()
@@ -294,8 +293,6 @@ describe('manifest', () => {
     expect(m.stages[1].systemName).toBe('beta');
     expect('displayName' in m.stages[1]).toBe(false);
     expect('systemName' in m.stages[2]).toBe(false);
-    expect(m.stages[1].steps[0]).toMatchObject({ env: 'beta', rollbackSafe: false });
-    expect('rollbackSafe' in m.stages[0].steps[0]).toBe(false);
   });
   test('triggers', () => {
     const U = secret('A_TOKEN', 'a');
@@ -493,10 +490,6 @@ describe('describe-time checks', () => {
             q.stage({ systemName: 'beta', displayName: 'Beta' }, s({ name: 'n2' })),
         }),
     ],
-    [
-      'rollbackSafe: false on a deploy',
-      () => base().stage(s({ name: 'd', env: 'prod', rollbackSafe: false })),
-    ],
   ];
   test.each(accepted)('accepts %s', (_name, p) => expect(problems(p())).toEqual([]));
 
@@ -656,11 +649,6 @@ describe('describe-time checks', () => {
           s({ name: 's', env: 'prod', matrix: { axes: { os: ['linux', 'windows'] } } }),
         ),
       ["step 's': a matrix step cannot declare an env"],
-    ],
-    [
-      'rollbackSafe without an env',
-      () => base().stage(s({ name: 's', rollbackSafe: false })),
-      ["step 's': rollbackSafe: false needs an env (only deploys are rolled back)"],
     ],
     [
       'a stage systemName that is not a slug',

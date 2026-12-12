@@ -44,7 +44,7 @@ public record RunDetail(
     RunTrigger? Trigger = null);
 
 /// <summary>One barrier stage of the pinned plan, with the <c>when</c> conditions enclosing it (all must match).</summary>
-public record RunStageView(int Index, RunStageCondition[] When, RunStepView[] Steps);
+public record RunStageView(int Index, RunStageCondition[] When, RunStepView[] Steps, string? SystemName = null, string? DisplayName = null);
 
 /// <summary>A <c>when</c> condition: the pipeline-input <see cref="Field"/> must equal one of <see cref="Values"/>.</summary>
 public record RunStageCondition(string Field, JsonElement[] Values);

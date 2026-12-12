@@ -18,7 +18,7 @@ import {
 import { formatAddress, resolvePipeline, resolveRun } from '../address';
 import { call } from '../api';
 import { CliError } from '../errors';
-import { duration, json, short, time } from '../format';
+import { duration, json, short, stageName, time } from '../format';
 import { buildInput, pipelineInputSchema } from '../input';
 import { Output, table } from '../output';
 import type { Command } from '../registry';
@@ -123,7 +123,8 @@ export function printRun(
           .map((c) => `${c.field} in [${c.values.map((v) => json(v)).join(', ')}]`)
           .join(' and ')
       : '';
-    out.line(`stage ${stage.index + 1}${when}`);
+    const name = stageName(stage.systemName, stage.displayName);
+    out.line(`stage ${stage.index + 1}${name ? ` · ${name}` : ''}${when}`);
     out.lines(
       table(
         ['  STEP', 'STATUS', 'ATTEMPT', 'TOOK', 'NOTE'],

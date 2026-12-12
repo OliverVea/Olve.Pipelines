@@ -337,7 +337,16 @@ describe('pl dev', () => {
       secrets: ['TOKEN'],
       stages: [
         { steps: [step('lint', 'bun'), step('test', 'bun')] },
-        { when: { pr: [1] }, stages: [{ steps: [step('preview', 'helm')] }] },
+        {
+          when: { pr: [1] },
+          stages: [
+            {
+              systemName: 'preview',
+              displayName: 'Preview',
+              steps: [step('preview', 'helm')],
+            },
+          ],
+        },
       ],
       onClose: { steps: [step('remove-preview', 'helm')] },
     };
@@ -355,7 +364,8 @@ describe('pl dev', () => {
         '    1.  lint                 bun',
         '        test                 bun',
         '    when pr in [1]:',
-        '      2.  preview              helm',
+        '      2.  Preview (preview):',
+        '          preview              helm',
         '  on close:',
         '        remove-preview       helm',
         '',

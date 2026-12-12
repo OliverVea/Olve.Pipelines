@@ -564,6 +564,11 @@
           "description": "What the step does, shown in the UI (may be empty).",
           "type": "string"
         },
+        "env": {
+          "description": "The environment the step deploys to: each succeeded attempt in a deploy run is recorded as a deployment of it. Never on a matrix step or a failure handler. Omitted = not a deployment.",
+          "pattern": "^[a-z][a-z0-9-]{0,62}$",
+          "type": "string"
+        },
         "externalInputs": {
           "additionalProperties": {
             "additionalProperties": false,

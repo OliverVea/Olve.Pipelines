@@ -1,4 +1,5 @@
 using System.Globalization;
+using Olve.Pipelines.Pipelines.Deployments;
 using Olve.Pipelines.Pipelines.Runs;
 using Olve.Pipelines.Pipelines.Versions;
 
@@ -38,6 +39,13 @@ public sealed record RetentionInputs(
 
     /// <summary>The binaries running CI runs with their own definition use (<c>versions/&lt;p&gt;/builds/&lt;sha&gt;/step.tar.gz</c>): they stay.</summary>
     public IReadOnlySet<string> CiBinaries { get; init; } = new HashSet<string>(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The deployments (<see cref="Deployment"/>): their runs are rollback targets. A pipeline's <c>retention</c> may
+    /// keep them longer than the instance thresholds but never shorter, and the run of what each environment runs
+    /// now is never expired.
+    /// </summary>
+    public IReadOnlyList<Deployment> Deployments { get; init; } = [];
 }
 
 public enum RetentionCategory
@@ -91,7 +99,10 @@ public static class RetentionPlanner
         var fallback = RetentionPolicy.Of(options);
         RetentionPolicy PolicyOf(Id<Pipeline> p) => inputs.Policies is { } policies && policies.TryGetValue(p, out var policy) ? policy : fallback;
 
-        var (expired, kept) = SelectExpiredRuns(inputs.Runs, inputs.Now, PolicyOf, inputs.PinnedRuns);
+        var pinned = new HashSet<Id<Run>>(inputs.PinnedRuns ?? new HashSet<Id<Run>>());
+        pinned.UnionWith(DeploymentService.Current(inputs.Deployments).Select(d => d.RunId));
+        var deployed = inputs.Deployments.Select(d => d.RunId).ToHashSet();
+        var (expired, kept) = SelectExpiredRuns(inputs.Runs, inputs.Now, PolicyOf, pinned, deployed, fallback);
         var expiredIds = expired.Select(r => r.Id).ToHashSet();
         var retainedRuns = inputs.Runs.Where(r => !expiredIds.Contains(r.Id)).ToList();
         var retainedAttempts = inputs.Attempts.Where(a => !expiredIds.Contains(a.RunId)).ToList();
@@ -153,9 +164,14 @@ public static class RetentionPlanner
         return SelectExpiredRuns(runs, now, _ => policy, pinned);
     }
 
-    /// <summary>As above, with the thresholds taken per pipeline from <paramref name="policyOf"/>.</summary>
+    /// <summary>
+    /// As above, with the thresholds taken per pipeline from <paramref name="policyOf"/>. A run in
+    /// <paramref name="deployed"/> is judged by the wider of its pipeline's policy and <paramref name="floor"/>: a
+    /// pipeline can't narrow the rollback window.
+    /// </summary>
     public static (IReadOnlyList<Run> Expired, int Kept) SelectExpiredRuns(
-        IEnumerable<Run> runs, DateTimeOffset now, Func<Id<Pipeline>, RetentionPolicy> policyOf, IReadOnlySet<Id<Run>>? pinned = null)
+        IEnumerable<Run> runs, DateTimeOffset now, Func<Id<Pipeline>, RetentionPolicy> policyOf, IReadOnlySet<Id<Run>>? pinned = null,
+        IReadOnlySet<Id<Run>>? deployed = null, RetentionPolicy? floor = null)
     {
         var all = runs.ToList();
         var expired = all
@@ -163,8 +179,16 @@ public static class RetentionPlanner
             .SelectMany(g =>
             {
                 var policy = policyOf(g.Key);
-                return g.OrderByDescending(r => r.Number).Skip(Math.Max(0, policy.KeepLatestRuns))
-                    .Where(r => r.Status.IsTerminal() && now - (r.FinishedAt ?? r.CreatedAt) > policy.MinRunAge);
+                var wide = floor is null ? policy : policy.AtLeast(floor);
+                return g.OrderByDescending(r => r.Number)
+                    .Select((r, rank) => (Run: r, Rank: rank))
+                    .Where(x =>
+                    {
+                        var p = deployed is not null && deployed.Contains(x.Run.Id) ? wide : policy;
+                        return x.Rank >= Math.Max(0, p.KeepLatestRuns)
+                               && x.Run.Status.IsTerminal() && now - (x.Run.FinishedAt ?? x.Run.CreatedAt) > p.MinRunAge;
+                    })
+                    .Select(x => x.Run);
             })
             .Where(r => pinned is null || !pinned.Contains(r.Id))
             .OrderBy(r => r.PipelineId).ThenBy(r => r.Number)

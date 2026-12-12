@@ -88,6 +88,10 @@ pl step rerun <pipeline>#<run>/<step>                 # a cell reruns alone; a m
 pl step cancel <pipeline>#<run>/<step>                 # the run ends Cancelled once the stage settles; a matrix step's name cancels its cells in flight
 pl step history <pipeline>/<step> [--limit <n>]
 
+# environments: what the deploy steps that declare env put where
+pl env list [--pipeline <pipeline>]                    # what each environment runs now
+pl env history <pipeline> <env> [--limit <n>]          # its deployments, newest first
+
 # blocking steps (an operator hold; use sparingly)
 pl step blocked <pipeline>
 pl step block <pipeline>/<step>                        # a matrix step holds all its cells; a cell can't be blocked

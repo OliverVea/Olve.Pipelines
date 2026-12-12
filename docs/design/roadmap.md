@@ -78,7 +78,7 @@ Not planned; picked up only when a need shows.
 - Config UI: preview a change before saving, the effective pipeline on the overview (which `select`
   branch is chosen), the run's pinned config in the run view, every case in the manifest view.
 - Manifest preview of a `.pipelines/` change before pushing.
-- Event-stream filtering, OpenObserve metrics, environments/tags.
+- Event-stream filtering, OpenObserve metrics, tags.
 - Problem types lifted into Olve.MinimalApi.
 - External inputs' open ideas (`at`, another run): [external-inputs.md](external-inputs.md).
 - Per-pipeline ServiceAccounts (steps declare their namespaces; a Role scoped to them), modelled

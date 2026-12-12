@@ -143,6 +143,9 @@ public sealed record StepDescriptor(
 
     /// <summary>The step runs once per cell of this matrix (null = a plain step).</summary>
     public ManifestMatrix? Matrix { get; init; }
+
+    /// <summary>The environment the step deploys to: each succeeded attempt in a run is recorded as a deployment of it (null = not a deploy).</summary>
+    public string? Env { get; init; }
 }
 
 /// <summary>A matrix step's axes (in order: the first is outermost), excluded cells, failure strategy and parallelism.</summary>

@@ -374,7 +374,7 @@ ref downloads as a tar). It is the one read outside the OpenAPI document, which 
 A step that declares [`env`](pipeline-reference.md#steps) (`env: "prod"`) is a deploy to that
 environment. Each attempt of it that succeeds in a run is recorded as a **deployment**: the run and
 attempt, the run's pinned version and config snapshot, the commit (the input's `source.sha`, else the
-branch head the push fired for), the step's input as it ran (image digests, the source tree the chart
+branch head the push fired for, which a `pl run rerun` with the same input keeps), the step's input as it ran (image digests, the source tree the chart
 comes from), its output and links, and when it finished. A deployment is kept in its run's
 `run.json` and goes when the run does.
 

@@ -78,6 +78,26 @@ public class DeploymentServiceTests
     }
 
     [Test]
+    public async Task ARerunOfAPushRun_KeepsThePushedHead_WhileItsInputIsTheSame()
+    {
+        var (d, pushed) = Setup(new RunTrigger(RunTriggerKind.Push, Origin: new RunOrigin(DateTimeOffset.UnixEpoch, "webhook", PushSha: "feedbee")));
+        var version = d.VersionService.ListByPipeline(pushed.PipelineId).Single();
+        var rerun = d.CreateRun(version, pushed.Input, rerunOf: pushed.Id);
+        var rerunOfRerun = d.CreateRun(version, pushed.Input, rerunOf: rerun.Id);
+        var changed = d.CreateRun(version, """{"sha":"other"}""", rerunOf: pushed.Id);
+
+        Succeed(d, rerun, "deploy-beta", """{"image":{"digest":"sha256:42"}}""");
+        Succeed(d, rerunOfRerun, "deploy-beta", """{"image":{"digest":"sha256:42"}}""");
+        Succeed(d, changed, "deploy-beta", """{"image":{"digest":"sha256:42"}}""");
+
+        var commits = d.Deployments.List().ToDictionary(x => x.RunId, x => x.Commit);
+        await Assert.That(commits[rerun.Id]).IsEqualTo("feedbee");
+        await Assert.That(commits[rerunOfRerun.Id]).IsEqualTo("feedbee");
+        // A rerun with a changed input may deploy another commit: no push SHA to go by.
+        await Assert.That(commits[changed.Id]).IsNull();
+    }
+
+    [Test]
     public async Task ADeletedRun_TakesItsDeploymentsWithIt()
     {
         var (d, run) = Setup();

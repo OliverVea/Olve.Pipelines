@@ -85,6 +85,7 @@ export default pipeline({
             steps.helmDeployOverSsh({
               name: 'deploy-beta',
               description: describeDeploy('beta'),
+              env: 'beta',
               target: beta,
               sshKey: SSH_PRIVATE_KEY,
               ...deployOptions(beta),
@@ -108,6 +109,7 @@ export default pipeline({
             steps.helmDeployInCluster({
               name: 'deploy-beta',
               description: describeDeploy('beta'),
+              env: 'beta',
               target: beta,
               ...deployOptions(beta),
             }),
@@ -129,6 +131,7 @@ export default pipeline({
           steps.composeDeploy({
             name: 'deploy-beta',
             description: describeDeploy('beta'),
+            env: 'beta',
             target: beta,
             token: DEPLOYER_TOKEN,
             timeoutSeconds: 900,
@@ -154,6 +157,7 @@ export default pipeline({
             steps.helmDeployOverSsh({
               name: 'deploy-prod',
               description: describeDeploy('prod'),
+              env: 'prod',
               target: prod,
               sshKey: SSH_PRIVATE_KEY,
               ...deployOptions(prod),
@@ -169,6 +173,7 @@ export default pipeline({
             steps.helmDeployInCluster({
               name: 'deploy-prod',
               description: describeDeploy('prod'),
+              env: 'prod',
               target: prod,
               ...deployOptions(prod),
             }),
@@ -183,6 +188,7 @@ export default pipeline({
             steps.composeDeploy({
               name: 'deploy-prod',
               description: describeDeploy('prod'),
+              env: 'prod',
               target: prod,
               token: DEPLOYER_TOKEN,
               timeoutSeconds: 900,

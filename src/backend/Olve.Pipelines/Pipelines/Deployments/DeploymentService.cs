@@ -47,7 +47,7 @@ public class DeploymentService(
             run.VersionId,
             run.VersionNumber,
             run.ConfigSnapshot,
-            Deployment.CommitOf(attempt.Input, run.Trigger.Origin?.PushSha),
+            Deployment.CommitOf(attempt.Input, PushShaOf(run)),
             attempt.Input,
             attempt.Output?.Json,
             attempt.Links,
@@ -56,6 +56,19 @@ public class DeploymentService(
         logger.LogInformation(
             "Recorded deployment of {Env} by step '{StepName}' in run #{RunNumber} (attempt {AttemptNumber}) of pipeline '{PipelineName}' ('{PipelineId}')",
             env, attempt.StepName, run.Number, attempt.Number, NameOf(run.PipelineId), run.PipelineId);
+    }
+
+    /// <summary>
+    /// The branch head the run's push trigger fired for. A rerun (<c>pl run rerun</c>) is a manual run, so it takes the
+    /// pushed head of the run it re-runs, as long as its input is the same (a changed input may name another commit).
+    /// </summary>
+    private string? PushShaOf(Run run)
+    {
+        var seen = new HashSet<Id<Run>>();
+        while (run.Trigger.Origin?.PushSha is null && run.RerunOf is { } of && seen.Add(run.Id)
+               && runs.TryGet(of, out var original) && original.Input == run.Input)
+            run = original;
+        return run.Trigger.Origin?.PushSha;
     }
 
     private string NameOf(Id<Pipeline> id) => pipelines.TryGet(id, out var p) ? p.Name : "(unknown)";

@@ -192,6 +192,13 @@ export const StepDescriptor = z
       .describe(
         "The step runs its preflight (the harness's 'preflight <step>' mode, on the step's non-external inputs) before it waits for its external inputs; only a step with external inputs has one. Omitted = none.",
       ),
+    env: z
+      .string()
+      .regex(/^[a-z][a-z0-9-]{0,62}$/)
+      .optional()
+      .describe(
+        'The environment the step deploys to: each succeeded attempt in a deploy run is recorded as a deployment of it. Never on a matrix step or a failure handler. Omitted = not a deployment.',
+      ),
     externalInputs: z
       .record(
         z.string(),

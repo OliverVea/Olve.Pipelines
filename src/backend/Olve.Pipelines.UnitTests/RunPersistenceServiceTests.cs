@@ -65,7 +65,7 @@ public class RunPersistenceServiceTests
             domain.Versions, domain.Runs, domain.Attempts, domain.Activations, domain.Sequences, domain.BlockedSteps, domain.PendingStarts, domain.EntityVersions, domain.PollTriggers,
             domain.ConfigSnapshotStore, domain.PendingVersions, domain.SecretExpiries, domain.Availability,
             new StorageOptions("test-bucket", Mode: mode), readiness,
-            NullLogger<RunPersistenceService>.Instance, store);
+            NullLogger<RunPersistenceService>.Instance, store, domain.Deployments);
         return new Node(domain, service, readiness);
     }
 
@@ -146,6 +146,26 @@ public class RunPersistenceServiceTests
         await Assert.That(failed.TryPickProblems(out var problems) ? problems.Single().FormattedMessage : "").IsEqualTo(unsaved);
         store.FailWrite = _ => false;
         await Assert.That(await node.Service.SavedAsync()).Succeeded();
+    }
+
+    // Catches: deployments not surviving a restart, so `pl env list` forgets what each environment runs.
+    [Test]
+    public async Task Deployments_SurviveARestart_InTheirRunsDocument()
+    {
+        var store = new FakeObjectStore();
+        var node = await StartNode(store);
+        var d = node.Domain;
+        var run = d.CreateRun(d.AddVersion(d.CreatePipeline().Id));
+        var deployment = new Olve.Pipelines.Pipelines.Deployments.Deployment(
+            Id.New<Olve.Pipelines.Pipelines.Deployments.Deployment>(), run.PipelineId, "prod", "deploy-prod", run.Id, run.Number, run.VersionStamp,
+            Id.New<Attempt>(), 1, run.VersionId, run.VersionNumber, 3, "abc", """{"image":{"digest":"sha256:1"}}""", """{"release":"r"}""",
+            null, DateTimeOffset.UnixEpoch);
+        d.Deployments.Set(deployment);
+        await Assert.That(await node.Service.SavedAsync()).Succeeded();
+
+        var restarted = await StartNode(store);
+
+        await Assert.That(restarted.Domain.Deployments.List().Single()).IsEqualTo(deployment);
     }
 
     [Test]

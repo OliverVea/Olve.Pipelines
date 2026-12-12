@@ -2192,6 +2192,29 @@ describe('helm deploys: bad image config', () => {
       expect(() => make[k]!({})).not.toThrow();
     },
   );
+
+  test.each(['ssh', 'sshTarget', 'inCluster'] as const)('%s: carries env', (k) => {
+    expect((make[k]!({ env: 'prod' }) as { env?: string }).env).toBe('prod');
+    expect('env' in (make[k]!({}) as object)).toBe(false);
+  });
+
+  test('composeDeploy carries env', () => {
+    const token = secret('DEPLOYER_TOKEN', 'deployer');
+    const target = {
+      kind: 'compose',
+      deployerUrl: 'http://d',
+      service: 's',
+      token: { secret: 'DEPLOYER_TOKEN' },
+    };
+    const d = steps.composeDeploy({
+      name: 'c',
+      description: '',
+      target: target as never,
+      token,
+      env: 'beta',
+    });
+    expect(d.env).toBe('beta');
+  });
 });
 
 describe('serviceUrl and checkSpa', () => {

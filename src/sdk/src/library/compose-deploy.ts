@@ -42,6 +42,8 @@ export interface ComposeDeployDef<N extends string, K extends string> {
   /** The secret the target's `token` names (declared by the step). */
   token: Secret<K>;
   timeoutSeconds?: number;
+  /** The environment this step deploys to (`beta`, `prod`): each success is recorded as its deployment. */
+  env?: string;
 }
 
 const input = { image: PushedImage };
@@ -65,6 +67,7 @@ export function composeDeploy<const N extends string, const K extends string>(
     output: HelmRelease,
     secrets: [def.token],
     timeoutSeconds: def.timeoutSeconds,
+    ...(def.env !== undefined ? { env: def.env } : {}),
     settings: { target: def.target, token: def.token.name },
   });
   return implement(contract, async ({ image }, ctx: Ctx) => {

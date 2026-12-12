@@ -497,10 +497,21 @@ The service never executes TypeScript itself.
 
 ### 5.4 Persistence
 
-Runs, pools, attempts, pipeline versions, activations, blocked steps, queued run starts and disables
-(with their history) are
+Runs, pools, attempts, deployments, pipeline versions, activations, blocked steps, queued run starts
+and disables (with their history) are
 persisted and survive a restart, including the instance redeploying itself mid-run: the executor
 reattaches to its Jobs by name.
+
+### 5.4.1 Environments and deployments
+
+A step may declare the environment it deploys to (`env: "prod"`, manifest `env`). When an attempt of
+it succeeds, `DeploymentService` records a `Deployment`: environment, step, run, attempt, pinned
+version and config snapshot, commit (the input's `source.sha`, else the push's branch head), the
+attempt's input and output, links and finish time. That is enough to deploy the same build again
+without rebuilding, as long as its run is kept: the input's file references (the `source` tree with
+the chart) point into the run's objects. Deployments live in their run's `run.json` (keyed by
+attempt, so recording is idempotent) and are deleted with the run. What an environment runs now is
+its newest deployment by finish time, per deploy step. `pl env list` and `pl env history` read them.
 
 ### 5.5 Addressing and storage
 
@@ -620,7 +631,10 @@ stores. Settings and defaults are in [runs-and-operations.md](../setup/runs-and-
 - Leftovers: objects of deleted runs, `result.tar.gz` of finished attempts, stale trigger
   events, URL Secrets whose Job is gone or finished, and leaked or TTL-less finished Jobs, the last
   only with an Olve.Pipelines role and a pipeline of this instance.
-- The run whose `publish-cli` files `/download` serves is pinned (`CliReleaseQuery`).
+- The run whose `publish-cli` files `/download` serves is pinned (`CliReleaseQuery`), and so is the
+  run of each environment's current deployment.
+- A run that holds a deployment is a rollback target: it is judged by the wider of its pipeline's
+  policy and the instance's, so a pipeline's `retention` can widen that window but never narrow it.
 - **Per pipeline**, `pipeline({ retention: { keepLatestRuns, minRunAgeDays, buildGraceDays } })`
   overrides the three thresholds; `RetentionPolicies` reads the manifest of the version new runs
   start on. The policy lives in the definition rather than in runtime config so that it travels
@@ -726,9 +740,8 @@ Every non-2xx answer but 401/403 (empty) has one body, `ApiProblem`:
 
 ## 9. Open questions
 
-- **Output caching** (reuse a succeeded attempt's output for the same step, code and input) and
-  **environments / tags** (what is deployed where, promote, rollback warnings) are not built; see the
-  [roadmap](roadmap.md).
+- **Output caching** (reuse a succeeded attempt's output for the same step, code and input),
+  promotion and rollback over environments are not built; see the [roadmap](roadmap.md).
 - No warning when a continue or rerun would roll an environment back to an older build.
 - Describe determinism is not enforced: a describe that reads the environment, time or network makes
   versions flap.

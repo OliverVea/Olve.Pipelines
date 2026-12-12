@@ -200,6 +200,14 @@ public class ManifestIssueTests
         ["bad harness hash"] = Row(C.HarnessHashInvalid, "harness.sdkHash", "'md5:x' is not a sha256:<64 hex> hash", r => r["harness"]!["sdkHash"] = "md5:x"),
         ["zero timeout"] = Row(C.StepTimeoutInvalid, "stages[1].steps[0].timeoutSeconds", "step 'build': timeoutSeconds must be a positive integer", r => Step(r, "build")["timeoutSeconds"] = 0),
         ["negative retries"] = Row(C.StepRetriesInvalid, "stages[1].steps[0].retries", "step 'build': retries must be a non-negative integer", r => Step(r, "build")["retries"] = -1),
+        ["env not a string"] = Row(C.WrongType, "stages[2].steps[0].env", "expected a string, got a number", r => Step(r, "deploy-beta")["env"] = 1),
+        ["env not a name"] = Row(C.StepEnvInvalid, "stages[2].steps[0].env", "step 'deploy-beta': env 'Beta' must match ^[a-z][a-z0-9-]{0,62}$", r => Step(r, "deploy-beta")["env"] = "Beta"),
+        ["env on a failure handler"] = Row(C.StepEnvInvalid, "failureHandlers[0].step.env", "failure handler 'aoe-triage': a failure handler can't declare an env", r => Step(r, "aoe-triage")["env"] = "prod"),
+        ["env on a matrix step"] = Row(C.StepEnvInvalid, "stages[1].steps[1].env", "step 'test': a matrix step can't declare an env", r =>
+        {
+            Step(r, "test")["matrix"] = Matrix(axes: [("os", ["linux"])]);
+            Step(r, "test")["env"] = "prod";
+        }),
 
         // secrets
         ["undeclared step secret"] = Row(C.SecretUndeclared, "stages[2].steps[0].secrets[0]", "step 'deploy-beta' uses secret 'NOPE', which is not in the pipeline's secrets", r => Step(r, "deploy-beta")["secrets"] = new JsonArray("NOPE")),
@@ -321,6 +329,7 @@ public class ManifestIssueTests
         ["select on a field that isn't a union"] = Row(C.SelectInvalid, "stages[1].select", "select 'auth.mode': it must reference a union whose branches each fix 'kind' to a string", () => Selected(r => r["stages"]![1]!["select"] = "auth.mode")),
         ["select without a case for a value"] = Row(C.SelectCaseMissing, "stages[1].cases", "select 'target': no case for kind 'inCluster'", () => Selected(r => r["stages"]![1]!["cases"]!.AsObject().Remove("inCluster"))),
         ["select with a case for no value"] = Row(C.SelectCaseUnknown, "stages[1].cases.docker", "select 'target': 'docker' is not a value of kind (ssh, inCluster)", () => Selected(r => r["stages"]![1]!["cases"]!["docker"] = new JsonArray())),
+        ["select cases disagreeing on env"] = Row(C.StepEnvInvalid, "stages[1].cases.inCluster[0].steps[0].env", "step 'count' has env none here and prod at stages[1].cases.ssh[0].steps[0]; select cases must agree", () => Selected(r => r["stages"]![1]!["cases"]!["ssh"]![0]!["steps"]![0]!["env"] = "prod")),
         ["select cases disagreeing on output"] = Row(C.SelectOutputMismatch, "stages[1].cases.inCluster[0].steps[0].output", "step 'count' has output LineCount here and none at stages[1].cases.ssh[0].steps[0]; select cases must agree", () => Selected(r => r["stages"]![1]!["cases"]!["ssh"]![0]!["steps"]![0]!["output"] = null)),
 
         // matrix
@@ -401,6 +410,7 @@ public class ManifestIssueTests
             r["ci"]!["stages"]!.AsArray().RemoveAt(1);
         }
         ),
+        ["ci step declares an env"] = Row(C.StepEnvInvalid, "ci.stages[0].steps[0].env", "CI step 'checkout' declares an env; a pull request's run is not a deployment", r => { WithCi(r); CiStep(r, "checkout")["env"] = "beta"; }),
         ["ci step asks for cluster access"] = Row(C.CiClusterAccess, "ci.stages[0].steps[0].clusterAccess", "CI step 'checkout' asks for cluster access; a pull request's code never gets it", r => { WithCi(r); CiStep(r, "checkout")["clusterAccess"] = true; }),
         ["ci when field unknown"] = Row(C.WhenFieldUnknown, "ci.stages[2].when.nope", "'nope' is not a field of the CI input DeployRequest", r =>
         {

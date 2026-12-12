@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Configuration;
 using Olve.Pipelines.Pipelines;
+using Olve.Pipelines.Pipelines.Deployments;
 using Olve.Pipelines.Pipelines.Retention;
 using Olve.Pipelines.Pipelines.Runs;
 using Olve.Pipelines.Pipelines.Versions;
@@ -81,6 +82,66 @@ public class RetentionPlannerTests
         var plan = RetentionPlanner.Plan(Inputs(runs, policies: policies), Options);
 
         await Assert.That(plan.ExpiredRuns.Select(r => (r.PipelineId, r.Number))).IsEquivalentTo(new[] { (P, 1), (P, 2), (P, 3) });
+    }
+
+    // ---- deployments: the rollback window ----
+
+    private static Deployment Deployed(Run run, string env = "prod", double? ageDays = null) => new(
+        Id.New<Deployment>(), run.PipelineId, env, $"deploy-{env}", run.Id, run.Number, run.VersionStamp, Id.New<Attempt>(), 1,
+        run.VersionId, run.VersionNumber, null, "abc", "{}", null, null, Now - TimeSpan.FromDays(ageDays ?? (Now - run.CreatedAt).TotalDays));
+
+    private static readonly Dictionary<Id<Pipeline>, RetentionPolicy> Narrow = new() { [P] = new(2, TimeSpan.FromDays(10), TimeSpan.FromDays(1)) };
+
+    // Catches: a pipeline's retention narrowing below the instance thresholds deleting a rollback target.
+    [Test]
+    public async Task ADeployedRun_InsideTheWindow_SurvivesANarrowPipelinePolicy()
+    {
+        var runs = Enumerable.Range(1, 30).Select(n => Run(P, n, 30)).ToList();
+        var deployments = new[] { Deployed(runs[4]), Deployed(runs[9]), Deployed(runs[29]) };
+
+        var plan = RetentionPlanner.Plan(Inputs(runs, policies: Narrow) with { Deployments = deployments }, Options);
+
+        await Assert.That(plan.ExpiredRuns.Select(r => r.Number)).IsEquivalentTo(Enumerable.Range(1, 28).Except([5, 10]));
+    }
+
+    // Catches: rank, not only age, keeping a deployed run (newer than 183 days OR among the newest 20).
+    [Test]
+    public async Task ADeployedRun_AmongTheNewest20_SurvivesANarrowPipelinePolicy_HoweverOld()
+    {
+        var runs = Enumerable.Range(1, 30).Select(n => Run(P, n, 300)).ToList();
+        var deployments = new[] { Deployed(runs[24], ageDays: 300), Deployed(runs[29], ageDays: 299) };
+
+        var plan = RetentionPlanner.Plan(Inputs(runs, policies: Narrow) with { Deployments = deployments }, Options);
+
+        await Assert.That(plan.ExpiredRuns.Select(r => r.Number)).IsEquivalentTo(Enumerable.Range(1, 28).Except([25]));
+    }
+
+    // Catches: what an environment runs now being deleted, which would leave nothing to show or compare against.
+    [Test]
+    public async Task TheRunAnEnvironmentRunsNow_IsKept_OutsideTheWindow()
+    {
+        var runs = Enumerable.Range(1, 30).Select(n => Run(P, n, 400)).ToList();
+        var deployments = new[]
+        {
+            Deployed(runs[1], "prod", ageDays: 399), Deployed(runs[2], "prod", ageDays: 398),   // run 3 is prod's current one
+            Deployed(runs[3], "beta", ageDays: 397),                                              // run 4 is beta's
+        };
+
+        var plan = RetentionPlanner.Plan(Inputs(runs) with { Deployments = deployments }, Options);
+
+        await Assert.That(plan.ExpiredRuns.Select(r => r.Number)).IsEquivalentTo(Enumerable.Range(1, 10).Except([3, 4]));
+    }
+
+    [Test]
+    public async Task APipelinePolicy_StillWidensTheWindow_ForDeployedRuns()
+    {
+        var runs = Enumerable.Range(1, 30).Select(n => Run(P, n, 300)).ToList();
+        var wide = new Dictionary<Id<Pipeline>, RetentionPolicy> { [P] = new(50, TimeSpan.FromDays(400), TimeSpan.FromDays(7)) };
+        var deployments = new[] { Deployed(runs[0], ageDays: 300), Deployed(runs[1], ageDays: 299) };
+
+        var plan = RetentionPlanner.Plan(Inputs(runs, policies: wide) with { Deployments = deployments }, Options);
+
+        await Assert.That(plan.ExpiredRuns).IsEmpty();
     }
 
     [Test]

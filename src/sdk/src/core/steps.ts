@@ -88,6 +88,8 @@ export interface Step<
   readonly settings?: Readonly<Record<string, unknown>>;
   /** Set on a matrix step: it runs once per cell. */
   readonly matrix?: Matrix;
+  /** The environment a deploy step deploys to: each success is recorded as what that environment runs. */
+  readonly env?: string;
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type AnyStep = Step<string, any, AnyModel | null, any, any>;
@@ -153,6 +155,12 @@ export interface StepDef<
   settings?: Readonly<Record<string, unknown>>;
   /** Run the step once per cell of these axes; the handler reads its cell from `ctx.cell`. */
   matrix?: MatrixDef<Ax>;
+  /**
+   * The environment this deploy step deploys to (`beta`, `prod`): each success is recorded as a
+   * deployment of that environment (`pl env list`, `pl env history`). Lowercase letters, digits and
+   * `-`; not on a matrix step or a failure handler.
+   */
+  env?: string;
 }
 
 function makeStep(def: Record<string, unknown>): AnyStep {
@@ -178,6 +186,7 @@ function makeStep(def: Record<string, unknown>): AnyStep {
     ...(def.matrix !== undefined
       ? { matrix: makeMatrix(def.matrix as MatrixDef<Axes>) }
       : {}),
+    ...(def.env !== undefined ? { env: def.env } : {}),
   };
   return Object.freeze(s) as unknown as AnyStep;
 }

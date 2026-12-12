@@ -9,6 +9,12 @@ public sealed record RetentionPolicy(int KeepLatestRuns, TimeSpan MinRunAge, Tim
 {
     public static RetentionPolicy Of(RetentionOptions options) => new(options.KeepLatestRuns, options.MinRunAge, options.BuildGrace);
 
+    /// <summary>This policy, widened to keep at least what <paramref name="floor"/> keeps.</summary>
+    public RetentionPolicy AtLeast(RetentionPolicy floor) => new(
+        Math.Max(KeepLatestRuns, floor.KeepLatestRuns),
+        MinRunAge > floor.MinRunAge ? MinRunAge : floor.MinRunAge,
+        BuildGrace > floor.BuildGrace ? BuildGrace : floor.BuildGrace);
+
     public RetentionPolicy Override(ManifestRetention? retention) => retention is null
         ? this
         : new RetentionPolicy(

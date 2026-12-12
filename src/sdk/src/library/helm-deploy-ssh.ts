@@ -128,6 +128,8 @@ export interface HelmDeployOverSshDef<
         'attempts' | 'delaySeconds'
       >);
   timeoutSeconds?: number;
+  /** The environment this step deploys to (`beta`, `prod`): each success is recorded as its deployment. */
+  env?: string;
 }
 
 export interface HelmImageFlags {
@@ -433,6 +435,7 @@ function helmDeployOverSshLiteral(
     output: HelmRelease,
     secrets: [def.sshKey],
     timeoutSeconds: def.timeoutSeconds,
+    ...(def.env !== undefined ? { env: def.env } : {}),
     settings: {
       host: def.host,
       hostKey: def.hostKey,

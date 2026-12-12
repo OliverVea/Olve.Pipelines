@@ -33,6 +33,8 @@ type MatrixT = NonNullable<StepDescriptorT['matrix']>;
 type ExternalInputs = NonNullable<StepDescriptorT['externalInputs']>;
 type InputEntries = [string, unknown][];
 
+const ENV_NAME = /^[a-z][a-z0-9-]{0,62}$/;
+
 export function describeStep(
   ctx: DescribeContext,
   node: StageStepNode,
@@ -90,6 +92,15 @@ export function describeStep(
     problems.push(`${at}: retries must be a non-negative integer`);
   if (s.matrix !== undefined && failureHandler)
     problems.push(`${at}: a failure handler cannot be a matrix step`);
+  if (s.env !== undefined) {
+    if (typeof s.env !== 'string' || !ENV_NAME.test(s.env))
+      problems.push(
+        `${at}: env must be 1-63 lowercase letters, digits or '-', starting with a letter`,
+      );
+    if (failureHandler) problems.push(`${at}: a failure handler cannot declare an env`);
+    if (s.matrix !== undefined)
+      problems.push(`${at}: a matrix step cannot declare an env`);
+  }
   const matrix = s.matrix !== undefined ? describeMatrix(ctx, at, s.matrix) : undefined;
 
   const out: StepDescriptorT = {
@@ -112,6 +123,7 @@ export function describeStep(
     ...(s.reuse === false ? { reuse: false as const } : {}),
     ...(Object.keys(externalInputs).length ? { externalInputs } : {}),
     ...(preflight ? { preflight: true as const } : {}),
+    ...(typeof s.env === 'string' ? { env: s.env } : {}),
   };
   if (preflight && Object.keys(externalInputs).length === 0)
     problems.push(`${at}: a preflight needs at least one external input`);

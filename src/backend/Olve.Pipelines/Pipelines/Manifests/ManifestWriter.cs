@@ -262,6 +262,7 @@ public static class ManifestWriter
         if (s.NeverReused) w.WriteBoolean("reuse", false);
         WriteExternalInputs(w, s, model => model);
         if (s.Preflight) w.WriteBoolean("preflight", true);
+        if (s.Env is not null) w.WriteString("env", s.Env);
         if (s.Matrix is { } matrix)
         {
             w.WritePropertyName("matrix");

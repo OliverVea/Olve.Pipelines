@@ -115,6 +115,7 @@ export const deployBeta = step({
   retries: 1,                           // optional: retry a failed attempt (fresh pod) up to n times
   clusterAccess: true,                  // optional: a Kubernetes API token in the pod, if the instance grants one
   reuse: false,                         // optional: CI always runs it, even on a tree that already passed
+  env: "beta",                          // optional: the environment it deploys to; each success is recorded
 });
 ```
 
@@ -204,6 +205,14 @@ export const deployBeta = step({
   [CI reuse](binding-and-reconcile.md#how-changes-are-noticed)): a preview deploy, or any step whose
   input reads `input.pull`. A reused CI step may not read `input.pull` or the output of a `reuse:
   false` step; reconcile refuses it. CD ignores the flag.
+- **`env: "<name>"`** says which environment the step deploys to (lowercase letters, digits and `-`,
+  starting with a letter). Each succeeded attempt in a run is recorded as a **deployment** of that
+  environment: the run, attempt, pinned version and config snapshot, the commit, the step's input
+  (image digests, the source tree the chart comes from) and output. `pl env list` shows what each
+  environment runs now and `pl env history <pipeline> <env>` what it ran before (see
+  [Environments](runs-and-operations.md#environments)). A matrix step, a failure handler and a CI step
+  can't declare one, and steps of one name in different `select` cases must declare the same one.
+  The library deploys take it too: `steps.helmDeployOverSsh({ …, env: "prod" })`.
 
 ## Matrix steps
 
@@ -293,7 +302,8 @@ a step only one pipeline needs stays a custom step there.
 | `steps.mirrorToRepo` | `debian:trixie-slim` | `{ snapshot: Snapshot }`, plus `source: Source` with `rules` → `MirroredCommit { repository, commit }` | `repository` (`owner/name` on GitHub), `deployKey: Secret` (a deploy key with write access), `author: { name, email }`, `hostKey?` (default GitHub's published ed25519 key), `base?` (a branch of the repository whose files go under the snapshot's), `rules?` (a gitleaks TOML in the source tree), `canaries?` (rule id → a sample line that must trip it; needs `rules`) |
 | `steps.staticSite` | kaniko (`image`), `alpine/helm:4.3.2` (deploys, previews), `node:24-trixie-slim` (`pages`) | `{ site: Site }` → `PushedImage`; `{ image: PushedImage }` → `HelmRelease`; previews also read `CiInput`; `pages`: `{ site: Site }` → `PagesDeployment` | `name` (step name prefix), `repository?` (needed by `image`), `registryMap?`, `registryAuth?`, `secrets?`, `wasm?`, `spa?`, `dir?`; then `deploy({ name, target, sshKey?, ingress?, healthPath?, … })`, `preview({ kubeconfig, namespace, domain, tlsSecret?, className?, annotations?, release? })` and `pages({ name, accountId, project, apiToken, link?, branch? })` |
 
-All take `name`, `description` and `timeoutSeconds?`. Fields that don't change the step's inputs or
+All take `name`, `description` and `timeoutSeconds?`; `helmDeployOverSsh`, `helmDeployInCluster`
+and `composeDeploy` also take `env?` (the [environment](#steps) they deploy to). Fields that don't change the step's inputs or
 output take a config reference instead of a literal (`repository: PUBLISH.server.repository`); `push`,
 `contentTag`, `images`, `imageRefs`, `fromRegistry` and `chart` stay literals. A reference is recorded
 in the manifest as `{"$config": "publish.server.repository"}`; keys starting with `$` in literal
@@ -621,7 +631,9 @@ export default pipeline({
 | `buildGraceDays` | an unused compiled binary is deleted this long after it was last written |
 
 Each field is a non-negative integer; a field left out keeps the instance's value. The policy that
-applies is the active version's. Changing it makes a new version like any other change to the
+applies is the active version's. A run that holds a [deployment](runs-and-operations.md#environments)
+is kept at least as long as the instance's own thresholds say, whatever `retention` sets: a pipeline
+can widen the window of builds it can go back to, never narrow it. Changing it makes a new version like any other change to the
 definition.
 
 ### Stages

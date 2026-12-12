@@ -1,0 +1,62 @@
+using System.Text.Json;
+using Olve.Pipelines.Pipelines.Runs;
+using Olve.Pipelines.Pipelines.Versions;
+using Olve.Utilities.Lookup;
+
+namespace Olve.Pipelines.Pipelines.Deployments;
+
+/// <summary>
+/// A build an environment got: one succeeded attempt of a step whose manifest declares <c>env</c>. It keeps what
+/// deploying that build again needs without rebuilding (the pinned version and config snapshot, the attempt's
+/// assembled input with its image digests and source tree), and lives as long as its run: it is saved in the run's
+/// <c>run.json</c> and deleted with it. Its id is the attempt's, so recording it twice is a no-op.
+/// </summary>
+/// <param name="Commit">The commit deployed: the input's <c>source.sha</c>, else the branch head the push trigger fired for.</param>
+/// <param name="ConfigSnapshot">The run's pinned config snapshot; null when the version declares no config.</param>
+/// <param name="Input">The attempt's <c>input.json</c> (null when it was not kept).</param>
+/// <param name="Output">The attempt's output JSON (null for a step without an output model).</param>
+public record Deployment(
+    Id<Deployment> Id,
+    Id<Pipeline> PipelineId,
+    string Env,
+    string StepName,
+    Id<Run> RunId,
+    int RunNumber,
+    string VersionStamp,
+    Id<Attempt> AttemptId,
+    int AttemptNumber,
+    Id<PipelineVersion> VersionId,
+    int VersionNumber,
+    int? ConfigSnapshot,
+    string? Commit,
+    string? Input,
+    string? Output,
+    IReadOnlyList<AttemptLink>? Links,
+    DateTimeOffset DeployedAt) : IHasId<Id<Deployment>>
+{
+    public static Id<Deployment> IdOf(Id<Attempt> attempt) => new(attempt.Value);
+
+    /// <summary>The input's <c>source.sha</c> (the library deploys' <c>Source</c>), else <paramref name="pushSha"/>.</summary>
+    public static string? CommitOf(string? input, string? pushSha)
+    {
+        if (input is not null)
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(input);
+                if (doc.RootElement.ValueKind == JsonValueKind.Object
+                    && doc.RootElement.TryGetProperty("source", out var source)
+                    && source.ValueKind == JsonValueKind.Object
+                    && source.TryGetProperty("sha", out var sha)
+                    && sha.ValueKind == JsonValueKind.String
+                    && sha.GetString() is { Length: > 0 } value)
+                    return value;
+            }
+            catch (JsonException)
+            {
+            }
+        }
+
+        return pushSha;
+    }
+}

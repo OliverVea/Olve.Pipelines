@@ -1,5 +1,6 @@
 using Olve.Pipelines.Pipelines;
 using Olve.Pipelines.Pipelines.Configs;
+using Olve.Pipelines.Pipelines.Deployments;
 using Olve.Pipelines.Pipelines.Manifests;
 using Olve.Pipelines.Pipelines.Runs;
 using Olve.Pipelines.Pipelines.Scheduling;
@@ -91,5 +92,5 @@ public record RunIndexSnapshot(RunIndexEntry[] Runs);
 
 public record RunIndexEntry(Id<Run> Id, Id<Pipeline> PipelineId, int Number);
 
-/// <summary><c>runs/&lt;p&gt;/&lt;n&gt;/run.json</c>: one run and all its attempts, written together.</summary>
-public record RunDocument(Run Run, Attempt[] Attempts);
+/// <summary><c>runs/&lt;p&gt;/&lt;n&gt;/run.json</c>: one run, all its attempts and the deployments they made (null when none), written together.</summary>
+public record RunDocument(Run Run, Attempt[] Attempts, Deployment[]? Deployments = null);

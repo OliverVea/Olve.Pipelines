@@ -3,6 +3,8 @@ using Olve.Pipelines.Pipelines.Runs;
 using Olve.Pipelines.Pipelines.Scheduling;
 using Olve.Pipelines.Pipelines.Stages;
 using Olve.Pipelines.Pipelines.Versions;
+using Olve.Pipelines.Shared.Problems;
+using Olve.Utilities.Paginations;
 
 namespace Olve.Pipelines.Pipelines.Deployments;
 
@@ -21,6 +23,19 @@ public class DeploymentService(
 {
     public const int DefaultHistoryLimit = 20;
     public const int MaxHistoryLimit = 500;
+
+    public static readonly string LimitRule = $"limit must be an integer from 1 to {MaxHistoryLimit}.";
+    public const string OffsetRule = "offset must be an integer from 0 up.";
+    public const string ViewRule = "view must be full or summary.";
+
+    /// <summary>What is wrong with a history slice request that <see cref="OffsetPagination.Validate"/> refused, per field.</summary>
+    public static IReadOnlyList<ResultProblem> PagingProblems(OffsetPagination page)
+    {
+        var problems = new List<ResultProblem>();
+        if (page.Offset < 0) problems.Add(ValidationProblem.ForField("offset", OffsetRule));
+        if (page.Limit is < 1 or > MaxHistoryLimit) problems.Add(ValidationProblem.ForField("limit", LimitRule));
+        return problems;
+    }
 
     /// <summary>
     /// Follows an attempt of a deploy step: it starts deploying when it goes InProgress past its preflight (a preflight
@@ -216,9 +231,24 @@ public class DeploymentService(
     private static IReadOnlyList<Deployment> Newest(IEnumerable<Deployment> deployments) =>
         deployments.OrderByDescending(d => d.DeployedAt).ThenByDescending(d => d.RunNumber).ThenByDescending(d => d.AttemptNumber).ToList();
 
-    /// <summary>The environment's deploy attempts of a pipeline, succeeded or not, newest first.</summary>
-    public IReadOnlyList<Deployment> History(Id<Pipeline> pipelineId, string env, int limit) =>
-        Newest(store.List().Where(d => d.PipelineId == pipelineId && d.Env == env)).Take(limit).ToList();
+    /// <summary>
+    /// A slice of the environment's deploy attempts of a pipeline, succeeded or not, newest first by when they started
+    /// deploying (<see cref="ByStart"/>), so a record keeps its place when it finishes.
+    /// </summary>
+    public Slice<Deployment> History(Id<Pipeline> pipelineId, string env, OffsetPagination page) =>
+        ByStart(store.List().Where(d => d.PipelineId == pipelineId && d.Env == env)).Paginate(page);
+
+    /// <summary>
+    /// Records newest first by when they started deploying, then by run, attempt and id. A record from before starts
+    /// were recorded has only its finish time, which never changes either.
+    /// </summary>
+    public static IReadOnlyList<Deployment> ByStart(IEnumerable<Deployment> deployments) =>
+        deployments
+            .OrderByDescending(d => d.StartedAt ?? d.DeployedAt)
+            .ThenByDescending(d => d.RunNumber)
+            .ThenByDescending(d => d.AttemptNumber)
+            .ThenBy(d => d.Id.Value.Value)
+            .ToList();
 }
 
 /// <summary>

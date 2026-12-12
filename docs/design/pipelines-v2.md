@@ -521,7 +521,9 @@ has (renamed or removed) is not current. Its state (`EnvironmentView`) comes fro
 `Ok` (succeeded), `Deploying` (in progress) or `Unknown` (failed, cancelled or lost: it may run the
 last good build, the attempted one, or a mix); only a later success clears `Unknown`. Retention pins
 the run of the current deployment and of that newer attempt, and only successful deployments widen a
-run's window. `pl env list` and `pl env history` read them.
+run's window. `pl env list` and `pl env history` read them; history comes in offset slices
+(`Slice<T>`) ordered by when each attempt started, so a record never moves, and both reads have a
+`summary` view without the input and output.
 
 **Stages** have an identity (`Pipelines.Stages.Stage`): an `Id<Stage>` derived from the version and
 the stage's place in the manifest (`stages[4].cases.ssh[0]`), so it is fixed when the version is

@@ -391,8 +391,8 @@ or waiting, or its preflight failed) touched nothing and is not recorded; neithe
 skipped. A deployment is kept in its run's `run.json` and goes when the run does.
 
 ```sh
-pl env list [--pipeline <pipeline>]          # what each environment of each pipeline runs now, and its state
-pl env history <pipeline> <env> [--limit n]  # the environment's deploy attempts, newest first, with their outcome
+pl env list [--pipeline <pipeline>] [--full]                    # what each environment of each pipeline runs now, and its state
+pl env history <pipeline> <env> [--limit n] [--offset n] [--all] [--full]   # the environment's deploy attempts, newest first, with their outcome
 ```
 
 What an environment runs now is its newest **successful** deployment by finish time, one per deploy
@@ -410,6 +410,18 @@ STAGE is the [stage](pipeline-reference.md#stages) the step ran in, when the pip
 API is `GET /api/environments` (each row is the last successful deployment, else the newest attempt,
 with `state` and `attempted`) and `GET /api/pipelines/{pipelineId}/environments/{env}/deployments`
 (every attempt, with `outcome`).
+
+`pl env history` and its API list the attempts newest first by when they **started** deploying, then
+by run and attempt, so an attempt keeps its place when it finishes. They come in slices: `limit`
+attempts (default 20, 1 to 500) from `offset` (default 0), answered as `{items, offset, limit,
+totalCount}`; `pl` prints the next page's `--offset` below the table. A newer attempt that starts
+between two reads shifts the later slices by one, so the same attempt can come twice: each record's
+`id` (its attempt's id) tells them apart, and `--all` reads every slice and keeps each attempt once.
+A record's input can be hundreds of kilobytes. Both operations take `view=summary`, which leaves out
+`input` and `output` (also on `attempted`) and keeps the rest, including `images`, the tags of the
+images the attempt deployed; the default is `view=full`. `pl` asks for the summary, and `--full`
+for everything: with `--json` the full records, in the table each attempt's input and output below
+it.
 
 ## Retention
 

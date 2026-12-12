@@ -33,6 +33,9 @@ enum EnvironmentState {
  * lives as long as its run.
  */
 model Deployment {
+  /** The record's id: its attempt's id. A record appears once per attempt, so a client that reads several pages dedupes by it. */
+  @format("uuid") id?: string;
+
   @format("uuid") pipelineId: string;
   pipeline: string;
   env: string;
@@ -48,11 +51,14 @@ model Deployment {
   /** The commit deployed: the step input's `source.sha`, else the branch head the push trigger fired for; null when neither is known. */
   commit: string | null;
 
-  /** The step's assembled input, as the attempt ran it; null when it was not kept. */
+  /** The step's assembled input, as the attempt ran it; null when it was not kept, and in the `summary` view. */
   input: unknown | null;
 
-  /** The step's output; null for a step without an output model. */
+  /** The step's output; null for a step without an output model, and in the `summary` view. */
   output: unknown | null;
+
+  /** The tags of the registry images the attempt deployed: the input's top-level `{tag, digest}` values. Set in both views. */
+  images?: string[] | null;
 
   links?: AttemptLink[] | null;
 
@@ -81,6 +87,23 @@ model Deployment {
   attempted?: Deployment | null;
 }
 
+/**
+ * How much of each deployment a read returns. `full`: everything. `summary`: `input` and `output` are null (on
+ * `attempted` too); a record's input can be hundreds of kilobytes, the rest is small.
+ */
+enum DeploymentView {
+  full,
+  summary,
+}
+
+/** A slice of an environment's deployments: `items` are the `limit` records from `offset` out of `totalCount`. */
+model DeploymentSlice {
+  items: Deployment[];
+  offset: int32;
+  limit: int32;
+  totalCount: int32;
+}
+
 @tag("Environments")
 @route("/api")
 interface Environments {
@@ -90,13 +113,26 @@ interface Environments {
    * had a successful deployment shows its newest attempt. Sorted by pipeline, environment and step.
    */
   @summary("List what each environment runs")
-  @get @route("environments") list(@query @format("uuid") pipelineId?: string): Deployment[];
+  @get @route("environments") list(
+    @query @format("uuid") pipelineId?: string,
 
-  /** The environment's deploy attempts, succeeded or not (`outcome`), newest first (default 20, at most 500). */
+    /** `full` (the default) or `summary`. */
+    @query view?: DeploymentView,
+  ): Deployment[];
+
+  /**
+   * The environment's deploy attempts, succeeded or not (`outcome`), newest first by when they started deploying, then
+   * by run and attempt, so a record keeps its place. `limit` records (default 20, 1 to 500) from `offset` (default 0).
+   * A newer attempt shifts later slices by one, so reading several slices can return a record twice: dedupe by `id`.
+   */
   @summary("Get an environment's deployments")
   @get @route("pipelines/{pipelineId}/environments/{env}/deployments") history(
     @path @format("uuid") pipelineId: string,
     @path env: string,
+    @query offset?: int32,
     @query limit?: int32,
-  ): Deployment[] | NotFound | BadRequest;
+
+    /** `full` (the default) or `summary`. */
+    @query view?: DeploymentView,
+  ): DeploymentSlice | NotFound | BadRequest;
 }

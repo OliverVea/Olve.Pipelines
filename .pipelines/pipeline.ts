@@ -73,14 +73,32 @@ export default pipeline({
   retention: { keepLatestRuns: 50, minRunAgeDays: 30 },
 })
   .onPush((e) => ({ repo: e.repository.full_name, sha: e.after, deployTo: 'prod' }))
-  .stage([source, (from) => ({ repo: from.input.repo, sha: from.input.sha })])
-  .stage(spec)
-  .stage(compileServer, buildFrontend, buildHarness, test, buildSdk, checkCli, buildCli)
-  .stage(buildServer, publishSdk, publishCli)
+  .stage({ systemName: 'source', displayName: 'Source' }, [
+    source,
+    (from) => ({ repo: from.input.repo, sha: from.input.sha }),
+  ])
+  .stage({ systemName: 'spec', displayName: 'Spec' }, spec)
+  .stage(
+    { systemName: 'build', displayName: 'Build and test' },
+    compileServer,
+    buildFrontend,
+    buildHarness,
+    test,
+    buildSdk,
+    checkCli,
+    buildCli,
+  )
+  .stage(
+    { systemName: 'package', displayName: 'Package' },
+    buildServer,
+    publishSdk,
+    publishCli,
+  )
   .select(TARGET.beta, {
     ssh: (p, beta) =>
       p
         .stage(
+          { systemName: 'beta', displayName: 'Beta' },
           [
             steps.helmDeployOverSsh({
               name: 'deploy-beta',
@@ -101,10 +119,15 @@ export default pipeline({
             (from) => ({ server: from['build-server'], harness: from['build-harness'] }),
           ],
         )
-        .stage(betaTest, realSystemTest(beta.host, beta.hostKey)),
+        .stage(
+          { systemName: 'beta-test', displayName: 'Beta tests' },
+          betaTest,
+          realSystemTest(beta.host, beta.hostKey),
+        ),
     inCluster: (p, beta) =>
       p
         .stage(
+          { systemName: 'beta', displayName: 'Beta' },
           [
             steps.helmDeployInCluster({
               name: 'deploy-beta',
@@ -124,9 +147,10 @@ export default pipeline({
             (from) => ({ server: from['build-server'], harness: from['build-harness'] }),
           ],
         )
-        .stage(betaTest),
+        .stage({ systemName: 'beta-test', displayName: 'Beta tests' }, betaTest),
     compose: (p, beta) =>
       p.stage(
+        { systemName: 'beta', displayName: 'Beta' },
         [
           steps.composeDeploy({
             name: 'deploy-beta',
@@ -153,7 +177,7 @@ export default pipeline({
     p
       .select(TARGET.prod, {
         ssh: (q, prod) =>
-          q.stage([
+          q.stage({ systemName: 'prod', displayName: 'Production' }, [
             steps.helmDeployOverSsh({
               name: 'deploy-prod',
               description: describeDeploy('prod'),
@@ -169,7 +193,7 @@ export default pipeline({
             }),
           ]),
         inCluster: (q, prod) =>
-          q.stage([
+          q.stage({ systemName: 'prod', displayName: 'Production' }, [
             steps.helmDeployInCluster({
               name: 'deploy-prod',
               description: describeDeploy('prod'),
@@ -184,7 +208,7 @@ export default pipeline({
             }),
           ]),
         compose: (q, prod) =>
-          q.stage([
+          q.stage({ systemName: 'prod', displayName: 'Production' }, [
             steps.composeDeploy({
               name: 'deploy-prod',
               description: describeDeploy('prod'),
@@ -197,6 +221,7 @@ export default pipeline({
           ]),
       })
       .stage(
+        { systemName: 'release', displayName: 'Release' },
         [
           promote,
           (from) => ({

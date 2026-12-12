@@ -214,7 +214,9 @@ export const deployBeta = step({
   attempted before (see
   [Environments](runs-and-operations.md#environments)). A matrix step, a failure handler and a CI step
   can't declare one, and steps of one name in different `select` cases must declare the same one.
-  The library deploys take it too: `steps.helmDeployOverSsh({ …, env: "prod" })`.
+  The library deploys take it too: `steps.helmDeployOverSsh({ …, env: "prod" })`. It needs SDK
+  2.0.0-beta.62 or later: an older SDK doesn't know the field and leaves it out of the manifest
+  without a warning, so the pipeline validates and runs but records no deployments.
 
 ## Matrix steps
 
@@ -650,6 +652,7 @@ fixed for that stage in that version. `systemName` (lowercase letters, digits an
 a letter) is the stage's name in commands; it is unique in the pipeline, except across the cases of
 one `select`, since only one case runs (beta over helm and beta over SSH may both be `beta`).
 `displayName` (1-100 characters) is the name for people. Name at least the stages you deploy from.
+Stage names need SDK 2.0.0-beta.63 or later.
 
 `pl` shows the names where it shows stages, as `Beta (beta)` (the displayName, then the
 systemName): `pl run get` and `pl ci get` (`stage 3 · Beta (beta)`), `pl dev describe` and

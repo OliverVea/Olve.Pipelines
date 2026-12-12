@@ -413,8 +413,10 @@ with `state` and `attempted`) and `GET /api/pipelines/{pipelineId}/environments/
 
 ## Retention
 
-A run is deleted only when it is **both** older than 183 days **and** not among its pipeline's 20
-newest runs; a running run never is. Its outputs, files, logs and failure-handler objects go with
+A run is deleted only when it is **both** older than the instance's `Retention:MinRunAgeDays`
+(default 183 days) **and** not among its pipeline's `Retention:KeepLatestRuns` newest runs (default
+20); a running run never is. An instance's operator may set other values (see
+[Running an Instance](self-hosting.md#server-configuration)). Its outputs, files, logs and failure-handler objects go with
 it. A compiled binary is kept while the active/draining version or any retained run uses it, and
 deleted 7 days after that. Leftovers (objects of deleted runs, stale result archives, URL Secrets,
 leaked step Jobs) are swept too. Step and build Jobs are deleted a day after they finish (their logs and outputs are in storage).
@@ -431,7 +433,8 @@ instance's value.
 
 Runs that hold a successful [deployment](#environments) are the builds an environment can go back
 to, so a pipeline's `retention` can't shorten their life below the instance's thresholds: such a run
-is kept while newer than 183 days **or** among its pipeline's 20 newest runs, or longer if the
+is kept while newer than the instance's age threshold **or** among its pipeline's newest runs by the
+instance's count (183 days and 20 runs by default), or longer if the
 pipeline's `retention` says so. The run of what each environment runs now is never deleted, and
 neither is the run of a newer attempt that did not succeed (an environment in state `unknown`), so
 what was attempted there stays visible.

@@ -49,7 +49,7 @@ public static partial class ManifestValidator
     [GeneratedRegex(@"\$SECRET:([A-Za-z0-9_]+)")]
     private static partial Regex SecretReferenceRegex();
 
-    public static bool IsValidStepName(string name) => StepNameRegex().IsMatch(name);
+    public static bool IsValidStepName(string name) => StepNameRegex().IsWholeMatch(name);
 
     public static ManifestValidationReport Validate(Manifest manifest) => new Checker(manifest).Run();
 
@@ -110,9 +110,9 @@ public static partial class ManifestValidator
         private void CheckHeader()
         {
             if (string.IsNullOrWhiteSpace(m.Name)) Error(ManifestIssueCodes.PipelineNameEmpty, "name", "the pipeline name must not be empty");
-            if (!HashRegex().IsMatch(m.Harness.SdkHash))
+            if (!HashRegex().IsWholeMatch(m.Harness.SdkHash))
                 Error(ManifestIssueCodes.HarnessHashInvalid, "harness.sdkHash", $"'{m.Harness.SdkHash}' is not a sha256:<64 hex> hash");
-            if (m.CodeHash is not null && !HashRegex().IsMatch(m.CodeHash))
+            if (m.CodeHash is not null && !HashRegex().IsWholeMatch(m.CodeHash))
                 Error(ManifestIssueCodes.CodeHashInvalid, "codeHash", $"'{m.CodeHash}' is not a sha256:<64 hex> hash");
             if (m.Retention is { } r)
             {
@@ -126,7 +126,7 @@ public static partial class ManifestValidator
         private void CheckModels()
         {
             foreach (var name in m.Models.Keys)
-                if (!ModelNameRegex().IsMatch(name))
+                if (!ModelNameRegex().IsWholeMatch(name))
                     Error(ManifestIssueCodes.ModelNameInvalid, $"models.{name}", $"model name '{name}' must match {ModelNameRegex()}");
         }
 
@@ -146,7 +146,7 @@ public static partial class ManifestValidator
             {
                 var s = m.Secrets[i];
                 var path = $"secrets[{i}].name";
-                if (!SecretNameRegex().IsMatch(s.Name)) Error(ManifestIssueCodes.SecretNameInvalid, path, $"secret name '{s.Name}' must match {SecretNameRegex()}");
+                if (!SecretNameRegex().IsWholeMatch(s.Name)) Error(ManifestIssueCodes.SecretNameInvalid, path, $"secret name '{s.Name}' must match {SecretNameRegex()}");
                 if (!_secrets.Add(s.Name)) Error(ManifestIssueCodes.SecretDuplicate, path, $"secret '{s.Name}' is declared more than once");
             }
         }
@@ -171,7 +171,7 @@ public static partial class ManifestValidator
                 if (!names.Add(t.Name)) Error(ManifestIssueCodes.TriggerNameDuplicate, $"{path}.name", $"duplicate trigger name '{t.Name}'");
                 if (t is WebhookTrigger h)
                 {
-                    if (!StepNameRegex().IsMatch(h.Name))
+                    if (!StepNameRegex().IsWholeMatch(h.Name))
                         Error(ManifestIssueCodes.TriggerNameInvalid, $"{path}.name", $"webhook trigger name '{h.Name}' must be lower-case kebab (1-63 chars)");
                     if (!_secrets.Contains(h.Verify.Secret))
                         Error(ManifestIssueCodes.WebhookSecretUndeclared, $"{path}.verify.secret",
@@ -181,7 +181,7 @@ public static partial class ManifestValidator
                     continue;
                 }
                 if (t is not PollTrigger p) continue;
-                if (!StepNameRegex().IsMatch(p.Name))
+                if (!StepNameRegex().IsWholeMatch(p.Name))
                     Error(ManifestIssueCodes.TriggerNameInvalid, $"{path}.name", $"poll trigger name '{p.Name}' must be lower-case kebab (1-63 chars)");
                 if (p.IntervalSeconds <= 0)
                     Error(ManifestIssueCodes.TriggerIntervalInvalid, $"{path}.intervalSeconds", $"poll '{p.Name}': intervalSeconds must be a positive integer");
@@ -190,7 +190,7 @@ public static partial class ManifestValidator
                 {
                     var s = p.Secrets[j];
                     declared.Add(s);
-                    if (!SecretNameRegex().IsMatch(s))
+                    if (!SecretNameRegex().IsWholeMatch(s))
                         Error(ManifestIssueCodes.SecretNameInvalid, $"{path}.secrets[{j}]", $"secret name '{s}' must match {SecretNameRegex()}");
                     if (!_secrets.Contains(s))
                         Error(ManifestIssueCodes.PollSecretUndeclared, $"{path}.secrets[{j}]", $"poll '{p.Name}' uses secret '{s}', which is not in the pipeline's secrets");
@@ -326,7 +326,7 @@ public static partial class ManifestValidator
 
         private void CheckStepName(string name, string path)
         {
-            if (!StepNameRegex().IsMatch(name))
+            if (!StepNameRegex().IsWholeMatch(name))
                 Error(ManifestIssueCodes.StepNameInvalid, $"{path}.name", $"step name '{name}' must be lower-case kebab, 1-63 chars ({StepNameRegex()})", name);
             if (ReservedStepNames.Contains(name))
                 Error(ManifestIssueCodes.StepNameReserved, $"{path}.name", $"'{name}' is reserved and cannot be a step name", name);
@@ -366,13 +366,13 @@ public static partial class ManifestValidator
             var n = s.Name;
             if (string.IsNullOrWhiteSpace(s.Kind)) Error(ManifestIssueCodes.StepKindEmpty, $"{path}.kind", $"step '{n}': kind must not be empty", n);
             if (string.IsNullOrWhiteSpace(s.Image)) Error(ManifestIssueCodes.StepImageEmpty, $"{path}.image", $"step '{n}': image must not be empty", n);
-            if (s.HandlerHash is null ? m.CodeHash is null : !HashRegex().IsMatch(s.HandlerHash))
+            if (s.HandlerHash is null ? m.CodeHash is null : !HashRegex().IsWholeMatch(s.HandlerHash))
                 Error(ManifestIssueCodes.StepHashInvalid, $"{path}.handlerHash", s.HandlerHash is null ? $"step '{n}': no handlerHash, and the manifest has no codeHash" : $"step '{n}': handlerHash '{s.HandlerHash}' is not a sha256:<64 hex> hash", n);
             if (s.TimeoutSeconds is <= 0) Error(ManifestIssueCodes.StepTimeoutInvalid, $"{path}.timeoutSeconds", $"step '{n}': timeoutSeconds must be a positive integer", n);
             if (s.Retries is < 0) Error(ManifestIssueCodes.StepRetriesInvalid, $"{path}.retries", $"step '{n}': retries must be a non-negative integer", n);
             if (s.Env is { } env)
             {
-                if (!EnvNameRegex().IsMatch(env))
+                if (!EnvNameRegex().IsWholeMatch(env))
                     Error(ManifestIssueCodes.StepEnvInvalid, $"{path}.env", $"step '{n}': env '{env}' must match {EnvNameRegex()}", n);
                 if (failureHandler)
                     Error(ManifestIssueCodes.StepEnvInvalid, $"{path}.env", $"failure handler '{n}': a failure handler can't declare an env", n);
@@ -396,7 +396,7 @@ public static partial class ManifestValidator
             {
                 var secret = s.Secrets[i];
                 var sp = $"{path}.secrets[{i}]";
-                if (!SecretNameRegex().IsMatch(secret)) Error(ManifestIssueCodes.SecretNameInvalid, sp, $"secret name '{secret}' must match {SecretNameRegex()}", n);
+                if (!SecretNameRegex().IsWholeMatch(secret)) Error(ManifestIssueCodes.SecretNameInvalid, sp, $"secret name '{secret}' must match {SecretNameRegex()}", n);
                 if (!stepSecrets.Add(secret)) Error(ManifestIssueCodes.SecretDuplicateInStep, sp, $"step '{n}' lists secret '{secret}' twice", n);
                 if (!_secrets.Contains(secret)) Error(ManifestIssueCodes.SecretUndeclared, sp, $"step '{n}' uses secret '{secret}', which is not in the pipeline's secrets", n);
                 else if (_ci && !m.Ci!.Secrets.Contains(secret, StringComparer.Ordinal))
@@ -537,7 +537,7 @@ public static partial class ManifestValidator
 
         private bool CheckRefSyntax(string at, string path, string step, RefMapping r)
         {
-            if (RefRegex().IsMatch(r.Ref)) return true;
+            if (RefRegex().IsWholeMatch(r.Ref)) return true;
             Error(ManifestIssueCodes.RefSyntaxInvalid, path, $"{at}: '{r.Ref}' is not a valid ref ('<root>' or '<root>.<field>…')", step);
             return false;
         }
@@ -591,7 +591,7 @@ public static partial class ManifestValidator
             {
                 var axis = matrix.Axes[i];
                 var ap = $"{path}.axes[{i}]";
-                if (!MatrixCells.AxisNameRegex().IsMatch(axis.Name))
+                if (!MatrixCells.AxisNameRegex().IsWholeMatch(axis.Name))
                     Fail($"{ap}.name", $"matrix axis name '{axis.Name}' must match {MatrixCells.AxisNameRegex()}");
                 else if (!axes.TryAdd(axis.Name, axis))
                     Fail($"{ap}.name", $"matrix axis '{axis.Name}' is declared more than once");
@@ -601,7 +601,7 @@ public static partial class ManifestValidator
                 for (var j = 0; j < axis.Values.Count; j++)
                 {
                     var value = axis.Values[j];
-                    if (!MatrixCells.ValueRegex().IsMatch(value))
+                    if (!MatrixCells.ValueRegex().IsWholeMatch(value))
                         Fail($"{ap}.values[{j}]", $"matrix value '{value}' of axis '{axis.Name}' must match {MatrixCells.ValueRegex()}");
                     else if (!seen.Add(value))
                         Fail($"{ap}.values[{j}]", $"matrix axis '{axis.Name}' lists value '{value}' twice");
@@ -742,7 +742,7 @@ public static partial class ManifestValidator
             {
                 var c = m.Config[i];
                 var path = $"config[{i}]";
-                if (!ConfigNameRegex().IsMatch(c.Name))
+                if (!ConfigNameRegex().IsWholeMatch(c.Name))
                     Error(ManifestIssueCodes.ConfigNameInvalid, $"{path}.name", $"config entry name '{c.Name}' must match {ConfigNameRegex()}");
                 if (!_config.TryAdd(c.Name, c))
                     Error(ManifestIssueCodes.ConfigDuplicate, $"{path}.name", $"config entry '{c.Name}' is declared more than once");
@@ -926,4 +926,13 @@ public static partial class ManifestValidator
                 Warn(ManifestIssueCodes.ModelUnused, $"models.{model}", $"model '{model}' is not referenced by the pipeline");
         }
     }
+}
+
+internal static class WholeMatch
+{
+    /// <summary>
+    /// <see cref="Regex.IsMatch(string)"/> for the validator's <c>^…$</c> patterns, without .NET's leniency of letting
+    /// <c>$</c> match before a final <c>\n</c>: <c>"prod\n"</c> is not the env name <c>prod</c>.
+    /// </summary>
+    public static bool IsWholeMatch(this Regex regex, string value) => !value.EndsWith('\n') && regex.IsMatch(value);
 }

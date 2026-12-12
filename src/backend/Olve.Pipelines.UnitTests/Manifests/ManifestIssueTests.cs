@@ -202,6 +202,8 @@ public class ManifestIssueTests
         ["negative retries"] = Row(C.StepRetriesInvalid, "stages[1].steps[0].retries", "step 'build': retries must be a non-negative integer", r => Step(r, "build")["retries"] = -1),
         ["env not a string"] = Row(C.WrongType, "stages[2].steps[0].env", "expected a string, got a number", r => Step(r, "deploy-beta")["env"] = 1),
         ["env not a name"] = Row(C.StepEnvInvalid, "stages[2].steps[0].env", "step 'deploy-beta': env 'Beta' must match ^[a-z][a-z0-9-]{0,62}$", r => Step(r, "deploy-beta")["env"] = "Beta"),
+        ["env with a trailing newline"] = Row(C.StepEnvInvalid, "stages[2].steps[0].env", "step 'deploy-beta': env 'prod\n' must match ^[a-z][a-z0-9-]{0,62}$", r => Step(r, "deploy-beta")["env"] = "prod\n"),
+        ["step name with a trailing newline"] = Row(C.StepNameInvalid, "stages[4].steps[0].name", "step name 'summary\n' must be lower-case kebab, 1-63 chars (^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$)", r => Step(r, "summary")["name"] = "summary\n"),
         ["env on a failure handler"] = Row(C.StepEnvInvalid, "failureHandlers[0].step.env", "failure handler 'aoe-triage': a failure handler can't declare an env", r => Step(r, "aoe-triage")["env"] = "prod"),
         ["env on a matrix step"] = Row(C.StepEnvInvalid, "stages[1].steps[1].env", "step 'test': a matrix step can't declare an env", r =>
         {

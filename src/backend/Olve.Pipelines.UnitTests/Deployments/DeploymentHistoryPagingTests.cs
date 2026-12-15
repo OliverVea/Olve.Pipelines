@@ -38,9 +38,9 @@ public class DeploymentHistoryPagingTests
     private static Slice<Deployment> Slice(TestRunDomain d, Pipelines.Pipeline pipeline, int offset, int limit) =>
         d.DeploymentService.History(pipeline.Id, "beta", new OffsetPagination(offset, limit));
 
-    private static async Task<Contract.EnvironmentsHistoryResponse> Handle(TestRunDomain d, Pipelines.Pipeline pipeline, int? offset, int? limit, Contract.DeploymentView? view = null) =>
+    private static async Task<Contract.EnvironmentsHistoryResponse> Handle(TestRunDomain d, Pipelines.Pipeline pipeline, Contract.DeploymentView? view = null) =>
         await new GetEnvironmentHistoryHandler(d.DeploymentService, d.PipelineService)
-            .HandleAsync(new Contract.EnvironmentsHistoryRequest(pipeline.Id.Value.Value, "beta", offset, limit, view), CancellationToken.None);
+            .HandleAsync(new Contract.EnvironmentsHistoryRequest(pipeline.Id.Value.Value, "beta", view, new OffsetPagination(0, 20)), CancellationToken.None);
 
     [Test]
     public async Task Slices_CrossAPageBoundary_WithoutGapsOrRepeats()
@@ -98,8 +98,8 @@ public class DeploymentHistoryPagingTests
         var d = Setup(out var pipeline);
         var attempt = Deploy(d, pipeline);
 
-        var full = ((Contract.EnvironmentsHistoryResponse.Ok)await Handle(d, pipeline, null, null)).Body;
-        var summary = ((Contract.EnvironmentsHistoryResponse.Ok)await Handle(d, pipeline, null, null, Contract.DeploymentView.Summary)).Body;
+        var full = ((Contract.EnvironmentsHistoryResponse.Ok)await Handle(d, pipeline)).Body;
+        var summary = ((Contract.EnvironmentsHistoryResponse.Ok)await Handle(d, pipeline, Contract.DeploymentView.Summary)).Body;
 
         await Assert.That(full.Items.Single().Input).IsNotNull();
         await Assert.That(full.Items.Single().Output).IsNotNull();
@@ -108,7 +108,7 @@ public class DeploymentHistoryPagingTests
         await Assert.That(summary.Items.Single().Images!).IsEquivalentTo(new[] { "t1", "t2" }, TUnit.Assertions.Enums.CollectionOrdering.Matching);
         await Assert.That(summary.Items.Single().Id).IsEqualTo(attempt.Id.Value.Value);
         await Assert.That((summary.Offset, summary.Limit, summary.TotalCount)).IsEqualTo((full.Offset, full.Limit, full.TotalCount));
-        await Assert.That(full.Limit).IsEqualTo(DeploymentService.DefaultHistoryLimit);
+        await Assert.That(full.Limit).IsEqualTo(20);
     }
 
     [Test]
@@ -128,23 +128,6 @@ public class DeploymentHistoryPagingTests
         await Assert.That(summary.Attempted.Images!).IsEquivalentTo(new[] { "t1", "t2" }, TUnit.Assertions.Enums.CollectionOrdering.Matching);
         await Assert.That(full.Input).IsNotNull();
         await Assert.That(full.Attempted!.Input).IsNotNull();
-    }
-
-    [Test]
-    [Arguments(null, 0, "limit", "limit must be an integer from 1 to 500.")]
-    [Arguments(null, 501, "limit", "limit must be an integer from 1 to 500.")]
-    [Arguments(null, -1, "limit", "limit must be an integer from 1 to 500.")]
-    [Arguments(-1, null, "offset", "offset must be an integer from 0 up.")]
-    public async Task ABadLimitOrOffset_Is400_NamingTheAllowedRange(int? offset, int? limit, string field, string message)
-    {
-        var d = Setup(out var pipeline);
-
-        var response = await Handle(d, pipeline, offset, limit);
-
-        var bad = (Contract.EnvironmentsHistoryResponse.BadRequest)response;
-        var error = bad.Body.Errors.Single();
-        await Assert.That(error.Field).IsEqualTo(field);
-        await Assert.That(error.Message).IsEqualTo(message);
     }
 
     [Test]

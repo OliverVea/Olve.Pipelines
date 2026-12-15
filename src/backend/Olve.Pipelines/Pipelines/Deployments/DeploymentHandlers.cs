@@ -31,18 +31,10 @@ public sealed class GetEnvironmentHistoryHandler(DeploymentService deployments, 
         var id = PipelineViews.PipelineId(request.PipelineId);
         if (!pipelines.TryGet(id, out var pipeline))
             return Task.FromResult<Contract.EnvironmentsHistoryResponse>(new Contract.EnvironmentsHistoryResponse.NotFound(PipelineViews.NotFound(id)));
-        var page = new OffsetPagination(request.Offset ?? 0, request.Limit ?? DeploymentService.DefaultHistoryLimit);
-        if (page.Validate(DeploymentService.MaxHistoryLimit).TryPickProblems(out _))
-            return Task.FromResult<Contract.EnvironmentsHistoryResponse>(new Contract.EnvironmentsHistoryResponse.BadRequest(ApiProblems.Of(
-                DeploymentService.PagingProblems(page))));
-        var slice = deployments.History(id, request.Env, page);
-        return Task.FromResult<Contract.EnvironmentsHistoryResponse>(new Contract.DeploymentSlice
-        {
-            Items = [.. slice.Items.Select(d => DeploymentViews.ToApi(d, pipeline.Name, deployments.StageOf(d), request.View))],
-            Offset = slice.Offset,
-            Limit = slice.Limit,
-            TotalCount = slice.TotalCount,
-        });
+        var slice = deployments.History(id, request.Env, request.Pagination);
+        return Task.FromResult<Contract.EnvironmentsHistoryResponse>(
+            new Slice<Contract.Deployment>([.. slice.Items.Select(d => DeploymentViews.ToApi(d, pipeline.Name, deployments.StageOf(d), request.View))],
+                slice.Offset, slice.Limit, slice.TotalCount));
     }
 }
 

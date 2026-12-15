@@ -1,8 +1,10 @@
 import "@typespec/http";
 import "./errors.tsp";
 import "./runs.tsp";
+import "@olivervea/typespec-csharp";
 
 using Http;
+using Olve.CSharp;
 
 namespace Pipelines;
 
@@ -96,14 +98,6 @@ enum DeploymentView {
   summary,
 }
 
-/** A slice of an environment's deployments: `items` are the `limit` records from `offset` out of `totalCount`. */
-model DeploymentSlice {
-  items: Deployment[];
-  offset: int32;
-  limit: int32;
-  totalCount: int32;
-}
-
 @tag("Environments")
 @route("/api")
 interface Environments {
@@ -126,13 +120,12 @@ interface Environments {
    * A newer attempt shifts later slices by one, so reading several slices can return a record twice: dedupe by `id`.
    */
   @summary("Get an environment's deployments")
+  @paged(#{ defaultLimit: 20, maxLimit: 500 })
   @get @route("pipelines/{pipelineId}/environments/{env}/deployments") history(
     @path @format("uuid") pipelineId: string,
     @path env: string,
-    @query offset?: int32,
-    @query limit?: int32,
 
     /** `full` (the default) or `summary`. */
     @query view?: DeploymentView,
-  ): DeploymentSlice | NotFound | BadRequest;
+  ): Slice<Deployment> | NotFound | BadRequest;
 }

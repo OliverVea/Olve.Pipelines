@@ -78,6 +78,9 @@ internal sealed class ApiErrorHost : IAsyncDisposable
                 $"{offset}/{limit}/{(view is null ? null : Api.PipelinesParameters.ParseDeploymentView(view, "view"))}")
             .WithApiResultMapping<string>()
             .WithMetadata(Api.PipelinesOperations.EnvironmentsHistory);
+        app.MapGet("/api/t/paged", (int? offset, int? limit, [FromServices] Olve.TypeSpec.IApiErrorWriter errors) =>
+                Olve.TypeSpec.OffsetPaging.Invalid(offset ?? 0, limit ?? 20, 500, errors, Api.PipelinesOperations.EnvironmentsHistory) ?? Microsoft.AspNetCore.Http.Results.Ok())
+            .WithMetadata(Api.PipelinesOperations.EnvironmentsHistory);
         app.MapDelete("/api/t/gone", DeletionResult () => DeletionResult.NotFound()).WithDeletionMapping();
 
         await app.StartAsync();

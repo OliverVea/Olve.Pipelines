@@ -7,6 +7,7 @@ using Olve.Pipelines.Shared.Persistence;
 using Olve.Pipelines.Shared.Problems;
 using Olve.TypeSpec;
 using Contract = Olve.Pipelines.Api;
+using Olve.Utilities.Paginations;
 
 namespace Olve.Pipelines.Pipelines.Runs;
 
@@ -18,14 +19,7 @@ public sealed class ListRunsHandler(PipelineService pipelines, RunViewService vi
         var id = PipelineViews.PipelineId(request.PipelineId);
         if (!pipelines.TryGet(id, out _))
             return Task.FromResult<Contract.RunsListResponse>(new Contract.RunsListResponse.NotFound(PipelineViews.NotFound(id)));
-        var slice = views.List(id, request.Offset ?? 0, request.Limit ?? 50, request.PushSha);
-        return Task.FromResult<Contract.RunsListResponse>(new Contract.RunList
-        {
-            Items = [.. slice.Items.Select(PipelineViews.ToApi)],
-            Offset = slice.Offset,
-            Limit = slice.Limit,
-            Total = slice.TotalCount,
-        });
+        return Task.FromResult<Contract.RunsListResponse>(views.List(id, request.Pagination, request.PushSha).Map(PipelineViews.ToApi));
     }
 }
 
@@ -138,7 +132,9 @@ public sealed class ListRunAttemptsHandler(RunService runs, AttemptService attem
         var id = PipelineViews.PipelineId(request.PipelineId);
         return Task.FromResult<Contract.RunsAttemptsResponse>(RunViews.Find(runs, id, request.Number).TryPickProblems(out var problems, out var run)
             ? new Contract.RunsAttemptsResponse.NotFound(ApiProblems.Of([.. problems]))
-            : new Contract.RunsAttemptsResponse.Ok([.. attempts.ListByRun(run.Id).Select(RunViews.ToApi)]));
+            : new Contract.RunsAttemptsResponse.Ok(attempts.ListByRun(run.Id)
+                .OrderBy(a => a.StepName, StringComparer.Ordinal).ThenBy(a => a.Number).ThenBy(a => a.Id)
+                .Paginate(request.Pagination).Map(RunViews.ToApi)));
     }
 }
 
@@ -149,7 +145,7 @@ public sealed class ListActiveAttemptsHandler(ActiveAttemptQuery query) : Contra
     public Task<Contract.AttemptsListResponse> HandleAsync(Contract.AttemptsListRequest request, CancellationToken cancellationToken)
     {
         var list = query.List(waitingOnly: request.Status == Contract.AttemptFilter.Waiting);
-        return Task.FromResult<Contract.AttemptsListResponse>(new Contract.AttemptsListResponse.Ok([.. list.Select(RunViews.ToApi)]));
+        return Task.FromResult<Contract.AttemptsListResponse>(new Contract.AttemptsListResponse.Ok(list.Paginate(request.Pagination).Map(RunViews.ToApi)));
     }
 }
 
@@ -344,6 +340,7 @@ public static class RunViews
 
     public static Contract.ActiveAttempt ToApi(ActiveAttempt a) => new()
     {
+        Id = a.Id.Value.Value,
         PipelineId = a.PipelineId.Value.Value,
         PipelineName = a.PipelineName,
         Run = a.Run,

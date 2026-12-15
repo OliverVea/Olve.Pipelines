@@ -17,7 +17,7 @@ import {
 } from '../src/address';
 import { logRetryMs } from '../src/commands/ci';
 import { waitSettings } from '../src/wait';
-import { ID, fakeFetch, health, pl } from './helpers';
+import { ID, fakeFetch, health, pl, slice, onPath } from './helpers';
 
 waitSettings.fallbackMs = 1;
 waitSettings.reconnectMs = 1;
@@ -104,6 +104,7 @@ const ciRun = (
 });
 
 const pull = (overrides: Partial<PullDetail> = {}): PullDetail => ({
+  id: overrides.number ?? 12,
   number: 12,
   title: 'Add CI',
   branch: 'feat/ci',
@@ -190,7 +191,7 @@ describe('ci addresses', () => {
 describe('ci commands', () => {
   test('ls lists pull requests with their latest run; --closed asks for closed ones', async () => {
     const { fetch, requests } = fakeFetch((req) => {
-      if (req.path === '/api/pipelines') return { body: [alpha] };
+      if (onPath(req, '/api/pipelines')) return { body: slice([alpha]) };
       return {
         body: {
           items: [
@@ -203,7 +204,7 @@ describe('ci commands', () => {
           ],
           offset: 0,
           limit: 20,
-          total: 2,
+          totalCount: 2,
         },
       };
     });
@@ -217,8 +218,8 @@ describe('ci commands', () => {
       /^#12 +Failed +1\/2 +#ci7 +aaaaaaa +\S+ \S+ +3m07s +Add CI +draft; stale; failed: test$/,
     );
     expect(lines[2]).toMatch(/^#9 +- +- +- +aaaaaaa +- +- +Fix +conflict$/);
-    expect(result.stdout).toContain('page 0 · 2 of 2 pull request(s)');
-    expect(requests.at(-1)!.path).toBe(`${ciPath}/pulls?state=open&offset=0&limit=20`);
+    expect(result.stdout).toContain('1-2 of 2 pull request(s)');
+    expect(requests.at(-1)!.path).toBe(`${ciPath}/pulls?state=open&limit=20`);
 
     await pl(['ci', 'ls', 'alpha', '--closed'], { fetch });
     expect(requests.at(-1)!.path).toContain('state=closed');
@@ -226,7 +227,7 @@ describe('ci commands', () => {
 
   test('show prints the pull request and its runs', async () => {
     const { fetch } = fakeFetch((req) => {
-      if (req.path === '/api/pipelines') return { body: [alpha] };
+      if (onPath(req, '/api/pipelines')) return { body: slice([alpha]) };
       if (req.path === `${ciPath}/pulls/12`)
         return {
           body: pull({
@@ -253,7 +254,7 @@ describe('ci commands', () => {
 
   test('get shows a CI run with its reused steps; cancel and rerun print addresses', async () => {
     const { fetch, requests } = fakeFetch((req) => {
-      if (req.path === '/api/pipelines') return { body: [alpha] };
+      if (onPath(req, '/api/pipelines')) return { body: slice([alpha]) };
       if (req.path === `${ciPath}/runs/7`) return { body: ciRun(7, 'Failed') };
       if (req.path === `${ciPath}/runs/7/cancel`) return { body: ciRun(7, 'Cancelled') };
       if (req.path === `${ciPath}/pulls/12/runs`) return { body: ciRun(8, 'Running') };
@@ -291,7 +292,7 @@ describe('ci commands', () => {
 
   test('a run without stages says why', async () => {
     const { fetch } = fakeFetch((req) => {
-      if (req.path === '/api/pipelines') return { body: [alpha] };
+      if (onPath(req, '/api/pipelines')) return { body: slice([alpha]) };
       if (req.path === `${ciPath}/runs/4`)
         return {
           body: ciRun(4, 'Failed', { stages: [], problems: ['describe failed: boom'] }),
@@ -309,7 +310,7 @@ describe('ci commands', () => {
 
   test('output, files and logs address a CI step', async () => {
     const { fetch, requests } = fakeFetch((req) => {
-      if (req.path === '/api/pipelines') return { body: [alpha] };
+      if (onPath(req, '/api/pipelines')) return { body: slice([alpha]) };
       if (req.path.startsWith(`${ciPath}/runs/7/steps/test/output`))
         return {
           body: {
@@ -348,7 +349,7 @@ describe('ci commands', () => {
   test('logs --follow streams until the attempt ends, reconnecting without repeating, without the result envelope', async () => {
     let connections = 0;
     const { fetch } = fakeFetch((req) => {
-      if (req.path === '/api/pipelines') return { body: [alpha] };
+      if (onPath(req, '/api/pipelines')) return { body: slice([alpha]) };
       if (req.path.startsWith(`${ciPath}/runs/7/steps/test/logs/stream`)) {
         connections += 1;
         return connections === 1
@@ -377,7 +378,7 @@ describe('ci commands', () => {
     expect(connections).toBe(2);
 
     const { fetch: missing } = fakeFetch((req) => {
-      if (req.path === '/api/pipelines') return { body: [alpha] };
+      if (onPath(req, '/api/pipelines')) return { body: slice([alpha]) };
       if (req.path === `${ciPath}/runs/7`) return { body: ciRun(7, 'Running') };
       return { status: 404, body: { errors: [{ message: 'No step tset.' }] } };
     });
@@ -390,7 +391,7 @@ describe('ci commands', () => {
 describe('merge queue', () => {
   test('merge enqueues the pull request; dequeue takes it out', async () => {
     const { fetch, requests } = fakeFetch((req) => {
-      if (req.path === '/api/pipelines') return { body: [alpha] };
+      if (onPath(req, '/api/pipelines')) return { body: slice([alpha]) };
       if (req.path === `${ciPath}/queue` && req.method === 'POST')
         return { body: entry({ position: 2 }) };
       if (req.path === `${ciPath}/queue/12` && req.method === 'DELETE')
@@ -417,7 +418,7 @@ describe('merge queue', () => {
 
   test('a refused merge prints the problem, exit 1', async () => {
     const { fetch } = fakeFetch((req) => {
-      if (req.path === '/api/pipelines') return { body: [alpha] };
+      if (onPath(req, '/api/pipelines')) return { body: slice([alpha]) };
       return {
         status: 409,
         body: {
@@ -460,7 +461,7 @@ describe('merge queue', () => {
       ],
     };
     const { fetch } = fakeFetch((req) => {
-      if (req.path === '/api/pipelines') return { body: [alpha] };
+      if (onPath(req, '/api/pipelines')) return { body: slice([alpha]) };
       if (req.path === `${ciPath}/queue`) return { body: queue };
       return { status: 404 };
     });
@@ -477,8 +478,8 @@ describe('merge queue', () => {
     );
 
     const { fetch: empty } = fakeFetch((req) =>
-      req.path === '/api/pipelines'
-        ? { body: [alpha] }
+      onPath(req, '/api/pipelines')
+        ? { body: slice([alpha]) }
         : { body: { entries: [], finished: [] } },
     );
     expect((await pl(['ci', 'queue', 'alpha'], { fetch: empty })).stdout).toBe(
@@ -516,7 +517,7 @@ describe('merge queue', () => {
     ];
     for (const [queue, code, stdout] of rows) {
       const { fetch } = fakeFetch((req) => {
-        if (req.path === '/api/pipelines') return { body: [alpha] };
+        if (onPath(req, '/api/pipelines')) return { body: slice([alpha]) };
         if (req.path.startsWith('/api/events')) return events;
         return { body: queue };
       });
@@ -528,7 +529,7 @@ describe('merge queue', () => {
   test('wait ci --queue follows the entry until it merges; a re-enqueued PR is its open entry', async () => {
     let checks = 0;
     const { fetch } = fakeFetch((req) => {
-      if (req.path === '/api/pipelines') return { body: [alpha] };
+      if (onPath(req, '/api/pipelines')) return { body: slice([alpha]) };
       if (req.path.startsWith('/api/events')) return events;
       checks += 1;
       const old = entry({ state: 'removed', position: null, reason: 'pushed' });
@@ -563,7 +564,7 @@ describe('wait ci', () => {
     runs: (n: number) => CiRun,
   ): ReturnType<typeof fakeFetch> =>
     fakeFetch((req) => {
-      if (req.path === '/api/pipelines') return { body: [alpha] };
+      if (onPath(req, '/api/pipelines')) return { body: slice([alpha]) };
       if (req.path.startsWith('/api/events')) return events;
       if (req.path === `${ciPath}/pulls/12`) return { body: pulls() };
       const n = Number(/\/runs\/(\d+)$/.exec(req.path)?.[1]);
@@ -654,7 +655,7 @@ describe('wait ci', () => {
       },
     };
     const { fetch } = fakeFetch((req) => {
-      if (req.path === '/api/pipelines') return { body: [alpha] };
+      if (onPath(req, '/api/pipelines')) return { body: slice([alpha]) };
       if (req.path.startsWith('/api/events')) return events;
       if (req.path === `${ciPath}/pulls/12`)
         return (checks += 1) < 3 ? notTracked : { body: pull() };
@@ -727,7 +728,7 @@ describe('ci reliability', () => {
 
   test('lists steps by flakiness with each flaky failure and where it passed; --runs is passed on', async () => {
     const { fetch, requests } = fakeFetch((req) => {
-      if (req.path === '/api/pipelines') return { body: [alpha] };
+      if (onPath(req, '/api/pipelines')) return { body: slice([alpha]) };
       if (req.path.startsWith(`${ciPath}/runs/reliability`)) return { body: report };
       return { status: 404 };
     });
@@ -749,7 +750,7 @@ describe('ci reliability', () => {
   });
 
   test('--runs must be a number', async () => {
-    const { fetch } = fakeFetch(() => ({ body: [alpha] }));
+    const { fetch } = fakeFetch(() => ({ body: slice([alpha]) }));
     const result = await pl(['ci', 'reliability', 'alpha', '--runs', 'x'], { fetch });
     expect(result.stderr).toBe('error: --runs must be a number.');
   });

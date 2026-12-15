@@ -74,7 +74,8 @@ handler-registration source generator), #98 (PublishAot smoke test), #99 (skill 
   - **`Id<T>` route parameters**: a decorator (or `@format`) that binds `{pipelineId}` as
     `Id<Pipeline>`, not `Guid`.
   - **Pagination** is offset/limit: a list takes `offset` and `limit` and answers
-    `{ items, total }`. The page-number model (`Olve.Utilities.Paginations`' `Pagination` and
+    `{ items, total }` (since 2026-12-15 every list is `@paged` and answers Olve.Utilities' slice
+    `{ items, offset, limit, totalCount }`: see the docs' Lists and paging). The page-number model (`Olve.Utilities.Paginations`' `Pagination` and
     `Page<T>`) is deprecated there; a page is a UI notion, computed by the client.
   - SSE unions already work (`@events` with a `type` literal per variant); `/api/events` notices
     and the log stream must carry one.
@@ -146,7 +147,7 @@ Order, smallest and least coupled first, so the pattern settles before the big o
 8. Runs and Attempts — done 2026-10-28: `Run` is the whole run (the summary's fields plus version,
    commit, input, continuability, stages and config); `RunSummary` the list item; the list takes
    `offset`/`limit` and answers `RunList {items, offset, limit, total}` (the server's page type is
-   gone). `RunStart {outcome, run}` answers start and rerun; `Attempt` keeps its discriminated
+   gone; since 2026-12-15 a `@paged` slice, `totalCount` for `total`). `RunStart {outcome, run}` answers start and rerun; `Attempt` keeps its discriminated
    `status` (`@discriminated` union); the run-scoped step operations (`RunSteps`) and the
    cross-pipeline attempt list moved with it. Still hand-written: the file download (binary) and
    the log stream (SSE), with the manifest validation and the webhooks.
@@ -204,7 +205,8 @@ the stream. `/download/` with no asset is a 400 (an empty catch-all fails bindin
 - `GET /api/attempts?status=active` is the only top-level cross-pipeline view; decide if it stays.
 - `GET …/runs` pages with `page`/`pageSize` into `PageOfRunSummary` (`pageNumber`, `pageSize`,
   `totalCount`); step history takes `limit`. Both become `offset`/`limit` with `{ items, total }`
-  (decided 2026-10-27: pages exist only in the UI).
+  (decided 2026-10-27: pages exist only in the UI). Done 2026-12-15: every list is `@paged`
+  (Olve.TypeSpec 0.66.0), answering `{ items, offset, limit, totalCount }` in a fixed order.
 
 ## Phase 3: `pl` in TypeScript
 

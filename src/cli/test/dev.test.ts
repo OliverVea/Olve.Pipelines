@@ -13,7 +13,7 @@ import {
   parseSecrets,
 } from '../src/commands/dev';
 import type { ProcessResult, ProcessSpec } from '../src/process';
-import { fakeFetch, ID, pl, type Recorded } from './helpers';
+import { fakeFetch, ID, pl, type Recorded, slice, onPath } from './helpers';
 
 const demoText = readFileSync(
   join(import.meta.dir, 'fixtures/demo.manifest.json'),
@@ -839,7 +839,7 @@ function fakeRunApi() {
   const content: Record<string, string> = { 'app.bin': 'binary', 'site/': 'tarball' };
   const base = `/api/pipelines/${ID}/runs/7`;
   const { fetch, requests } = fakeFetch((req: Recorded) => {
-    if (req.path === '/api/pipelines') return { body: [{ id: ID, name: 'demo' }] };
+    if (onPath(req, '/api/pipelines')) return { body: slice([{ id: ID, name: 'demo' }]) };
     if (req.path === base) return { body: run };
     const output = /\/steps\/([^/]+)\/output\?attempt=(\d+)$/.exec(req.path);
     if (output)

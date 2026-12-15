@@ -1,14 +1,16 @@
-import {
-  environmentsHistory,
-  environmentsList,
-  type Deployment,
-  type DeploymentSlice,
-} from '@olve/api';
+import { environmentsHistory, environmentsList, type Deployment } from '@olve/api';
 import { resolvePipeline } from '../address';
 import { call } from '../api';
 import { CliError } from '../errors';
 import { short, stageName, time } from '../format';
 import { table } from '../output';
+import {
+  PAGING_FLAGS,
+  PAGING_OPTIONS,
+  pageFooter,
+  pagingHelp,
+  readPaged,
+} from '../paging';
 import type { Command } from '../registry';
 
 /** The tags of the registry images the deploy took (its `PushedImage` inputs), or `-`. */
@@ -45,30 +47,12 @@ const row = (d: Deployment) => [
   time(d.deployedAt),
 ];
 
-/** The page size `--all` reads with: the server's maximum. */
-const ALL_PAGE = 500;
-
-/** An integer option from `min` to `max`, or undefined when it is not given. */
-function intOption(
-  text: string | undefined,
-  name: string,
-  min: number,
-  max: number,
-): number | undefined {
-  if (text === undefined) return undefined;
-  if (!/^\d+$/.test(text) || Number(text) < min || Number(text) > max)
-    throw new CliError(
-      max === MAX_INT
-        ? `--${name} must be an integer from ${min} up.`
-        : `--${name} must be an integer from ${min} to ${max}.`,
-    );
-  return Number(text);
-}
-
-const MAX_INT = 2_147_483_647;
-
 /** A record's identity across slices: its id (the attempt's), else run, step and attempt. */
-const key = (d: Deployment) => d.id ?? `${d.runNumber}/${d.step}@${d.attemptNumber}`;
+const key = (d: Deployment) =>
+  d.id ?? `${d.pipelineId}/${d.runNumber}/${d.step}@${d.attemptNumber}`;
+
+/** An environment row's identity: one per pipeline, environment and deploy step (its id is its newest attempt's). */
+const rowKey = (d: Deployment) => `${d.pipelineId}/${d.env}/${d.step}`;
 
 /** How the attempt ended; a record from before attempts were recorded succeeded. */
 const outcome = (d: Deployment) => d.outcome ?? 'succeeded';
@@ -86,10 +70,10 @@ export const envCommands: readonly Command[] = [
   {
     noun: 'env',
     verb: 'list',
-    options: ['pipeline'],
-    flags: ['full'],
+    options: ['pipeline', ...PAGING_OPTIONS],
+    flags: ['full', ...PAGING_FLAGS],
     summary: 'What each environment of each pipeline runs now',
-    detail: `pl env list [--pipeline <pipeline>] [--full]
+    detail: `pl env list [--pipeline <pipeline>] [--full] [--limit <n>] [--offset <n>] [--all]
 
   One row per pipeline, environment and deploy step: the newest succeeded deploy of a step that
   declares \`env\` (a rerun of an older run's deploy counts from when it ran). RUN is
@@ -102,21 +86,35 @@ export const envCommands: readonly Command[] = [
   or a mix, until a later deploy succeeds. ATTEMPTED is that newer attempt and its outcome. An
   environment that never had a successful deploy shows its newest attempt (RUN is then "-").
 
-  --json prints each row without its input and output (they can be hundreds of kilobytes);
-  --full includes them.`,
+  Rows come by pipeline id, environment and step; each page is shown by pipeline name.
+
+  --json prints the slice ({ items, offset, limit, totalCount }), each row without its input and
+  output (they can be hundreds of kilobytes); --full includes them.
+
+${pagingHelp('Rows', 100)}`,
     async run(ctx) {
       const name = ctx.args.option('pipeline');
       const pipelineId = name ? (await resolvePipeline(ctx.api, name)).id : undefined;
-      const items = await call(
-        environmentsList({
-          client: ctx.api,
-          query: {
-            ...(pipelineId ? { pipelineId } : {}),
-            view: ctx.args.flag('full') ? 'full' : 'summary',
-          },
-        }),
+      const view = ctx.args.flag('full') ? 'full' : 'summary';
+      const { slice } = await readPaged(
+        ctx.args,
+        (page) =>
+          call(
+            environmentsList({
+              client: ctx.api,
+              query: { ...(pipelineId ? { pipelineId } : {}), view, ...page },
+            }),
+          ),
+        rowKey,
       );
-      ctx.out.emit(items, () => {
+      // The API orders rows by pipeline id; shown by pipeline name.
+      const items = [...slice.items].sort(
+        (a, b) =>
+          a.pipeline.localeCompare(b.pipeline) ||
+          a.env.localeCompare(b.env) ||
+          a.step.localeCompare(b.step),
+      );
+      ctx.out.emit(slice, () => {
         if (items.length === 0) {
           ctx.out.line('(no deployments: no deploy step that declares env has started)');
           return;
@@ -150,6 +148,8 @@ export const envCommands: readonly Command[] = [
             }),
           ),
         );
+        const footer = pageFooter(slice, 'row(s)');
+        if (footer) ctx.out.line(footer);
       });
     },
   },
@@ -157,8 +157,8 @@ export const envCommands: readonly Command[] = [
     noun: 'env',
     verb: 'history',
     operands: 2,
-    options: ['limit', 'offset'],
-    flags: ['all', 'full'],
+    options: [...PAGING_OPTIONS],
+    flags: [...PAGING_FLAGS, 'full'],
     summary: "An environment's deploy attempts, newest first",
     detail: `pl env history <pipeline> <env> [--limit <n>] [--offset <n>] [--all] [--full]
 
@@ -172,11 +172,6 @@ export const envCommands: readonly Command[] = [
   --full         Each attempt's input and output too (printed below the table; in --json,
                  the input and output fields, which are left out otherwise)`,
     async run(ctx) {
-      const limit = intOption(ctx.args.option('limit'), 'limit', 1, ALL_PAGE);
-      const offset = intOption(ctx.args.option('offset'), 'offset', 0, MAX_INT);
-      const all = ctx.args.flag('all');
-      if (all && offset !== undefined)
-        throw new CliError('--all reads from the start: drop --offset.');
       const view = ctx.args.flag('full') ? 'full' : 'summary';
       const env = ctx.args.operand(1) ?? '';
       if (!ENV_NAME.test(env))
@@ -184,34 +179,19 @@ export const envCommands: readonly Command[] = [
           `'${env}' is not an environment name: lowercase letters, digits and '-', starting with a letter.`,
         );
       const { id } = await resolvePipeline(ctx.api, ctx.args.operand(0)!);
-      const page = (offset: number | undefined, limit: number | undefined) =>
-        call(
-          environmentsHistory({
-            client: ctx.api,
-            path: { pipelineId: id, env },
-            query: { offset, limit, view },
-          }),
-        );
-
-      let slice: DeploymentSlice;
-      if (all) {
-        // A newer attempt shifts later pages by one, so an attempt can come twice: keep the first.
-        const seen = new Map<string, Deployment>();
-        const size = limit ?? ALL_PAGE;
-        let next = 0;
-        let total = 0;
-        do {
-          const s = await page(next, size);
-          for (const d of s.items) if (!seen.has(key(d))) seen.set(key(d), d);
-          total = s.totalCount;
-          next = s.offset + s.limit;
-          if (s.items.length === 0) break;
-        } while (next < total);
-        const items = [...seen.values()];
-        slice = { items, offset: 0, limit: items.length, totalCount: items.length };
-      } else {
-        slice = await page(offset, limit);
-      }
+      // A newer attempt shifts later pages by one, so with --all an attempt can come twice: readPaged keeps the first.
+      const { slice } = await readPaged(
+        ctx.args,
+        (page) =>
+          call(
+            environmentsHistory({
+              client: ctx.api,
+              path: { pipelineId: id, env },
+              query: { ...page, view },
+            }),
+          ),
+        key,
+      );
 
       const items = slice.items;
       ctx.out.emit(slice, () => {
@@ -238,12 +218,7 @@ export const envCommands: readonly Command[] = [
             ctx.out.line(JSON.stringify(d.output ?? null, null, 2));
           }
         ctx.out.line();
-        const last = slice.offset + items.length;
-        const more = !all && last < slice.totalCount;
-        ctx.out.line(
-          `${slice.offset + 1}-${last} of ${slice.totalCount} deployment(s)` +
-            (more ? ` · next: --offset ${last}` : ''),
-        );
+        ctx.out.line(pageFooter(slice, 'deployment(s)', true));
       });
     },
   },

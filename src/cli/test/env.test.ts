@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { Deployment, DeploymentSlice, Pipeline } from '@olve/api';
 import { imagesOf } from '../src/commands/env';
-import { ID, fakeFetch, health, pl } from './helpers';
+import { ID, fakeFetch, health, pl, slice, onPath } from './helpers';
 
 const alpha = {
   id: ID,
@@ -41,7 +41,7 @@ const deployment = (
   ...extra,
 });
 
-const slice = (
+const envSlice = (
   items: Deployment[],
   offset = 0,
   totalCount = items.length,
@@ -55,13 +55,13 @@ const slice = (
 describe('env', () => {
   test('list shows what each environment runs, for one pipeline with --pipeline', async () => {
     const { fetch, requests } = fakeFetch((req) =>
-      req.path === '/api/pipelines'
-        ? { body: [alpha] }
+      onPath(req, '/api/pipelines')
+        ? { body: slice([alpha]) }
         : {
-            body: [
+            body: envSlice([
               deployment('beta', 12, { stageName: 'beta', stageDisplayName: 'Beta' }),
               deployment('prod', 11),
-            ],
+            ]),
           },
     );
     const result = await pl(['env', 'list', '--pipeline', 'alpha'], { fetch });
@@ -76,7 +76,7 @@ describe('env', () => {
 
   test('list shows the state and a newer attempt that did not succeed', async () => {
     const { fetch } = fakeFetch(() => ({
-      body: [
+      body: envSlice([
         deployment('beta', 12, {
           outcome: 'succeeded',
           state: 'unknown',
@@ -88,7 +88,7 @@ describe('env', () => {
           state: 'deploying',
           attempted: deployment('prod', 12, { outcome: 'in-progress' }),
         }),
-      ],
+      ]),
     }));
     const result = await pl(['env', 'list'], { fetch });
     expect(result.code).toBe(0);
@@ -103,10 +103,10 @@ describe('env', () => {
 
   test('history marks each attempt with its outcome', async () => {
     const { fetch } = fakeFetch((req) =>
-      req.path === '/api/pipelines'
-        ? { body: [alpha] }
+      onPath(req, '/api/pipelines')
+        ? { body: slice([alpha]) }
         : {
-            body: slice([
+            body: envSlice([
               deployment('prod', 13, { outcome: 'lost' }),
               deployment('prod', 12, { outcome: 'cancelled' }),
               deployment('prod', 9),
@@ -123,16 +123,16 @@ describe('env', () => {
   });
 
   test('list says when nothing is deployed', async () => {
-    const { fetch } = fakeFetch(() => ({ body: [] }));
+    const { fetch } = fakeFetch(() => ({ body: envSlice([]) }));
     const result = await pl(['env', 'list'], { fetch });
     expect(result.stdout).toContain('(no deployments');
   });
 
   test('history asks for the environment of the pipeline, newest first as the server answers', async () => {
     const { fetch, requests } = fakeFetch((req) =>
-      req.path === '/api/pipelines'
-        ? { body: [alpha] }
-        : { body: slice([deployment('prod', 12), deployment('prod', 9)]) },
+      onPath(req, '/api/pipelines')
+        ? { body: slice([alpha]) }
+        : { body: envSlice([deployment('prod', 12), deployment('prod', 9)]) },
     );
     const result = await pl(['env', 'history', 'alpha', 'prod', '--limit', '5'], {
       fetch,
@@ -145,7 +145,7 @@ describe('env', () => {
   });
 
   test('history refuses a bad --limit', async () => {
-    const { fetch } = fakeFetch(() => ({ body: [alpha] }));
+    const { fetch } = fakeFetch(() => ({ body: slice([alpha]) }));
     const result = await pl(['env', 'history', 'alpha', 'prod', '--limit', '0'], {
       fetch,
     });
@@ -159,7 +159,7 @@ describe('env', () => {
       [['--limit', '99999999999'], '--limit must be an integer from 1 to 500.'],
       [['--offset', '-1'], '--offset must be an integer from 0 up.'],
     ] as const) {
-      const { fetch, requests } = fakeFetch(() => ({ body: [alpha] }));
+      const { fetch, requests } = fakeFetch(() => ({ body: slice([alpha]) }));
       const result = await pl(['env', 'history', 'alpha', 'prod', ...args], { fetch });
       expect(result.code).not.toBe(0);
       expect(result.stderr).toContain(message);
@@ -169,9 +169,9 @@ describe('env', () => {
 
   test('history pages with --offset and names the next page', async () => {
     const { fetch, requests } = fakeFetch((req) =>
-      req.path === '/api/pipelines'
-        ? { body: [alpha] }
-        : { body: { ...slice([deployment('prod', 11)], 1, 3), limit: 1 } },
+      onPath(req, '/api/pipelines')
+        ? { body: slice([alpha]) }
+        : { body: { ...envSlice([deployment('prod', 11)], 1, 3), limit: 1 } },
     );
     const result = await pl(
       ['env', 'history', 'alpha', 'prod', '--limit', '1', '--offset', '1'],
@@ -209,7 +209,7 @@ describe('env', () => {
       },
     };
     const { fetch, requests } = fakeFetch((req) => {
-      if (req.path === '/api/pipelines') return { body: [alpha] };
+      if (onPath(req, '/api/pipelines')) return { body: slice([alpha]) };
       const offset = new URL(`http://x${req.path}`).searchParams.get('offset')!;
       return {
         body: pages[offset] ?? {
@@ -235,9 +235,9 @@ describe('env', () => {
 
   test('history asks for the summary unless --full, and --full prints input and output', async () => {
     const { fetch, requests } = fakeFetch((req) =>
-      req.path === '/api/pipelines'
-        ? { body: [alpha] }
-        : { body: slice([deployment('prod', 12)]) },
+      onPath(req, '/api/pipelines')
+        ? { body: slice([alpha]) }
+        : { body: envSlice([deployment('prod', 12)]) },
     );
     const result = await pl(['env', 'history', 'alpha', 'prod', '--full'], { fetch });
     expect(result.code).toBe(0);
@@ -250,10 +250,12 @@ describe('env', () => {
 
   test("the IMAGE column comes from the server's images in the summary", async () => {
     const { fetch } = fakeFetch((req) =>
-      req.path === '/api/pipelines'
-        ? { body: [alpha] }
+      onPath(req, '/api/pipelines')
+        ? { body: slice([alpha]) }
         : {
-            body: slice([deployment('prod', 12, { input: null, images: ['t1', 't2'] })]),
+            body: envSlice([
+              deployment('prod', 12, { input: null, images: ['t1', 't2'] }),
+            ]),
           },
     );
     const result = await pl(['env', 'history', 'alpha', 'prod'], { fetch });
@@ -262,7 +264,7 @@ describe('env', () => {
 
   test('history refuses an env name no step can declare, before calling the server', async () => {
     for (const env of ['..', '.', '', 'Prod', 'a/b']) {
-      const { fetch, requests } = fakeFetch(() => ({ body: [alpha] }));
+      const { fetch, requests } = fakeFetch(() => ({ body: slice([alpha]) }));
       const result = await pl(['env', 'history', 'alpha', env], { fetch });
       expect(result.code).not.toBe(0);
       expect(result.stderr).toContain('is not an environment name');

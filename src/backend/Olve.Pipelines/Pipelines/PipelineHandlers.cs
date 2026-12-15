@@ -4,6 +4,7 @@ using Olve.Pipelines.Pipelines.Versions;
 using Olve.Pipelines.Shared.Problems;
 using Olve.TypeSpec;
 using Api = Olve.Pipelines.Api;
+using Olve.Utilities.Paginations;
 
 namespace Olve.Pipelines.Pipelines;
 
@@ -11,7 +12,7 @@ namespace Olve.Pipelines.Pipelines;
 public sealed class ListPipelinesHandler(PipelineSummaryService pipelines) : Api.IPipelinesListHandler
 {
     public Task<Api.PipelinesListResponse> HandleAsync(Api.PipelinesListRequest request, CancellationToken cancellationToken) =>
-        Task.FromResult<Api.PipelinesListResponse>(new Api.PipelinesListResponse.Ok([.. pipelines.List().Select(PipelineViews.ToApi)]));
+        Task.FromResult<Api.PipelinesListResponse>(pipelines.List().OrderBy(p => p.Id.Value).Paginate(request.Pagination).Map(PipelineViews.ToApi));
 }
 
 [OperationHandler]
@@ -96,6 +97,7 @@ public static class PipelineViews
 
     public static Api.PipelineAvailabilityEvent ToApi(AvailabilityEvent e) => new()
     {
+        Id = AvailabilityId(e),
         Change = e.Disabled ? Api.AvailabilityChange.Disabled : Api.AvailabilityChange.Enabled,
         By = e.By,
         At = e.At,
@@ -103,6 +105,10 @@ public static class PipelineViews
         EnableAt = e.EnableAt,
         SkippedCount = e.SkippedCount,
     };
+
+    /// <summary>An availability event's id: when it happened and what changed; events are kept, never edited.</summary>
+    public static string AvailabilityId(AvailabilityEvent e) =>
+        $"{e.At.UtcTicks.ToString(System.Globalization.CultureInfo.InvariantCulture)}-{(e.Disabled ? "disable" : "enable")}";
 
     private static Api.SkippedTriggerKind SkippedKind(string kind) => kind switch
     {

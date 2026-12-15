@@ -2,6 +2,7 @@ using Olve.Pipelines.Kubernetes.Api;
 using Olve.Pipelines.Shared.Problems;
 using Olve.TypeSpec;
 using Contract = Olve.Pipelines.Api;
+using Olve.Utilities.Paginations;
 
 namespace Olve.Pipelines.Pipelines.Configs;
 
@@ -42,7 +43,7 @@ public sealed class ListConfigSnapshotsHandler(ConfigService config) : Contract.
     public Task<Contract.ConfigHistoryResponse> HandleAsync(Contract.ConfigHistoryRequest request, CancellationToken cancellationToken) =>
         Task.FromResult<Contract.ConfigHistoryResponse>(config.History(PipelineViews.PipelineId(request.PipelineId)).TryPickProblems(out var problems, out var history)
             ? new Contract.ConfigHistoryResponse.NotFound(ApiProblems.Of([.. problems]))
-            : new Contract.ConfigHistoryResponse.Ok([.. history.Select(ConfigViews.ToApi)]));
+            : new Contract.ConfigHistoryResponse.Ok(history.OrderByDescending(s => s.Number).Paginate(request.Pagination).Map(ConfigViews.ToApi)));
 }
 
 [OperationHandler]
@@ -90,6 +91,7 @@ public static class ConfigViews
 {
     public static Contract.ConfigSnapshotSummary ToApi(ConfigSnapshotInfo s) => new()
     {
+        Id = s.Number,
         Number = s.Number,
         Author = s.Author,
         CreatedAt = s.CreatedAt,

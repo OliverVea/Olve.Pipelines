@@ -169,7 +169,7 @@ export class StepRunsView extends LitElement {
         path: { pipelineId: this.pipelineId, step: this.step },
         query: { limit: 200 },
       });
-      this._rows = rows;
+      this._rows = rows.items;
       this._error = null;
     } catch (e) {
       this._error = errorMessages(e).join(' ');

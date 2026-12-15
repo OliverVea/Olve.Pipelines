@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CHART, chartVersion } from '../src/commands/cluster';
 import type { ProcessResult, ProcessSpec } from '../src/process';
-import { ID, fakeFetch, health, pl } from './helpers';
+import { ID, fakeFetch, health, pl, slice, onPath } from './helpers';
 
 const alpha = {
   id: ID,
@@ -18,7 +18,7 @@ const alpha = {
 /** Answers `/api/pipelines` with alpha and everything else with `body`. */
 const api = (body: unknown = {}, status = 200) =>
   fakeFetch((req) =>
-    req.path === '/api/pipelines' ? { body: [alpha] } : { body, status },
+    onPath(req, '/api/pipelines') ? { body: slice([alpha]) } : { body, status },
   );
 
 describe('secret', () => {
@@ -132,7 +132,7 @@ describe('secret', () => {
         expiresAt: null,
       },
     ];
-    const { fetch } = api(secrets);
+    const { fetch } = api(slice(secrets));
 
     const out = await pl(['secret', 'list', 'alpha'], { fetch });
 

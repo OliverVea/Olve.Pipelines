@@ -1,10 +1,12 @@
 import "@typespec/http";
+import "@olivervea/typespec-csharp";
 import "@typespec/sse";
 import "./errors.tsp";
 import "./events.tsp";
 import "./runs.tsp";
 
 using Http;
+using Olve.CSharp;
 using SSE;
 
 namespace Pipelines;
@@ -218,6 +220,9 @@ model Queue {
 
 /** A pull request into `main` and its CI. */
 model Pull {
+  /** The pull request's id: its number. */
+  id: int32;
+
   number: int32;
   title: string;
   branch: string;
@@ -240,14 +245,6 @@ model Pull {
   updatedAt: utcDateTime;
 }
 
-/** Pull requests with their latest CI run: open ones newest first, or closed and merged ones newest first, `limit` from `offset` out of `total`. */
-model PullList {
-  items: Pull[];
-  offset: int32;
-  limit: int32;
-  total: int32;
-}
-
 /** A pull request and every CI run of it, newest first (queue and close runs included). */
 model PullDetail {
   ...Pull;
@@ -261,13 +258,13 @@ model EnqueuePull {
 @tag("CI")
 @route("/api/pipelines/{pipelineId}/ci/pulls")
 interface CiPulls {
+  /** Pull requests with their latest CI run, open ones or closed and merged ones (`state`), newest first by number: `limit` items (50 when left out, at most 500) from `offset` (default 0). */
   @summary("List pull requests")
+  @paged(#{ defaultLimit: 50, maxLimit: 500 })
   @get list(
     @path @format("uuid") pipelineId: string,
     @query state?: "open" | "closed",
-    @query offset?: int32,
-    @query limit?: int32,
-  ): PullList | NotFound;
+  ): Slice<Pull> | NotFound | BadRequest;
 
   @summary("Get a pull request")
   @get @route("{pull}") get(@path @format("uuid") pipelineId: string, @path pull: int32): PullDetail | NotFound;
@@ -371,11 +368,13 @@ interface CiRuns {
     @path number: int32,
   ): CiRun | NotFound | Conflict | ServiceUnavailable;
 
+  /** The CI run's attempts, by step and number (then id): `limit` items (100 when left out, at most 500) from `offset` (default 0). */
   @summary("List a CI run's attempts")
+  @paged(#{ defaultLimit: 100, maxLimit: 500 })
   @get @route("{number}/attempts") attempts(
     @path @format("uuid") pipelineId: string,
     @path number: int32,
-  ): CiAttempt[] | NotFound;
+  ): Slice<CiAttempt> | NotFound | BadRequest;
 }
 
 /** `step` is a step's name or a matrix cell's (URL-encoded). A reused attempt's output, files and log are those of the attempt it reuses. */

@@ -11,6 +11,7 @@ using Olve.Pipelines.Streaming;
 using Olve.TypeSpec;
 using static Olve.Pipelines.Pipelines.Runs.AttemptStatus;
 using Contract = Olve.Pipelines.Api;
+using Olve.Utilities.Paginations;
 
 namespace Olve.Pipelines.Pipelines.Ci;
 
@@ -83,7 +84,9 @@ public sealed class ListCiRunAttemptsHandler(CiRunService runs, CiAttemptService
     {
         var id = PipelineViews.PipelineId(request.PipelineId);
         return Task.FromResult<Contract.CiRunsAttemptsResponse>(runs.TryGetByNumber(id, request.Number, out var run)
-            ? new Contract.CiRunsAttemptsResponse.Ok([.. attempts.ListByRun(run.Id).Select(CiRunViewService.ToApi)])
+            ? new Contract.CiRunsAttemptsResponse.Ok(attempts.ListByRun(run.Id)
+                .OrderBy(a => a.StepName, StringComparer.Ordinal).ThenBy(a => a.Number).ThenBy(a => a.Id)
+                .Paginate(request.Pagination).Map(CiRunViewService.ToApi))
             : new Contract.CiRunsAttemptsResponse.NotFound(ApiProblems.Of(CiRunViewsExtensions.NoRun(id, request.Number))));
     }
 }

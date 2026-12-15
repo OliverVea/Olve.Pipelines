@@ -1,9 +1,10 @@
 using Olve.TypeSpec;
 using Contract = Olve.Pipelines.Api;
+using Olve.Utilities.Paginations;
 
 namespace Olve.Pipelines.Pipelines.Ci;
 
-/// <summary>Open pull requests newest first (by number); closed and merged ones by when GitHub last changed them, newest first.</summary>
+/// <summary>Open pull requests, or closed and merged ones, newest first by number: a field that never changes, so pages keep their order.</summary>
 [OperationHandler]
 public sealed class ListPullsHandler(PipelineService pipelines, PullRequestService pulls, CiRunViewService views) : Contract.ICiPullsListHandler
 {
@@ -14,18 +15,12 @@ public sealed class ListPullsHandler(PipelineService pipelines, PullRequestServi
             return Task.FromResult<Contract.CiPullsListResponse>(new Contract.CiPullsListResponse.NotFound(PipelineViews.NotFound(id)));
 
         var all = pulls.ListByPipeline(id);
-        IReadOnlyList<PullRequest> listed = request.State == "closed"
-            ? [.. all.Where(p => p.State != PullRequestState.Open).OrderByDescending(p => p.UpdatedAt).ThenByDescending(p => p.Number)]
-            : [.. all.Where(p => p.State == PullRequestState.Open).OrderByDescending(p => p.Number)];
-        var offset = Math.Max(0, request.Offset ?? 0);
-        var limit = Math.Clamp(request.Limit ?? 50, 1, 500);
-        return Task.FromResult<Contract.CiPullsListResponse>(new Contract.PullList
-        {
-            Items = [.. listed.Skip(offset).Take(limit).Select(views.Pull)],
-            Offset = offset,
-            Limit = limit,
-            Total = listed.Count,
-        });
+        var closed = request.State == "closed";
+        return Task.FromResult<Contract.CiPullsListResponse>(all
+            .Where(p => (p.State != PullRequestState.Open) == closed)
+            .OrderByDescending(p => p.Number)
+            .Paginate(request.Pagination)
+            .Map(views.Pull));
     }
 }
 

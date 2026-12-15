@@ -219,13 +219,13 @@ export class PipelineDetailView extends LitElement {
             path: { ...path, step: n },
             // A matrix step's history lists its cells' attempts: enough for every cell of the latest run.
             query: {
-              limit: Math.max(
-                RECENT,
-                (matrixOf({ name: n, ...s })?.cells.length ?? 0) * 3,
+              limit: Math.min(
+                500,
+                Math.max(RECENT, (matrixOf({ name: n, ...s })?.cells.length ?? 0) * 3),
               ),
             },
           })
-            .then((r): [string, StepHistoryItem[]] => [n, r.data ?? []])
+            .then((r): [string, StepHistoryItem[]] => [n, r.data?.items ?? []])
             .catch((): [string, StepHistoryItem[]] => [n, []]),
         ),
       );
@@ -564,11 +564,14 @@ export class PipelineDetailView extends LitElement {
   private async _setBlocked(step: string, block: boolean) {
     this._stepErrors = [];
     try {
-      const { data: list } = await (block ? stepsBlock : stepsUnblock)({
+      await (block ? stepsBlock : stepsUnblock)({
         client: api,
         path: { pipelineId: this.pipelineId, step },
       });
-      this._blocked = new Set(list ?? []);
+      const blocked = new Set(this._blocked);
+      if (block) blocked.add(step);
+      else blocked.delete(step);
+      this._blocked = blocked;
       this.reload();
     } catch (err) {
       this._stepErrors = errorMessages(err);

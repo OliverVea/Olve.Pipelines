@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { Pipeline, Run, RunStage, RunStep } from '@olve/api';
 import { parseTimeout, waitSettings } from '../src/wait';
-import { ID, fakeFetch, health, pl } from './helpers';
+import { ID, fakeFetch, health, pl, slice, onPath } from './helpers';
 
 waitSettings.fallbackMs = 1;
 waitSettings.reconnectMs = 1;
@@ -88,7 +88,7 @@ describe('wait', () => {
           ? run(15, 'Superseded', { supersededByNumber: 16 })
           : run(16, 'Succeeded');
     const { fetch } = fakeFetch((req) => {
-      if (req.path === '/api/pipelines') return { body: [alpha] };
+      if (onPath(req, '/api/pipelines')) return { body: slice([alpha]) };
       if (req.path.startsWith('/api/events')) return events;
       const n = Number(req.path.split('/').at(-1));
       return { body: detail(n) };
@@ -137,7 +137,7 @@ describe('wait', () => {
       },
     ];
     const { fetch } = fakeFetch((req) => {
-      if (req.path === '/api/pipelines') return { body: [alpha] };
+      if (onPath(req, '/api/pipelines')) return { body: slice([alpha]) };
       if (req.path.startsWith('/api/events')) return events;
       return { body: run(7, 'Running', { stages }) };
     });
@@ -169,7 +169,7 @@ describe('wait', () => {
       },
     ];
     const { fetch } = fakeFetch((req) => {
-      if (req.path === '/api/pipelines') return { body: [alpha] };
+      if (onPath(req, '/api/pipelines')) return { body: slice([alpha]) };
       if (req.path.startsWith('/api/events')) return events;
       return { body: run(7, 'Failed', { stages }) };
     });
@@ -190,7 +190,7 @@ describe('wait', () => {
     ];
     let polls = 0;
     const { fetch } = fakeFetch((req) => {
-      if (req.path === '/api/pipelines') return { body: [alpha] };
+      if (onPath(req, '/api/pipelines')) return { body: slice([alpha]) };
       if (req.path.startsWith('/api/events')) return events;
       polls += 1;
       return {
@@ -208,7 +208,7 @@ describe('wait', () => {
     expect(stale.stderr).toContain('is at @2, not @1');
 
     const { fetch: failed } = fakeFetch((req) => {
-      if (req.path === '/api/pipelines') return { body: [alpha] };
+      if (onPath(req, '/api/pipelines')) return { body: slice([alpha]) };
       if (req.path.startsWith('/api/events')) return events;
       return { body: run(7, 'Failed', { stages: stages('pending', 0) }) };
     });
@@ -231,7 +231,7 @@ describe('wait', () => {
     ];
     let polls = 0;
     const { fetch } = fakeFetch((req) => {
-      if (req.path === '/api/pipelines') return { body: [alpha] };
+      if (onPath(req, '/api/pipelines')) return { body: slice([alpha]) };
       if (req.path.startsWith('/api/events')) return events;
       polls += 1;
       const side =
@@ -245,7 +245,7 @@ describe('wait', () => {
     expect(parallel.stdout).toBe('alpha#7/side  succeeded\n');
 
     const { fetch: heldFetch } = fakeFetch((req) => {
-      if (req.path === '/api/pipelines') return { body: [alpha] };
+      if (onPath(req, '/api/pipelines')) return { body: slice([alpha]) };
       if (req.path.startsWith('/api/events')) return events;
       return { body: run(7, 'Running', { heldAt: 'deploy', stages }) };
     });
@@ -264,7 +264,7 @@ describe('wait', () => {
   test('wait push finds the run the push trigger recorded for the sha, however old', async () => {
     const queries: string[] = [];
     const { fetch } = fakeFetch((req) => {
-      if (req.path === '/api/pipelines') return { body: [alpha] };
+      if (onPath(req, '/api/pipelines')) return { body: slice([alpha]) };
       if (req.path.startsWith('/api/events')) return events;
       if (req.path.startsWith(`/api/pipelines/${ID}/runs?`)) {
         queries.push(req.path.slice(req.path.indexOf('?')));
@@ -276,7 +276,7 @@ describe('wait', () => {
               : [],
             offset: 0,
             limit: 1,
-            total: filtered ? 1 : 0,
+            totalCount: filtered ? 1 : 0,
           },
         };
       }
@@ -295,7 +295,7 @@ describe('wait', () => {
   test('wait push finds the run by its input sha, prints its address, and reports a failed reconcile', async () => {
     let calls = 0;
     const { fetch } = fakeFetch((req) => {
-      if (req.path === '/api/pipelines') return { body: [alpha] };
+      if (onPath(req, '/api/pipelines')) return { body: slice([alpha]) };
       if (req.path.startsWith('/api/events')) return events;
       if (req.path.startsWith(`/api/pipelines/${ID}/runs?`))
         return {
@@ -303,7 +303,7 @@ describe('wait', () => {
             items: [run(21, 'Running', { input: { sha: 'ffff' } }), run(20, 'Running')],
             offset: 0,
             limit: 15,
-            total: 2,
+            totalCount: 2,
           },
         };
       if (req.path.endsWith('/runs/21'))
@@ -324,10 +324,10 @@ describe('wait', () => {
     expect(finished.stderr).toContain('alpha#20 is the run of abcdef');
 
     const { fetch: failing } = fakeFetch((req) => {
-      if (req.path === '/api/pipelines') return { body: [alpha] };
+      if (onPath(req, '/api/pipelines')) return { body: slice([alpha]) };
       if (req.path.startsWith('/api/events')) return events;
       if (req.path.startsWith(`/api/pipelines/${ID}/runs?`))
-        return { body: { items: [], offset: 0, limit: 15, total: 0 } };
+        return { body: { items: [], offset: 0, limit: 15, totalCount: 0 } };
       return {
         body: {
           result: 'Error',
@@ -423,13 +423,13 @@ describe('wait', () => {
         });
       let checks = 0;
       const { fetch, requests } = fakeFetch((req) => {
-        if (req.path === '/api/pipelines') return { body: [alpha] };
+        if (onPath(req, '/api/pipelines')) return { body: slice([alpha]) };
         if (req.path.startsWith('/api/events'))
           return {
             stream: [firstPause.then(() => 'event: resync\ndata: {"type":"resync"}\n\n')],
           };
         if (req.path.startsWith(`/api/pipelines/${ID}/runs?`))
-          return { body: { items: [], offset: 0, limit: 15, total: 0 } };
+          return { body: { items: [], offset: 0, limit: 15, totalCount: 0 } };
         if (req.path === checked) return ++checks === 1 ? before : after;
         return { status: 404 };
       });
@@ -447,7 +447,7 @@ describe('wait', () => {
   test('a retryable failure is retried; --timeout gives up with 124', async () => {
     let calls = 0;
     const { fetch } = fakeFetch((req) => {
-      if (req.path === '/api/pipelines') return { body: [alpha] };
+      if (onPath(req, '/api/pipelines')) return { body: slice([alpha]) };
       if (req.path.startsWith('/api/events')) return events;
       return ++calls < 3
         ? { status: 503, body: { errors: [{ message: 'draining' }] } }
@@ -459,7 +459,7 @@ describe('wait', () => {
     expect(result.stderr).toContain('server unavailable (draining); retrying');
 
     const { fetch: forever } = fakeFetch((req) => {
-      if (req.path === '/api/pipelines') return { body: [alpha] };
+      if (onPath(req, '/api/pipelines')) return { body: slice([alpha]) };
       if (req.path.startsWith('/api/events')) return events;
       return { body: run(5, 'Running') };
     });

@@ -14,6 +14,7 @@ import {
   type RunChanges,
   type AttemptState,
 } from '@olve/api';
+import { readAll } from '@olve/client';
 import { api, errorMessages } from '../api/client.js';
 import { downloadFile, downloadName } from '../api/files.js';
 import './attempt-files.js';
@@ -348,7 +349,9 @@ export class RunView extends LitElement {
     try {
       const [detail, attempts] = await Promise.all([
         runsGet({ client: api, path: this._path }).then((r) => r.data),
-        runsAttempts({ client: api, path: this._path }).then((r) => r.data),
+        readAll((page) => runsAttempts({ client: api, path: this._path, query: page }), {
+          limit: 500,
+        }),
       ]);
       if (!current()) return;
       this._detail = detail ?? null;

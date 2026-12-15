@@ -112,11 +112,11 @@ public class CiEndpointTests
         s.Succeed(run, "checkout", """{"tree":"x"}""");
         var id = s.Pipeline.Id.Value.Value;
 
-        var attempts = await new ListCiRunAttemptsHandler(s.Runs, s.Attempts).HandleAsync(new Contract.CiRunsAttemptsRequest(id, run.Number), default);
+        var attempts = await new ListCiRunAttemptsHandler(s.Runs, s.Attempts).HandleAsync(new Contract.CiRunsAttemptsRequest(id, run.Number, new Olve.Utilities.Paginations.OffsetPagination(0, 100)), default);
         var output = await new GetCiStepOutputHandler(s.Get<CiAttemptResolver>()).HandleAsync(new Contract.CiRunStepsOutputRequest(id, run.Number, "checkout", null), default);
         var none = await new GetCiStepOutputHandler(s.Get<CiAttemptResolver>()).HandleAsync(new Contract.CiRunStepsOutputRequest(id, run.Number, "build", null), default);
 
-        await Assert.That(((Contract.CiRunsAttemptsResponse.Ok)attempts).Body.Select(a => a.StepName)).IsEquivalentTo(["checkout", "build", "test"]);
+        await Assert.That(((Contract.CiRunsAttemptsResponse.Ok)attempts).Body.Items.Select(a => a.StepName)).IsEquivalentTo(["checkout", "build", "test"]);
         await Assert.That(((Contract.CiRunStepsOutputResponse.Ok)output).Body.Output!.Value.GetProperty("tree").GetString()).IsEqualTo("x");
         await Assert.That(((Contract.CiRunStepsOutputResponse.NotFound)none).Body.Detail).IsEqualTo("CI run #1 has no successful attempt of step 'build'.");
     }

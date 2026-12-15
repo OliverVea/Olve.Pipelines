@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { Pipeline } from '@olve/api';
 import { parseUntil } from '../src/commands/pipeline';
-import { ID, fakeFetch, health, pl } from './helpers';
+import { ID, fakeFetch, health, pl, slice, onPath } from './helpers';
 
 const alpha = (overrides: Partial<Pipeline> = {}): Pipeline => ({
   id: ID,
@@ -15,20 +15,20 @@ const alpha = (overrides: Partial<Pipeline> = {}): Pipeline => ({
 
 describe('pipeline list', () => {
   test('renders id, name and status; --json emits the payload', async () => {
-    const { fetch } = fakeFetch(() => ({ body: [alpha()] }));
+    const { fetch } = fakeFetch(() => ({ body: slice([alpha()]) }));
     const human = await pl(['pipeline', 'list'], { fetch });
     expect(human.code).toBe(0);
     expect(human.stdout).toContain('alpha');
     expect(human.stdout).toContain(ID);
     expect(human.stdout).toContain('Healthy');
     const json = await pl(['pipeline', 'list', '--json'], { fetch });
-    expect(json.stdout.trim().startsWith('[')).toBe(true);
-    expect(JSON.parse(json.stdout)[0].name).toBe('alpha');
+    expect(JSON.parse(json.stdout).items[0].name).toBe('alpha');
+    expect(JSON.parse(json.stdout).totalCount).toBe(1);
   });
 
   test('--summaries adds the repo; the last run, blocked steps and activation render', async () => {
     const { fetch } = fakeFetch(() => ({
-      body: [
+      body: slice([
         alpha({
           health: health({
             status: 'Unhealthy',
@@ -54,7 +54,7 @@ describe('pipeline list', () => {
             },
           }),
         }),
-      ],
+      ]),
     }));
     const result = await pl(['pipeline', 'list', '--summaries'], { fetch });
     expect(result.stdout).toContain('Unhealthy');
@@ -68,13 +68,13 @@ describe('pipeline list', () => {
 describe('pipeline get and switch', () => {
   test('resolves a name through the list, an id directly', async () => {
     const { fetch, requests } = fakeFetch((req) =>
-      req.path === '/api/pipelines' ? { body: [alpha()] } : { body: alpha() },
+      onPath(req, '/api/pipelines') ? { body: slice([alpha()]) } : { body: alpha() },
     );
     const byName = await pl(['pipeline', 'get', 'alpha'], { fetch });
     expect(byName.code).toBe(0);
     expect(byName.stdout).toContain(`Id:   ${ID}`);
     expect(requests.map((r) => r.path)).toEqual([
-      '/api/pipelines',
+      '/api/pipelines?offset=0&limit=500',
       `/api/pipelines/${ID}`,
     ]);
     requests.length = 0;
@@ -83,7 +83,7 @@ describe('pipeline get and switch', () => {
   });
 
   test('an unknown name fails with the hint', async () => {
-    const { fetch } = fakeFetch(() => ({ body: [alpha()] }));
+    const { fetch } = fakeFetch(() => ({ body: slice([alpha()]) }));
     const result = await pl(['pipeline', 'get', 'beta'], { fetch });
     expect(result.code).toBe(1);
     expect(result.stderr).toContain("No pipeline named 'beta'");
@@ -103,7 +103,7 @@ describe('pipeline get and switch', () => {
               since: null,
             },
           }
-        : { body: [alpha()] },
+        : { body: slice([alpha()]) },
     );
     const result = await pl(['pipeline', 'switch', 'alpha', 'v7', '--cancel-running'], {
       fetch,
@@ -137,7 +137,7 @@ describe('pipeline manifest', () => {
 
   test('defaults to the active version, summarizes it, and --json prints the manifest itself', async () => {
     const { fetch, requests } = fakeFetch((req) => {
-      if (req.path === '/api/pipelines') return { body: [alpha()] };
+      if (onPath(req, '/api/pipelines')) return { body: slice([alpha()]) };
       if (req.path.endsWith('/versions'))
         return {
           body: { activation: { type: 'active', versionNumber: 3 }, versions: [] },
@@ -172,8 +172,8 @@ describe('pipeline manifest', () => {
 
   test('a pipeline without an active version says so', async () => {
     const { fetch } = fakeFetch((req) =>
-      req.path === '/api/pipelines'
-        ? { body: [alpha()] }
+      onPath(req, '/api/pipelines')
+        ? { body: slice([alpha()]) }
         : { body: { activation: null, versions: [] } },
     );
     expect((await pl(['pipeline', 'manifest', 'alpha'], { fetch })).stderr).toContain(
@@ -224,7 +224,7 @@ describe('pipeline reliability', () => {
   });
   const fake = (body: unknown) =>
     fakeFetch((req) =>
-      req.path.includes('/reliability') ? { body } : { body: [alpha()] },
+      req.path.includes('/reliability') ? { body } : { body: slice([alpha()]) },
     );
 
   test('states the window, the no-reason rate and each step', async () => {
@@ -288,7 +288,9 @@ describe('pipeline health', () => {
       ],
     });
     const { fetch } = fakeFetch((req) =>
-      req.path === '/api/pipelines' ? { body: [alpha({ health: h })] } : { body: h },
+      onPath(req, '/api/pipelines')
+        ? { body: slice([alpha({ health: h })]) }
+        : { body: h },
     );
 
     const out = await pl(['pipeline', 'health', 'alpha'], { fetch });
@@ -319,7 +321,7 @@ describe('pipeline disable and enable', () => {
 
   test('disable sends the reason and --until from now; the reason is required', async () => {
     const { fetch, requests } = fakeFetch((req) =>
-      req.method === 'POST' ? { body: disabled } : { body: [alpha()] },
+      req.method === 'POST' ? { body: disabled } : { body: slice([alpha()]) },
     );
     const result = await pl(
       ['pipeline', 'disable', 'alpha', '--reason', disabled.reason, '--until', '30d'],
@@ -355,7 +357,9 @@ describe('pipeline disable and enable', () => {
   test('list and health say Disabled, why, by whom and until when', async () => {
     const pipeline = alpha({ health: health({ status: 'Disabled', disabled }) });
     const { fetch } = fakeFetch((req) =>
-      req.path === '/api/pipelines' ? { body: [pipeline] } : { body: pipeline.health },
+      onPath(req, '/api/pipelines')
+        ? { body: slice([pipeline]) }
+        : { body: pipeline.health },
     );
     const list = await pl(['pipeline', 'list'], { fetch });
     expect(list.stdout).toContain('DISABLED');
@@ -368,8 +372,8 @@ describe('pipeline disable and enable', () => {
 
   test('enable reports what was skipped and points at --push', async () => {
     const { fetch, requests } = fakeFetch((req) =>
-      req.path === '/api/pipelines'
-        ? { body: [alpha()] }
+      onPath(req, '/api/pipelines')
+        ? { body: slice([alpha()]) }
         : req.method === 'POST'
           ? { body: null }
           : { body: health({ status: 'Disabled', disabled }) },
@@ -385,10 +389,10 @@ describe('pipeline disable and enable', () => {
 
   test('disable-history lists who did what', async () => {
     const { fetch } = fakeFetch((req) =>
-      req.path === '/api/pipelines'
-        ? { body: [alpha()] }
+      onPath(req, '/api/pipelines')
+        ? { body: slice([alpha()]) }
         : {
-            body: [
+            body: slice([
               {
                 change: 'enabled',
                 by: 'enable-at',
@@ -405,7 +409,7 @@ describe('pipeline disable and enable', () => {
                 enableAt: disabled.enableAt,
                 skippedCount: null,
               },
-            ],
+            ]),
           },
     );
     const result = await pl(['pipeline', 'disable-history', 'alpha'], { fetch });

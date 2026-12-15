@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { globalsLast, parseArgs, unknownOptions } from '../src/args';
-import { fakeFetch, pl } from './helpers';
+import { fakeFetch, pl, slice } from './helpers';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -113,7 +113,7 @@ describe('runner', () => {
   });
 
   test('without an instance a command asks for one and sends nothing', async () => {
-    const { fetch, requests } = fakeFetch(() => ({ body: [] }));
+    const { fetch, requests } = fakeFetch(() => ({ body: slice([]) }));
     const result = await pl(['pipeline', 'list'], {
       fetch,
       home: mkdtempSync(join(tmpdir(), 'pl-test-')),
@@ -126,7 +126,7 @@ describe('runner', () => {
   });
 
   test('--token and PIPELINES_API_URL decide the request; --verbose logs it', async () => {
-    const { fetch, requests } = fakeFetch(() => ({ body: [] }));
+    const { fetch, requests } = fakeFetch(() => ({ body: slice([]) }));
     const result = await pl(['pipeline', 'list', '--token', 't0k', '--verbose'], {
       fetch,
       env: { PIPELINES_API_URL: 'https://beta.example/' },
@@ -142,7 +142,7 @@ describe('runner', () => {
 
 describe('a closed stdout', () => {
   test('ends the command quietly, as `pl … | head` expects', async () => {
-    const { fetch } = fakeFetch(() => ({ body: [] }));
+    const { fetch } = fakeFetch(() => ({ body: slice([]) }));
     const closed = Object.assign(new Error('EPIPE: broken pipe, write'), {
       code: 'EPIPE',
     });

@@ -13,6 +13,11 @@ generated operations: callers pass the client as `client` to each one.
   stream throws `ApiError`, a lost connection its error; reconnecting is the caller's. `reloadsAll`
   is true for `hello` and `resync` (nothing is replayed: reload what is shown), `isNotice` for the
   rest but `ping`.
+- `pageAll(fetchPage, { limit?, key? })` and `readAll(...)`: every item of a `@paged` list (a slice
+  `{ items, offset, limit, totalCount }`), page after page, each item once by its `id` (or `key`),
+  as `pageAll` in `@olivervea/typespec-csharp/paging` does. `fetchPage` gets `{ offset, limit? }` to
+  spread into the operation's query and answers the slice or the Hey API result holding it (its
+  `error` is thrown).
 
 It is no package of its own: `@olve/client` is a path alias in the frontend's and `src/cli`'s
 `tsconfig.json` (and the frontend's `vite.config.ts`), like `@olve/api`. `src/cli`'s prettier and

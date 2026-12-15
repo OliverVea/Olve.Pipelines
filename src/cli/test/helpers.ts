@@ -168,3 +168,15 @@ export const health = (overrides: Partial<PipelineHealth> = {}): PipelineHealth 
   pending: null,
   ...overrides,
 });
+
+/** A `@paged` operation's answer holding all of `items`. */
+export const slice = <T>(items: T[], offset = 0, totalCount = offset + items.length) => ({
+  items,
+  offset,
+  limit: Math.max(items.length, 1),
+  totalCount,
+});
+
+/** Whether the request is for `path`, whatever its query (paged lists send their offset and limit). */
+export const onPath = (req: Pick<Recorded, 'path'>, path: string) =>
+  req.path.split('?')[0] === path;

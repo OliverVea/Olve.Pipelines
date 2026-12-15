@@ -14,6 +14,7 @@ import {
   type ActiveAttempt,
   type CriticalPathReport,
 } from '@olve/api';
+import { readAll } from '@olve/client';
 import {
   sharedStyles,
   headerStyles,
@@ -146,9 +147,9 @@ export class PipelineHeader extends LitElement {
         .then((r) => r.data)
         .catch(() => null),
       overview
-        ? secretsList({ client: api, path })
-            .then((r) => r.data)
-            .catch(() => null)
+        ? readAll((page) => secretsList({ client: api, path, query: page }), {
+            limit: 500,
+          }).catch(() => null)
         : null, // needs auth
       overview
         ? runsCriticalPath({ client: api, path })
@@ -156,9 +157,11 @@ export class PipelineHeader extends LitElement {
             .catch(() => null)
         : null,
       overview
-        ? attemptsList({ client: api, query: { status: 'waiting' } })
-            .then((r) => r.data)
-            .catch(() => null)
+        ? readAll(
+            (page) =>
+              attemptsList({ client: api, query: { status: 'waiting', ...page } }),
+            { limit: 500 },
+          ).catch(() => null)
         : null,
     ]);
     this._waiting = (waiting ?? []).filter(

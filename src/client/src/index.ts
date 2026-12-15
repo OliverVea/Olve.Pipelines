@@ -12,3 +12,11 @@ export {
   reloadsAll,
   type ChangeNotice,
 } from './streams';
+export {
+  pageAll,
+  readAll,
+  type PageAllOptions,
+  type PageRequest,
+  type PageResult,
+  type Slice,
+} from './paging';

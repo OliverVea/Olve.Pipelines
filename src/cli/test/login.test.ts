@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { codeChallenge } from '../src/auth/oidc';
 import { saveProfile } from '../src/profiles';
-import { fakeFetch, pl } from './helpers';
+import { fakeFetch, pl, slice } from './helpers';
 
 const API = 'https://pl.example';
 const ID = 'https://id.example';
@@ -36,7 +36,7 @@ function provider(
     if (req.url === `${API}/api/pipelines`)
       return req.headers.has('Authorization')
         ? { status: 500, body: {} }
-        : { status: options.anonymous ?? 401, body: [] };
+        : { status: options.anonymous ?? 401, body: slice([]) };
     if (req.url === `${ID}/.well-known/openid-configuration`)
       return {
         body: {
@@ -161,7 +161,7 @@ describe('pl login --device', () => {
 
     expect(out.code).toBe(0);
     expect(saved(home).profiles.beta.shared).toBeUndefined();
-    const { fetch, requests } = fakeFetch(() => ({ body: [] }));
+    const { fetch, requests } = fakeFetch(() => ({ body: slice([]) }));
     await pl(['pipeline', 'list', '--profile', 'beta'], { fetch, home });
     expect(requests[0]!.headers.get('Authorization')).toBe('Bearer access-1');
   });

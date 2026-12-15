@@ -9,6 +9,7 @@ import {
   type PipelineBinding,
   type PipelineBindingStatus,
 } from '@olve/api';
+import { readAll } from '@olve/client';
 import { api, errorMessages } from '../api/client.js';
 import { sharedStyles, navClick, shortSha, secretsPath } from '../styles/ui.js';
 import { LiveController, forPipeline } from '../api/events.js';
@@ -126,9 +127,15 @@ export class PipelineBindingView extends LitElement {
         bindingsStatus({ client: api, path })
           .then((r) => r.data)
           .catch(() => null),
-        secretsList({ client: api, path: { pipelineId: this.pipelineId } })
-          .then((r) => r.data)
-          .catch(() => null),
+        readAll(
+          (page) =>
+            secretsList({
+              client: api,
+              path: { pipelineId: this.pipelineId },
+              query: page,
+            }),
+          { limit: 500 },
+        ).catch(() => null),
       ]);
       this._binding = binding;
       this._status = status ?? null;

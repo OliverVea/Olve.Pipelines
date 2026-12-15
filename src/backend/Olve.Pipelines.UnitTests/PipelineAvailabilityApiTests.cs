@@ -46,7 +46,7 @@ public class PipelineAvailabilityApiTests
 
     private static async Task<IReadOnlyList<Contract.PipelineAvailabilityEvent>> History(SchedulerScenario s) =>
         ((Contract.PipelinesAvailabilityResponse.Ok)await new GetPipelineAvailabilityHandler(s.D.PipelineService, s.D.AvailabilityService)
-            .HandleAsync(new Contract.PipelinesAvailabilityRequest(s.Pipeline.Id.Value.Value), default)).Body;
+            .HandleAsync(new Contract.PipelinesAvailabilityRequest(s.Pipeline.Id.Value.Value, new Olve.Utilities.Paginations.OffsetPagination(0, 100)), default)).Body.Items;
 
     private static string Message(Contract.PipelinesDisableResponse response) => response switch
     {

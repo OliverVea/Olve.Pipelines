@@ -1,6 +1,7 @@
 import { pipelinesList, type Pipeline } from '@olve/api';
 import type { Client } from '@olve/api/client';
 import { call } from './api';
+import { readEvery } from './paging';
 import { CliError, UsageError } from './errors';
 
 /** `<pipeline>#<run>[/<step>[@<attempt>][/<path>]]`; a CI run is `<pipeline>#ci<run>…`. */
@@ -137,7 +138,9 @@ export async function resolvePipeline(
   text: string,
 ): Promise<ResolvedPipeline> {
   if (guid.test(text)) return { id: text.toLowerCase(), label: text };
-  const all = await call(pipelinesList({ client: api }));
+  const all = await readEvery((page) =>
+    call(pipelinesList({ client: api, query: page })),
+  );
   return { id: matchPipeline(all, text).id, label: text };
 }
 

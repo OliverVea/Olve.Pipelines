@@ -3,6 +3,7 @@ using Olve.Pipelines.Pipelines.Configs;
 using Olve.Pipelines.Shared.Problems;
 using Olve.TypeSpec;
 using Contract = Olve.Pipelines.Api;
+using Olve.Utilities.Paginations;
 
 namespace Olve.Pipelines.Kubernetes.Api;
 
@@ -14,7 +15,7 @@ public sealed class ListSecretsHandler(PipelineSecretService secrets) : Contract
         var result = await secrets.ListAsync(PipelineViews.PipelineId(request.PipelineId), cancellationToken);
         if (result.TryPickProblems(out var problems, out var list))
             return new Contract.SecretsListResponse.NotFound(ApiProblems.Of([.. problems]));
-        return new Contract.SecretsListResponse.Ok([.. list.Select(SecretViews.ToApi)]);
+        return new Contract.SecretsListResponse.Ok(list.OrderBy(s => s.Name, StringComparer.Ordinal).Paginate(request.Pagination).Map(SecretViews.ToApi));
     }
 }
 
@@ -102,6 +103,7 @@ public static class SecretViews
 {
     public static Contract.PipelineSecret ToApi(PipelineSecretInfo s) => new()
     {
+        Id = s.Name,
         Name = s.Name,
         Description = s.Description,
         DeclaredBy = s.DeclaredBy,

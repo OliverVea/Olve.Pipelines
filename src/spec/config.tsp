@@ -1,13 +1,18 @@
 import "@typespec/http";
+import "@olivervea/typespec-csharp";
 import "./errors.tsp";
 import "./pipelines.tsp";
 
 using Http;
+using Olve.CSharp;
 
 namespace Pipelines;
 
 /** One saved config document, without its content (`config #number`). */
 model ConfigSnapshotSummary {
+  /** The snapshot's id: its number. */
+  id: int32;
+
   number: int32;
   author: string;
   createdAt: utcDateTime;
@@ -70,9 +75,10 @@ interface Config {
   @summary("Save the config document")
   @put set(@path @format("uuid") pipelineId: string, @body body: SetConfig): ConfigSaveResult | NotFound | BadRequest | Conflict;
 
-  /** Every snapshot, newest first. */
+  /** The snapshots, newest first (by number): `limit` items (100 when left out, at most 500) from `offset` (default 0). */
   @summary("List config snapshots")
-  @get @route("history") history(@path @format("uuid") pipelineId: string): ConfigSnapshotSummary[] | NotFound;
+  @paged(#{ defaultLimit: 100, maxLimit: 500 })
+  @get @route("history") history(@path @format("uuid") pipelineId: string): Slice<ConfigSnapshotSummary> | NotFound | BadRequest;
 
   /** Saves snapshot `snapshot`'s content again as the newest. */
   @summary("Roll back the config")

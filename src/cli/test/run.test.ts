@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { Pipeline, Run } from '@olve/api';
 import { coerce } from '../src/input';
-import { ID, fakeFetch, health, pl } from './helpers';
+import { ID, fakeFetch, health, pl, slice, onPath } from './helpers';
 
 const alpha = {
   id: ID,
@@ -109,7 +109,7 @@ const run = (overrides: Partial<Run> = {}): Run => ({
 describe('trigger', () => {
   test('types --field values by the active version and prints the address', async () => {
     const { fetch, requests } = fakeFetch((req) => {
-      if (req.path === '/api/pipelines') return { body: [alpha] };
+      if (onPath(req, '/api/pipelines')) return { body: slice([alpha]) };
       if (req.path === `/api/pipelines/${ID}/versions`)
         return {
           body: {
@@ -161,8 +161,8 @@ describe('trigger', () => {
 
   test('a queued start says so; a bad field is a problem before anything is sent', async () => {
     const { fetch, requests } = fakeFetch((req) =>
-      req.path === '/api/pipelines'
-        ? { body: [alpha] }
+      onPath(req, '/api/pipelines')
+        ? { body: slice([alpha]) }
         : { body: { outcome: 'queued', run: null } },
     );
     const queued = await pl(['trigger', ID, '--input', '{"sha":"abc"}'], { fetch });
@@ -189,7 +189,7 @@ describe('trigger', () => {
 describe('run get and list', () => {
   test('get renders the run and its stages', async () => {
     const { fetch } = fakeFetch((req) =>
-      req.path === '/api/pipelines' ? { body: [alpha] } : { body: run() },
+      onPath(req, '/api/pipelines') ? { body: slice([alpha]) } : { body: run() },
     );
     const result = await pl(['run', 'get', 'alpha#15'], { fetch });
     expect(result.code).toBe(0);
@@ -234,8 +234,8 @@ describe('run get and list', () => {
       commitsError: null,
     };
     const { fetch } = fakeFetch((req) =>
-      req.path === '/api/pipelines'
-        ? { body: [alpha] }
+      onPath(req, '/api/pipelines')
+        ? { body: slice([alpha]) }
         : req.path.includes('/runs/changes?')
           ? { body: { items: [changes] } }
           : { body: run({ origin: { ...run().origin, startedBy: 'oliver' } }) },
@@ -261,7 +261,7 @@ describe('run get and list', () => {
     const step = { ...base.stages[0]!.steps[0]!, blocked: false, reason: null, links };
     const body = { ...base, stages: [{ ...base.stages[0]!, steps: [step] }] };
     const { fetch } = fakeFetch((req) =>
-      req.path === '/api/pipelines' ? { body: [alpha] } : { body },
+      onPath(req, '/api/pipelines') ? { body: slice([alpha]) } : { body },
     );
     const result = await pl(['run', 'get', 'alpha#15'], { fetch });
     const line = result.stdout.split('\n').find((l) => l.startsWith(`  ${step.name} `))!;
@@ -298,7 +298,7 @@ describe('run get and list', () => {
     };
     const body = { ...base, stages: [{ ...base.stages[0]!, steps: [step] }] };
     const { fetch } = fakeFetch((req) =>
-      req.path === '/api/pipelines' ? { body: [alpha] } : { body },
+      onPath(req, '/api/pipelines') ? { body: slice([alpha]) } : { body },
     );
     const result = await pl(['run', 'get', 'alpha#15'], { fetch });
     const lines = result.stdout.split('\n');
@@ -314,20 +314,20 @@ describe('run get and list', () => {
 
   test('list pages with offset and limit', async () => {
     const { fetch, requests } = fakeFetch((req) =>
-      req.path === '/api/pipelines'
-        ? { body: [alpha] }
-        : { body: { items: [run()], offset: 20, limit: 20, total: 41 } },
+      onPath(req, '/api/pipelines')
+        ? { body: slice([alpha]) }
+        : { body: { items: [run()], offset: 20, limit: 20, totalCount: 41 } },
     );
     const result = await pl(['run', 'list', 'alpha', '--page', '1'], { fetch });
     expect(result.code).toBe(0);
     expect(requests.at(-1)!.path).toBe(`/api/pipelines/${ID}/runs?offset=20&limit=20`);
     expect(result.stdout).toContain('#15');
-    expect(result.stdout).toContain('page 1 · 1 of 41 run(s)');
+    expect(result.stdout).toContain('21-21 of 41 run(s) · next: --offset 21');
   });
 
   test('continue sends only the changed fields, typed by the pinned version', async () => {
     const { fetch, requests } = fakeFetch((req) => {
-      if (req.path === '/api/pipelines') return { body: [alpha] };
+      if (onPath(req, '/api/pipelines')) return { body: slice([alpha]) };
       if (req.path === `/api/pipelines/${ID}/versions/4`)
         return {
           body: {
@@ -368,7 +368,7 @@ describe('input answer', () => {
       },
     };
     const { fetch, requests } = fakeFetch((req) => {
-      if (req.path === '/api/pipelines') return { body: [alpha] };
+      if (onPath(req, '/api/pipelines')) return { body: slice([alpha]) };
       if (req.path === `/api/pipelines/${ID}/runs/15`) return { body: run() };
       if (req.path === `/api/pipelines/${ID}/versions/4`)
         return {

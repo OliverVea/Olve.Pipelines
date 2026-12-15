@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fakeFetch, pl } from './helpers';
+import { fakeFetch, pl, slice, onPath } from './helpers';
 
 const API = 'https://pipelines-beta.example';
 const CENTRAL = 'https://auth-beta.ovea.pro/dex';
@@ -52,9 +52,9 @@ function central() {
           expires_in: 3600,
         },
       };
-    if (req.path === '/api/pipelines' && !req.headers.get('authorization'))
+    if (onPath(req, '/api/pipelines') && !req.headers.get('authorization'))
       return { status: 401, body: {} };
-    if (req.path === '/api/pipelines') return { body: [] };
+    if (onPath(req, '/api/pipelines')) return { body: slice([]) };
     return { status: 404, body: {} };
   });
 }

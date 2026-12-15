@@ -25,6 +25,13 @@ import { call } from '../api';
 import { CliError } from '../errors';
 import { short, time } from '../format';
 import { table } from '../output';
+import {
+  PAGING_FLAGS,
+  PAGING_OPTIONS,
+  pageFooter,
+  pagingHelp,
+  readPaged,
+} from '../paging';
 import type { Command } from '../registry';
 
 export function describeActivation(
@@ -135,12 +142,17 @@ export const pipelineCommands: Command[] = [
   {
     noun: 'pipeline',
     verb: 'list',
-    flags: ['summaries'],
+    options: [...PAGING_OPTIONS],
+    flags: ['summaries', ...PAGING_FLAGS],
     summary:
       'List pipelines with health, last run, active version, running/held runs and blocked steps',
-    detail: `pl pipeline list [--summaries]
+    detail: `pl pipeline list [--summaries] [--limit <n>] [--offset <n>] [--all]
 
   --summaries   Also show the bound repo and description
+${pagingHelp('Pipelines', 100)}
+
+The API answers pipelines by id (a name follows the manifest, so it can change); each page is
+shown by name.
 
 Status is computed over runs (cancelled/superseded runs ignored; skipped steps are not faults):
   Healthy              nothing running; the latest settled run succeeded
@@ -152,10 +164,14 @@ Status is computed over runs (cancelled/superseded runs ignored; skipped steps a
 A DISABLED column shows why, by whom and until when, while any pipeline is disabled.
 Details: \`pl pipeline health <pipeline>\`.`,
     async run(ctx) {
-      const pipelines = await call(pipelinesList({ client: ctx.api }));
+      const { slice } = await readPaged(ctx.args, (page) =>
+        call(pipelinesList({ client: ctx.api, query: page })),
+      );
+      // The API orders by id (a name can change); shown by name.
+      const pipelines = [...slice.items].sort((a, b) => a.name.localeCompare(b.name));
       const detailed = ctx.args.flag('summaries');
       const anyDisabled = pipelines.some((p) => p.health.disabled);
-      ctx.out.emit(pipelines, () => {
+      ctx.out.emit(slice, () => {
         const headers = [
           'ID',
           'NAME',
@@ -187,6 +203,8 @@ Details: \`pl pipeline health <pipeline>\`.`,
         ctx.out.lines(
           table(detailed ? [...allHeaders, 'REPO', 'DESCRIPTION'] : allHeaders, rows),
         );
+        const footer = pageFooter(slice, 'pipeline(s)');
+        if (footer) ctx.out.line(footer);
       });
     },
   },
@@ -513,16 +531,29 @@ Details: \`pl pipeline health <pipeline>\`.`,
     noun: 'pipeline',
     verb: 'disable-history',
     operands: 1,
+    options: [...PAGING_OPTIONS],
+    flags: [...PAGING_FLAGS],
     summary: 'Every disable and enable of a pipeline: who, when, why',
-    detail: 'pl pipeline disable-history <pipeline>   (newest first)',
+    detail: `pl pipeline disable-history <pipeline> [--limit <n>] [--offset <n>] [--all]   (newest first)
+
+${pagingHelp('Changes', 100)}`,
     async run(ctx) {
       const { id } = await resolvePipeline(ctx.api, ctx.args.operand(0)!);
-      const events = await call(
-        pipelinesAvailability({ client: ctx.api, path: { pipelineId: id } }),
+      const { slice } = await readPaged(ctx.args, (page) =>
+        call(
+          pipelinesAvailability({
+            client: ctx.api,
+            path: { pipelineId: id },
+            query: page,
+          }),
+        ),
       );
-      ctx.out.emit(events, () => {
+      const events = slice.items;
+      ctx.out.emit(slice, () => {
         if (!events.length) {
-          ctx.out.line('Never disabled.');
+          ctx.out.line(
+            slice.totalCount ? pageFooter(slice, 'change(s)', true) : 'Never disabled.',
+          );
           return;
         }
         ctx.out.lines(
@@ -538,6 +569,8 @@ Details: \`pl pipeline health <pipeline>\`.`,
             ]),
           ),
         );
+        const footer = pageFooter(slice, 'change(s)');
+        if (footer) ctx.out.line(footer);
       });
     },
   },

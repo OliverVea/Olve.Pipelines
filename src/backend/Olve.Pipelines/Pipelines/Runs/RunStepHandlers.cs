@@ -7,6 +7,7 @@ using Olve.Pipelines.Shared.Problems;
 using Olve.Pipelines.Streaming;
 using Olve.TypeSpec;
 using Contract = Olve.Pipelines.Api;
+using Olve.Utilities.Paginations;
 
 namespace Olve.Pipelines.Pipelines.Runs;
 
@@ -18,7 +19,9 @@ public sealed class ListStepAttemptsHandler(RunService runs, AttemptService atte
         var id = PipelineViews.PipelineId(request.PipelineId);
         return Task.FromResult<Contract.RunStepsAttemptsResponse>(RunViews.Find(runs, id, request.Number).TryPickProblems(out var problems, out var run)
             ? new Contract.RunStepsAttemptsResponse.NotFound(ApiProblems.Of([.. problems]))
-            : new Contract.RunStepsAttemptsResponse.Ok([.. attempts.ListForStep(run.Id, request.Step).Select(RunViews.ToApi)]));
+            : new Contract.RunStepsAttemptsResponse.Ok(attempts.ListForStep(run.Id, request.Step)
+                .OrderBy(a => a.Number).ThenBy(a => a.Id)
+                .Paginate(request.Pagination).Map(RunViews.ToApi)));
     }
 }
 

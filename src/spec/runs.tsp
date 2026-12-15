@@ -1,9 +1,11 @@
 import "@typespec/http";
+import "@olivervea/typespec-csharp";
 import "./errors.tsp";
 import "./events.tsp";
 import "./pipelines.tsp";
 
 using Http;
+using Olve.CSharp;
 using SSE;
 
 namespace Pipelines;
@@ -136,14 +138,6 @@ model RunChanges {
 /** The changes of a range of runs, newest first. */
 model RunChangesList {
   items: RunChanges[];
-}
-
-/** Runs of a pipeline, newest first: `items` are the `limit` runs from `offset` out of `total`. */
-model RunList {
-  items: RunSummary[];
-  offset: int32;
-  limit: int32;
-  total: int32;
 }
 
 /** One barrier stage of the pinned plan, with the `when` conditions enclosing it (all must match). */
@@ -387,6 +381,9 @@ model Attempt {
 
 /** An attempt that is waiting, scheduled or in progress, by address. */
 model ActiveAttempt {
+  /** The attempt's id. */
+  @format("uuid") id: string;
+
   @format("uuid") pipelineId: string;
   pipelineName: string;
   run: int32;
@@ -534,14 +531,13 @@ model CriticalPathSkip {
 @tag("Runs")
 @route("/api/pipelines/{pipelineId}/runs")
 interface Runs {
-  /** Runs of the pipeline, newest first; with `pushSha`, only the runs a push trigger started for a branch head starting with it. */
+  /** Runs of the pipeline, newest first (by number); with `pushSha`, only the runs a push trigger started for a branch head starting with it: `limit` items (50 when left out, at most 500) from `offset` (default 0). */
   @summary("List runs")
+  @paged(#{ defaultLimit: 50, maxLimit: 500 })
   @get list(
     @path @format("uuid") pipelineId: string,
-    @query offset?: int32,
-    @query limit?: int32,
     @query pushSha?: string,
-  ): RunList | NotFound;
+  ): Slice<RunSummary> | NotFound | BadRequest;
 
   /**
    * Starts a manual run; the body is the pipeline input, validated against the input model. Invalid input lists
@@ -605,23 +601,27 @@ interface Runs {
     @body body: ContinueRun,
   ): Run | NotFound | BadRequest | Conflict | ServiceUnavailable;
 
+  /** The run's attempts, by step and number (then id): `limit` items (100 when left out, at most 500) from `offset` (default 0). */
   @summary("List a run's attempts")
+  @paged(#{ defaultLimit: 100, maxLimit: 500 })
   @get @route("{number}/attempts") attempts(
     @path @format("uuid") pipelineId: string,
     @path number: int32,
-  ): Attempt[] | NotFound;
+  ): Slice<Attempt> | NotFound | BadRequest;
 }
 
 /** `step` is a step's name or a matrix cell's (`build-cli[os=linux,arch=x64]`, URL-encoded). */
 @tag("Steps")
 @route("/api/pipelines/{pipelineId}/runs/{number}/steps/{step}")
 interface RunSteps {
+  /** The step's attempts in the run, by number (then id): `limit` items (100 when left out, at most 500) from `offset` (default 0). */
   @summary("List a step's attempts in a run")
+  @paged(#{ defaultLimit: 100, maxLimit: 500 })
   @get @route("attempts") attempts(
     @path @format("uuid") pipelineId: string,
     @path number: int32,
     @path step: string,
-  ): Attempt[] | NotFound;
+  ): Slice<Attempt> | NotFound | BadRequest;
 
   /** A new attempt of the step on the run's pinned version and pool. A matrix step's name reruns every cell and returns the first cell's attempt. */
   @summary("Rerun a step")
@@ -709,7 +709,8 @@ interface RunSteps {
 @tag("Attempts")
 @route("/api/attempts")
 interface Attempts {
-  /** What is running (or waiting for input) across pipelines, oldest first. */
+  /** What is running (or waiting for input) across pipelines, oldest first (by creation, then id): `limit` items (100 when left out, at most 500) from `offset` (default 0). */
   @summary("List running attempts")
-  @get list(@query status?: AttemptFilter): ActiveAttempt[];
+  @paged(#{ defaultLimit: 100, maxLimit: 500 })
+  @get list(@query status?: AttemptFilter): Slice<ActiveAttempt> | BadRequest;
 }

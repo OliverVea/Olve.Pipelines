@@ -6,7 +6,7 @@
       "name": "olve-pipelines-spec",
       "devDependencies": {
         "@hey-api/openapi-ts": "0.99.0",
-        "@olivervea/typespec-csharp": "0.65.1",
+        "@olivervea/typespec-csharp": "0.66.0",
         "@typespec/compiler": "1.18.0",
         "@typespec/events": "0.88.0",
         "@typespec/http": "1.18.0",
@@ -57,7 +57,7 @@
 
     "@lukeed/ms": ["@lukeed/ms@2.0.2", "", {}, "sha512-9I2Zn6+NJLfaGoz9jN3lpwDgAYvfGeNYdbAIjJOqzs4Tpc+VU3Jqq4IofSUBKajiDS8k9fZIg18/z13mpk1bsA=="],
 
-    "@olivervea/typespec-csharp": ["@olivervea/typespec-csharp@0.65.1", "", { "peerDependencies": { "@typespec/compiler": "^1.16.0", "@typespec/events": "^0.86.0", "@typespec/http": "^1.16.0", "@typespec/streams": "^0.86.0" } }, "sha512-iW/4UYB+84aa9V4zmDiMO3dKToZtpBlyeMzXnLFa/M5ryWPcXDcGAXbE3IPuF93TZ3N9p2RW0jFV3dVHvA6d2g=="],
+    "@olivervea/typespec-csharp": ["@olivervea/typespec-csharp@0.66.0", "", { "peerDependencies": { "@typespec/compiler": "^1.16.0", "@typespec/events": "^0.86.0", "@typespec/http": "^1.16.0", "@typespec/openapi": "^1.16.0", "@typespec/streams": "^0.86.0" } }, "sha512-XG11xXrXMm15MUxVB4xcNlpZZz2cCPH0c+IFHajqKpv24iem2pw82mOyYFv6pOb6Ygw3sej4VZ3GwwEK7Y2VoQ=="],
 
     "@scalar/helpers": ["@scalar/helpers@0.16.4", "", {}, "sha512-9eILWzUcAkHEuYMMvijpSIy69t+Vkq+NudLB/7lgARFTWqXfQpIxW1L3VH7ogKyRie5+E4CNZ3PSvlw6IIfLGw=="],
 

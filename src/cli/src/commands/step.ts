@@ -19,6 +19,14 @@ import { call, downloadStepFile } from '../api';
 import { CliError, describe } from '../errors';
 import { duration, indented, time, withoutEnvelope } from '../format';
 import { table } from '../output';
+import {
+  PAGING_FLAGS,
+  PAGING_OPTIONS,
+  pageFooter,
+  pagingHelp,
+  readEvery,
+  readPaged,
+} from '../paging';
 import type { Command, CommandContext } from '../registry';
 
 export const isActive = (a: Attempt) =>
@@ -42,16 +50,26 @@ export const printBlocked = (ctx: CommandContext, blocked: string[]) =>
 async function toggleBlock(ctx: CommandContext, block: boolean): Promise<void> {
   const ref = parseStepRef(ctx.args.operand(0)!);
   const { id } = await resolvePipeline(ctx.api, ref.pipeline);
-  const blocked = await call(
+  const change = await call(
     (block ? stepsBlock : stepsUnblock)({
       client: ctx.api,
       path: { pipelineId: id, step: ref.step },
     }),
   );
-  ctx.out.emit(blocked, () => {
-    ctx.out.line(`${block ? 'blocked' : 'unblocked'} ${ref.pipeline}/${ref.step}`);
-    printBlocked(ctx, blocked);
-  });
+  if (ctx.out.json) {
+    ctx.out.emit(change, () => {});
+    return;
+  }
+  const blocked = await readEvery((page) =>
+    call(stepsBlocked({ client: ctx.api, path: { pipelineId: id }, query: page })),
+  );
+  ctx.out.line(
+    `${change.blocked ? 'blocked' : 'unblocked'} ${ref.pipeline}/${change.step}`,
+  );
+  printBlocked(
+    ctx,
+    blocked.map((b) => b.step),
+  );
 }
 
 export const stepCommands: Command[] = [
@@ -216,7 +234,9 @@ pl step file <pipeline>#<run>/<step>[@<attempt>]/<path> [-o <file>]
       let printed = '';
       for (;;) {
         if (attempt === undefined) {
-          const attempts = await call(runStepsAttempts({ client: ctx.api, path }));
+          const attempts = await readEvery((page) =>
+            call(runStepsAttempts({ client: ctx.api, path, query: page })),
+          );
           attempt = (
             addr.address.attempt !== undefined
               ? attempts.find((a) => a.number === addr.address.attempt)
@@ -334,30 +354,30 @@ pl step file <pipeline>#<run>/<step>[@<attempt>]/<path> [-o <file>]
     noun: 'step',
     verb: 'history',
     operands: 1,
-    options: ['limit'],
+    options: [...PAGING_OPTIONS],
+    flags: [...PAGING_FLAGS],
     summary: "A step's history across runs, with definition-change markers",
-    detail: `pl step history <pipeline>/<step> [--limit <n>]
+    detail: `pl step history <pipeline>/<step> [--limit <n>] [--offset <n>] [--all]
 
-  Newest first. A \`*\` marks the first row after the step's definition changed (its step
-  version differs from the row below).`,
+  Newest first (by run, then attempt). A \`*\` marks the first row after the step's definition
+  changed (its step version differs from the row below).
+
+${pagingHelp('Attempts', 50)}`,
     async run(ctx) {
-      let limit: number | undefined;
-      const limitText = ctx.args.option('limit');
-      if (limitText !== undefined) {
-        limit = Number(limitText);
-        if (!/^\d+$/.test(limitText) || limit < 1)
-          throw new CliError('--limit must be a positive integer.');
-      }
       const ref = parseStepRef(ctx.args.operand(0)!);
       const { id } = await resolvePipeline(ctx.api, ref.pipeline);
-      const items = await call(
-        stepsHistory({
-          client: ctx.api,
-          path: { pipelineId: id, step: ref.step },
-          query: { limit },
-        }),
+      // A new attempt shifts later pages by one; with --all readPaged keeps each attempt once.
+      const { slice } = await readPaged(ctx.args, (page) =>
+        call(
+          stepsHistory({
+            client: ctx.api,
+            path: { pipelineId: id, step: ref.step },
+            query: page,
+          }),
+        ),
       );
-      ctx.out.emit(items, () => {
+      const items = slice.items;
+      ctx.out.emit(slice, () => {
         if (items.length === 0) {
           ctx.out.line(`(no attempts of '${ref.step}')`);
           return;
@@ -384,6 +404,8 @@ pl step file <pipeline>#<run>/<step>[@<attempt>]/<path> [-o <file>]
             ]),
           ),
         );
+        const footer = pageFooter(slice, 'attempt(s)');
+        if (footer) ctx.out.line(footer);
       });
     },
   },
@@ -392,16 +414,27 @@ pl step file <pipeline>#<run>/<step>[@<attempt>]/<path> [-o <file>]
     verb: 'blocked',
     operands: 1,
     summary: "List a pipeline's blocked steps",
-    detail: `pl step blocked <pipeline>
+    options: [...PAGING_OPTIONS],
+    flags: [...PAGING_FLAGS],
+    detail: `pl step blocked <pipeline> [--limit <n>] [--offset <n>] [--all]
 
   Blocks are keyed on step name and survive version switches. A blocked step gets no
-  attempt: a run reaching it is held there until the step is unblocked.`,
+  attempt: a run reaching it is held there until the step is unblocked. Ordered by name.
+
+${pagingHelp('Steps', 100)}`,
     async run(ctx) {
       const { id } = await resolvePipeline(ctx.api, ctx.args.operand(0)!);
-      const blocked = await call(
-        stepsBlocked({ client: ctx.api, path: { pipelineId: id } }),
+      const { slice } = await readPaged(ctx.args, (page) =>
+        call(stepsBlocked({ client: ctx.api, path: { pipelineId: id }, query: page })),
       );
-      ctx.out.emit(blocked, () => printBlocked(ctx, blocked));
+      ctx.out.emit(slice, () => {
+        printBlocked(
+          ctx,
+          slice.items.map((b) => b.step),
+        );
+        const footer = pageFooter(slice, 'blocked step(s)');
+        if (footer) ctx.out.line(footer);
+      });
     },
   },
   {

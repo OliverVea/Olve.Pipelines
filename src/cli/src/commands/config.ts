@@ -12,6 +12,13 @@ import { call } from '../api';
 import { CliError } from '../errors';
 import { time } from '../format';
 import { table, type Output } from '../output';
+import {
+  PAGING_FLAGS,
+  PAGING_OPTIONS,
+  pageFooter,
+  pagingHelp,
+  readPaged,
+} from '../paging';
 import type { Command } from '../registry';
 
 function intOption(text: string | undefined, name: string): number | undefined {
@@ -119,15 +126,20 @@ export const configCommands: Command[] = [
   {
     noun: 'config',
     verb: 'history',
+    flags: [...PAGING_FLAGS],
+    options: [...PAGING_OPTIONS],
     operands: 1,
     summary: 'List the config snapshots: number, author, time',
-    detail: 'pl config history <pipeline>',
+    detail: `pl config history <pipeline> [--limit <n>] [--offset <n>] [--all]   (newest first)
+
+${pagingHelp('Snapshots', 100)}`,
     async run(ctx) {
       const { id } = await resolvePipeline(ctx.api, ctx.args.operand(0)!);
-      const snapshots = await call(
-        configHistory({ client: ctx.api, path: { pipelineId: id } }),
+      const { slice } = await readPaged(ctx.args, (page) =>
+        call(configHistory({ client: ctx.api, path: { pipelineId: id }, query: page })),
       );
-      ctx.out.emit(snapshots, () => {
+      const snapshots = slice.items;
+      ctx.out.emit(slice, () => {
         if (snapshots.length === 0) {
           ctx.out.line('(no config saved)');
           return;
@@ -143,6 +155,8 @@ export const configCommands: Command[] = [
             ]),
           ),
         );
+        const footer = pageFooter(slice, 'snapshot(s)');
+        if (footer) ctx.out.line(footer);
       });
     },
   },

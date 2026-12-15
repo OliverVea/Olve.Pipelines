@@ -1,3 +1,4 @@
+using Olve.Utilities.Paginations;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Olve.Pipelines.Configuration;
@@ -30,15 +31,15 @@ public class PullRequestEndpointTests
         return (provider, pipeline.Id);
     }
 
-    private static async Task<Contract.PullList> List(ServiceProvider provider, Id<Pipeline> id, string? state = null, int? offset = null, int? limit = null)
+    private static async Task<Slice<Contract.Pull>> List(ServiceProvider provider, Id<Pipeline> id, string? state = null, int offset = 0, int limit = 50)
     {
         var response = await new ListPullsHandler(provider.GetRequiredService<PipelineService>(), provider.GetRequiredService<PullRequestService>(), provider.GetRequiredService<CiRunViewService>())
-            .HandleAsync(new Contract.CiPullsListRequest(id.Value.Value, state, offset, limit), default);
+            .HandleAsync(new Contract.CiPullsListRequest(id.Value.Value, state, new OffsetPagination(offset, limit)), default);
         return ((Contract.CiPullsListResponse.Ok)response).Body;
     }
 
     [Test]
-    public async Task Open_pull_requests_list_newest_first_and_closed_ones_by_when_they_closed()
+    public async Task Open_and_closed_pull_requests_list_newest_first_by_number_whenever_they_changed()
     {
         var (provider, id) = Build();
         await using var _ = provider;
@@ -53,7 +54,7 @@ public class PullRequestEndpointTests
         var closed = await List(provider, id, "closed");
 
         await Assert.That(open.Items.Select(p => (p.Number, p.Draft, p.Conflict))).IsEquivalentTo([(9, true, false), (7, false, true), (5, false, false)]);
-        await Assert.That(closed.Items.Select(p => (p.Number, p.State))).IsEquivalentTo([(2, Contract.PullState.Merged), (3, Contract.PullState.Closed)]);
+        await Assert.That(closed.Items.Select(p => (p.Id, p.Number, p.State))).IsEquivalentTo([(3, 3, Contract.PullState.Closed), (2, 2, Contract.PullState.Merged)]);
     }
 
     [Test]
@@ -68,7 +69,7 @@ public class PullRequestEndpointTests
         var page = await List(provider, id, offset: 1, limit: 2);
 
         await Assert.That(page.Items.Select(p => p.Number)).IsEquivalentTo([4, 3]);
-        await Assert.That((page.Offset, page.Limit, page.Total)).IsEqualTo((1, 2, 5));
+        await Assert.That((page.Offset, page.Limit, page.TotalCount)).IsEqualTo((1, 2, 5));
     }
 
     [Test]

@@ -4,6 +4,7 @@ using Olve.Pipelines.Pipelines.Triggers;
 using Olve.Pipelines.Shared.Persistence;
 using Olve.TypeSpec;
 using Api = Olve.Pipelines.Api;
+using Olve.Utilities.Paginations;
 
 namespace Olve.Pipelines.Pipelines;
 
@@ -71,7 +72,9 @@ public sealed class GetPipelineAvailabilityHandler(PipelineService pipelines, Pi
     {
         var id = PipelineViews.PipelineId(request.PipelineId);
         return Task.FromResult<Api.PipelinesAvailabilityResponse>(pipelines.TryGet(id, out _)
-            ? new Api.PipelinesAvailabilityResponse.Ok([.. availability.History(id).Select(PipelineViews.ToApi)])
+            ? new Api.PipelinesAvailabilityResponse.Ok(availability.History(id)
+                .OrderByDescending(e => e.At).ThenBy(PipelineViews.AvailabilityId, StringComparer.Ordinal)
+                .Paginate(request.Pagination).Map(PipelineViews.ToApi))
             : new Api.PipelinesAvailabilityResponse.NotFound(PipelineViews.NotFound(id)));
     }
 }

@@ -198,7 +198,8 @@ Health (`pl pipeline list`):
 
 Cancelled and superseded runs are ignored; skipped steps never count as unhealthy.
 
-What's running across all pipelines: `pl attempts` (`GET /api/attempts?status=active`) lists every
+What's running across all pipelines: `pl attempts` (`GET /api/attempts?status=active`, paged: see
+[Lists and paging](#lists-and-paging)) lists every
 waiting, scheduled or in-progress attempt by address (`<pipeline>#<run>/<step>@<attempt>`);
 `pl input list` (`?status=waiting`) only the ones waiting for input.
 
@@ -296,6 +297,37 @@ The numbers have limits:
 
 In the UI, `/pipeline/<id>/reliability` shows the same report for the last 50, 100 or 500 runs. `--json`
 gives the whole report (`GET …/reliability`).
+
+## Lists and paging
+
+Every list the API answers is paged by offset: the request takes `offset` (default 0) and `limit`, and
+the answer is a slice `{ items, offset, limit, totalCount }`. A bad `offset` or `limit` (not an
+integer, negative, a `limit` under 1 or over the list's maximum) is a 400 naming the field and its
+range. In the OpenAPI document each paged operation carries `x-olve-paged` with its limits. Each list
+has a fixed order on fields that never change, ties broken by id, so a page holds the same items until
+the list itself changes; every item has an `id`.
+
+| List | Order | Default / max `limit` |
+|---|---|---|
+| `GET /api/pipelines` | id (a name follows the manifest, so it can change; `pl` and the UI show them by name) | 100 / 500 |
+| `GET /api/attempts?status=active\|waiting` | created, then id | 100 / 500 |
+| `GET /api/environments` | pipeline id, environment, step | 100 / 500 |
+| `GET /api/pipelines/{id}/runs[?pushSha=]` | run number, newest first | 50 / 500 |
+| `GET /api/pipelines/{id}/runs/{n}/attempts`, `…/ci/runs/{n}/attempts` | step, attempt number, then id | 100 / 500 |
+| `GET /api/pipelines/{id}/runs/{n}/steps/{step}/attempts` | attempt number, then id | 100 / 500 |
+| `GET /api/pipelines/{id}/steps/{step}/history` | run number, then attempt number, newest first | 50 / 500 |
+| `GET /api/pipelines/{id}/blocked-steps` | step name | 100 / 500 |
+| `GET /api/pipelines/{id}/availability` | newest first | 100 / 500 |
+| `GET /api/pipelines/{id}/config/history` | snapshot number, newest first | 100 / 500 |
+| `GET /api/pipelines/{id}/secrets` | name | 100 / 500 |
+| `GET /api/pipelines/{id}/ci/pulls?state=open\|closed` | pull request number, newest first | 50 / 500 |
+| `GET /api/pipelines/{id}/environments/{env}/deployments` | start, newest first | 20 / 500 |
+
+A list that changes while it is read page by page shifts its items: one added before the current
+offset pushes the next page's first item back into view, so it comes twice; dedupe by `id`. (One
+removed before the offset pulls an item past the next page's start; read again if that matters.) `pl`'s
+`--all` and the web UI read every page this way. In TypeScript, `pageAll` from
+`@olivervea/typespec-csharp/paging` does it for any generated client.
 
 ## Live events
 

@@ -1,13 +1,33 @@
 import "@typespec/http";
+import "@olivervea/typespec-csharp";
 import "./errors.tsp";
 import "./runs.tsp";
 
 using Http;
+using Olve.CSharp;
 
 namespace Pipelines;
 
+/** A step after a block or unblock: whether runs that reach it are held there. */
+model StepBlock {
+  step: string;
+  blocked: boolean;
+}
+
+/** A blocked step: an operator hold, keyed on the step's name. */
+model BlockedStep {
+  /** The step's name, which is also its id. */
+  id: string;
+
+  /** The step's name. */
+  step: string;
+}
+
 /** One attempt of a step, across runs. `stepVersionChanged` marks the first row after the step's definition changed. */
 model StepHistoryItem {
+  /** The attempt's id. */
+  @format("uuid") id: string;
+
   runNumber: int32;
   runStatus: RunStatus;
   versionNumber: int32;
@@ -111,25 +131,26 @@ model ReliabilityReport {
 @tag("Steps")
 @route("/api/pipelines/{pipelineId}")
 interface Steps {
-  /** The blocked step names: an operator hold, keyed on step name and kept across versions. */
+  /** The blocked steps, by name: an operator hold, keyed on step name and kept across versions. `limit` items (100 when left out, at most 500) from `offset` (default 0). */
   @summary("List blocked steps")
-  @get @route("blocked-steps") blocked(@path @format("uuid") pipelineId: string): string[] | NotFound;
+  @paged(#{ defaultLimit: 100, maxLimit: 500 })
+  @get @route("blocked-steps") blocked(@path @format("uuid") pipelineId: string): Slice<BlockedStep> | NotFound | BadRequest;
 
-  /** Runs that reach the step are held there until it is unblocked. Answers the blocked step names. */
+  /** Runs that reach the step are held there until it is unblocked. Answers the step and that it is blocked; `blocked-steps` lists them all. */
   @summary("Block a step")
-  @post @route("steps/{step}/block") block(@path @format("uuid") pipelineId: string, @path step: string): string[] | NotFound | BadRequest;
+  @post @route("steps/{step}/block") block(@path @format("uuid") pipelineId: string, @path step: string): StepBlock | NotFound | BadRequest;
 
-  /** Held runs resume. Answers the blocked step names. */
+  /** Held runs resume. Answers the step and that it is no longer blocked; `blocked-steps` lists the ones still blocked. */
   @summary("Unblock a step")
-  @post @route("steps/{step}/unblock") unblock(@path @format("uuid") pipelineId: string, @path step: string): string[] | NotFound | BadRequest;
+  @post @route("steps/{step}/unblock") unblock(@path @format("uuid") pipelineId: string, @path step: string): StepBlock | NotFound | BadRequest;
 
-  /** The step's attempts across runs, newest first, with markers where the step's definition changed. */
+  /** The step's attempts across runs, newest first (by run, then attempt, then id), with markers where the step's definition changed: `limit` items (50 when left out, at most 500) from `offset` (default 0). */
   @summary("Get a step's history")
+  @paged(#{ defaultLimit: 50, maxLimit: 500 })
   @get @route("steps/{step}/history") history(
     @path @format("uuid") pipelineId: string,
     @path step: string,
-    @query limit?: int32,
-  ): StepHistoryItem[] | NotFound;
+  ): Slice<StepHistoryItem> | NotFound | BadRequest;
 
   /**
    * `runs` is how many of the latest runs to cover (default 100, at most 500); retention limits how far back they

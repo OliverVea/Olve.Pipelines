@@ -4,6 +4,7 @@ using Olve.Pipelines.Pipelines.Scheduling;
 using Olve.Pipelines.Shared.Problems;
 using Olve.TypeSpec;
 using Contract = Olve.Pipelines.Api;
+using Olve.Utilities.Paginations;
 
 namespace Olve.Pipelines.Pipelines;
 
@@ -14,7 +15,10 @@ public sealed class ListBlockedStepsHandler(PipelineService pipelines, StepBlock
     {
         var id = PipelineViews.PipelineId(request.PipelineId);
         return Task.FromResult<Contract.StepsBlockedResponse>(pipelines.TryGet(id, out _)
-            ? new Contract.StepsBlockedResponse.Ok(blocks.ListBlocked(id))
+            ? new Contract.StepsBlockedResponse.Ok(blocks.ListBlocked(id)
+                .Order(StringComparer.Ordinal)
+                .Paginate(request.Pagination)
+                .Map(step => new Contract.BlockedStep { Id = step, Step = step }))
             : new Contract.StepsBlockedResponse.NotFound(PipelineViews.NotFound(id)));
     }
 }
@@ -65,8 +69,7 @@ public sealed class GetStepHistoryHandler(PipelineService pipelines, RunViewServ
         var id = PipelineViews.PipelineId(request.PipelineId);
         if (!pipelines.TryGet(id, out _))
             return Task.FromResult<Contract.StepsHistoryResponse>(new Contract.StepsHistoryResponse.NotFound(PipelineViews.NotFound(id)));
-        var history = views.History(id, request.Step, Math.Clamp(request.Limit ?? 50, 1, 500));
-        return Task.FromResult<Contract.StepsHistoryResponse>(new Contract.StepsHistoryResponse.Ok([.. history.Select(StepViews.ToApi)]));
+        return Task.FromResult<Contract.StepsHistoryResponse>(views.History(id, request.Step, request.Pagination).Map(StepViews.ToApi));
     }
 }
 
@@ -87,19 +90,20 @@ public sealed class GetStepReliabilityHandler(PipelineService pipelines, StepRel
 
 public static class StepViews
 {
-    public static Result<IReadOnlyList<string>> ChangeBlock(StepBlockService blocks, Id<Pipeline> pipelineId, string step, bool block)
+    public static Result<Contract.StepBlock> ChangeBlock(StepBlockService blocks, Id<Pipeline> pipelineId, string step, bool block)
     {
         if (!ManifestValidator.IsValidStepName(step))
             return ValidationProblem.ForField("step", "'{0}' is not a valid step name.", step);
 
         var changed = block ? blocks.Block(pipelineId, step) : blocks.Unblock(pipelineId, step);
         return changed.TryPickProblems(out var problems)
-            ? Result.Failure<IReadOnlyList<string>>(problems)
-            : Result.Success(blocks.ListBlocked(pipelineId));
+            ? Result.Failure<Contract.StepBlock>(problems)
+            : Result.Success(new Contract.StepBlock { Step = step, Blocked = block });
     }
 
     public static Contract.StepHistoryItem ToApi(StepHistoryItem h) => new()
     {
+        Id = h.AttemptId.Value.Value,
         RunNumber = h.RunNumber,
         RunStatus = PipelineViews.ToApi(h.RunStatus),
         VersionNumber = h.VersionNumber,

@@ -56,9 +56,17 @@ argument), `130` cancelled with Ctrl-C; `pl wait` adds its own (below).
 Global flags: `--json`, `--verbose`/`-v`, `--help`/`-h`. `pl help`, `pl <noun> --help` and
 `pl <command> --help` print the details.
 
+**Lists are paged.** Every list command takes `--limit <n>` (a page's size, at most 500; the
+default is the list's own, 100 unless the command says otherwise), `--offset <n>` (skip the
+first n) and `--all` (read every page; an item that a change shifted onto the next page comes
+once). When a page doesn't show the whole list, a footer says which ones it shows of how many
+and names the next page's `--offset`. `--json` prints the slice as the API answers it:
+`{ items, offset, limit, totalCount }` (with `--all`, every item and `totalCount` their number).
+Reading pages one by one while the list changes, dedupe by `id`.
+
 ```bash
 # pipelines — <pipeline> is an id or a name (quote names with spaces)
-pl pipeline list [--summaries]                         # health, last run, active version, running/held, blocked steps
+pl pipeline list [--summaries] [--limit <n>] [--offset <n>] [--all]   # shown by name: health, last run, active version, running/held, blocked steps
 pl pipeline get <pipeline>
 pl pipeline delete <pipeline>                          # also deletes its binding, runs, K8s Jobs and secrets
 pl pipeline health <pipeline>
@@ -68,11 +76,11 @@ pl pipeline manifest <pipeline> [--version <n>] [--json]
 pl pipeline switch <pipeline> <version> [--cancel-running]   # rollback = an older version
 pl pipeline disable <pipeline> --reason <text> [--until <2027-01-25|timestamp|90m|12h|30d|2w>]   # no new runs start
 pl pipeline enable <pipeline> [--push]                 # --push also runs the branch head, as a push would
-pl pipeline disable-history <pipeline>                 # who disabled and enabled it, when and why
+pl pipeline disable-history <pipeline> [--limit <n>] [--offset <n>] [--all]   # who disabled and enabled it, when and why
 
 # runs. Addresses: <pipeline>#<run>[/<step>[@<attempt>]]; a matrix cell is a step: '<pipeline>#<run>/<step>[os=linux,arch=x64]' (quote it: [...] is a shell glob)
 pl trigger <pipeline> [--input <json|@file|@->] [--field k=v ...]   # prints <pipeline>#<run>
-pl run list <pipeline> [--page <n>] [--page-size <n>]
+pl run list <pipeline> [--limit <n>] [--offset <n>] [--all]   # newest first, 20 a page; --page <n> --page-size <n> still work (offset = page × size)
 pl run get <pipeline>#<run>
 pl run cancel <pipeline>#<run>
 pl run rerun <pipeline>#<run>
@@ -86,20 +94,20 @@ pl step file <pipeline>#<run>/<step>[@<attempt>] <path> [-o <file>]
 pl step logs <pipeline>#<run>/<step>[@<attempt>] [--follow] [--interval <seconds>]
 pl step rerun <pipeline>#<run>/<step>                 # a cell reruns alone; a matrix step's name reruns every cell
 pl step cancel <pipeline>#<run>/<step>                 # the run ends Cancelled once the stage settles; a matrix step's name cancels its cells in flight
-pl step history <pipeline>/<step> [--limit <n>]
+pl step history <pipeline>/<step> [--limit <n>] [--offset <n>] [--all]   # newest first by run, then attempt; 50 a page
 
 # environments: what the deploy steps that declare env put where
-pl env list [--pipeline <pipeline>] [--full]           # what each environment runs now: STATE ok | deploying | unknown, ATTEMPTED a newer attempt that did not succeed
+pl env list [--pipeline <pipeline>] [--full] [--limit <n>] [--offset <n>] [--all]   # what each environment runs now: STATE ok | deploying | unknown, ATTEMPTED a newer attempt that did not succeed
 pl env history <pipeline> <env> [--limit <n>] [--offset <n>] [--all] [--full]   # its deploy attempts, newest first by start, with their OUTCOME; 20 a page (at most 500), the footer names the next --offset, --all reads every page
                                                        # --json leaves out each record's input and output (they can be hundreds of KB); --full includes them
 
 # blocking steps (an operator hold; use sparingly)
-pl step blocked <pipeline>
+pl step blocked <pipeline> [--limit <n>] [--offset <n>] [--all]
 pl step block <pipeline>/<step>                        # a matrix step holds all its cells; a cell can't be blocked
 pl step unblock <pipeline>/<step>
 
 # CI of pull requests. CI runs have numbers of their own: <pipeline>#ci<run>[/<step>[@<attempt>]] (<pipeline>#<run> is a deploy run); <pr> is 12 or #12
-pl ci ls <pipeline> [--closed] [--page <n>] [--page-size <n>]   # PRs with their latest run: status, steps passed, run, commit; draft/conflict/stale
+pl ci ls <pipeline> [--closed] [--limit <n>] [--offset <n>] [--all]   # newest first by number, 20 a page (--page/--page-size still work); PRs with their latest run: status, steps passed, run, commit; draft/conflict/stale
 pl ci show <pipeline> <pr>                             # the PR and every CI run that tested it
 pl ci get <pipeline>#ci<run>                           # what it tested, stages and steps; a reused step names the attempt it reuses
 pl ci cancel <pipeline>#ci<run>
@@ -114,10 +122,10 @@ pl ci queue <pipeline>                                 # the entries in order (s
 pl ci reliability <pipeline> [--runs <n>]              # per CI step: flaky (passed on the same tree and code), reproduced, caught (a later head fixed it), unverified
 
 # what's running (scheduled/in-progress attempts across pipelines)
-pl attempts
+pl attempts [--limit <n>] [--offset <n>] [--all]
 
 # steps waiting for external input: answer (typed by the input's model) or decline
-pl input list
+pl input list [--limit <n>] [--offset <n>] [--all]
 pl input answer <pipeline>#<run>/<step> [--field k=v ...] [--value <json|@file|@->] [--name <input>]
 pl input decline <pipeline>#<run>/<step> [--comment <text>]
 
@@ -132,7 +140,7 @@ pl wait ci <pipeline> <pr> [--timeout 30m] [--no-follow]   # the CI run of the P
 pl wait ci <pipeline> <pr> --queue [--timeout 2h]           # the PR's latest queue entry: 0 merged; 1 removed (prints why and the failed step) or not in the queue
 
 # secrets and bindings
-pl secret list <pipeline>                              # declared-by, set/unset and expiry per secret
+pl secret list <pipeline> [--limit <n>] [--offset <n>] [--all]   # by name: declared-by, set/unset and expiry per secret
 pl secret set <pipeline> <name> [--from-env <VAR> | --from-file <path>] [--trim] [--expires <date|90d>]   # default: stdin, verbatim; --trim drops trailing newlines
 pl secret delete <pipeline> <name> [--force]           # --force: a secret the current config references
 pl secret copy <source-pipeline>[/<name>] <target-pipeline> [--name <target-name>] [--overwrite]   # server-side; no /<name> = all
@@ -145,7 +153,7 @@ pl binding set-polling <pipeline> on|off              # off: syncs only on recon
 # config (one YAML document per pipeline, saved as immutable snapshots)
 pl config get <pipeline> [--snapshot N]                # the YAML as saved
 pl config set <pipeline> -f app.yml                    # validate against the active version, save as config #N+1
-pl config history <pipeline>
+pl config history <pipeline> [--limit <n>] [--offset <n>] [--all]   # newest first
 pl config rollback <pipeline> <N>                      # save snapshot N again as the newest
 pl config check <pipeline> [--version V]               # problems, missing secrets, changed defaults; exit 1 if V can't activate
 

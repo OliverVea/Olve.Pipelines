@@ -10,6 +10,7 @@ import {
   type Pipeline,
   type PipelineStepSummary,
 } from '@olve/api';
+import { readAll } from '@olve/client';
 import { navigate } from '../router.js';
 import { formatRelative } from './relative-time.js';
 import './confirm-delete-dialog.js';
@@ -412,12 +413,16 @@ export class PipelineListView extends LitElement {
     }
     try {
       const [pipelines, waiting] = await Promise.all([
-        pipelinesList({ client: api }).then((r) => r.data),
-        attemptsList({ client: api, query: { status: 'waiting' } })
-          .then((r) => r.data)
-          .catch(() => null),
+        readAll((page) => pipelinesList({ client: api, query: page }), { limit: 500 }),
+        readAll(
+          (page) => attemptsList({ client: api, query: { status: 'waiting', ...page } }),
+          { limit: 500 },
+        ).catch(() => null),
       ]);
-      this._pipelines = pipelines ?? [];
+      // The API answers pipelines by id; shown by name.
+      this._pipelines = (pipelines ?? []).sort((a, b) =>
+        (a.name ?? '').localeCompare(b.name ?? ''),
+      );
       this._waiting = waiting ?? [];
       this._loaded = true;
       this._error = null;

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { Pipeline } from '@olve/api';
-import { ID, fakeFetch, health, pl } from './helpers';
+import { ID, fakeFetch, health, pl, slice, onPath } from './helpers';
 
 const alpha = {
   id: ID,
@@ -26,9 +26,9 @@ describe('step', () => {
   test('logs --follow prints the log as it grows, without the result envelope, and stops when the log is complete', async () => {
     let polls = 0;
     const { fetch, requests } = fakeFetch((req) => {
-      if (req.path === '/api/pipelines') return { body: [alpha] };
-      if (req.path.endsWith('/attempts'))
-        return { body: [attempt(1, 'in-progress', { startedAt: '' })] };
+      if (onPath(req, '/api/pipelines')) return { body: slice([alpha]) };
+      if (req.path.split('?')[0]!.endsWith('/attempts'))
+        return { body: slice([attempt(1, 'in-progress', { startedAt: '' })]) };
       if (req.path.includes('/logs')) {
         polls++;
         return {
@@ -52,13 +52,15 @@ describe('step', () => {
     const result = await pl(['step', 'logs', 'alpha#15/build', '--follow'], { fetch });
     expect(result.code).toBe(0);
     expect(result.stdout).toBe('a\nb\n');
-    expect(requests.filter((r) => r.path.endsWith('/attempts'))).toHaveLength(1);
+    expect(
+      requests.filter((r) => r.path.split('?')[0]!.endsWith('/attempts')),
+    ).toHaveLength(1);
   });
 
   test('logs prints the text of the latest attempt without the result envelope', async () => {
     const { fetch } = fakeFetch((req) =>
-      req.path === '/api/pipelines'
-        ? { body: [alpha] }
+      onPath(req, '/api/pipelines')
+        ? { body: slice([alpha]) }
         : {
             body: {
               run: 15,
@@ -81,8 +83,8 @@ describe('step', () => {
     ['Succeeded', false, ''],
   ])('rerun in a %s run: continue %p', async (status, cont, suffix) => {
     const { fetch, requests } = fakeFetch((req) =>
-      req.path === '/api/pipelines'
-        ? { body: [alpha] }
+      onPath(req, '/api/pipelines')
+        ? { body: slice([alpha]) }
         : req.method === 'GET'
           ? { body: { status } }
           : { body: attempt(2, 'scheduled', { submissionAttempts: 0 }) },
@@ -95,7 +97,7 @@ describe('step', () => {
 
   test('rerun rejects an attempt in the address', async () => {
     const { fetch } = fakeFetch((req) =>
-      req.path === '/api/pipelines' ? { body: [alpha] } : { body: {} },
+      onPath(req, '/api/pipelines') ? { body: slice([alpha]) } : { body: {} },
     );
     const bad = await pl(['step', 'rerun', 'alpha#15/build@1'], { fetch });
     expect(bad.code).toBe(1);
@@ -104,8 +106,8 @@ describe('step', () => {
 
   test('a cell address goes to the API URL-encoded', async () => {
     const { fetch, requests } = fakeFetch((req) =>
-      req.path === '/api/pipelines'
-        ? { body: [alpha] }
+      onPath(req, '/api/pipelines')
+        ? { body: slice([alpha]) }
         : {
             body: {
               ...attempt(3, 'scheduled', { submissionAttempts: 0 }),
@@ -125,17 +127,24 @@ describe('step', () => {
 
   test('block and unblock print the blocked list', async () => {
     const { fetch, requests } = fakeFetch((req) =>
-      req.path === '/api/pipelines' ? { body: [alpha] } : { body: ['deploy-prod'] },
+      onPath(req, '/api/pipelines')
+        ? { body: slice([alpha]) }
+        : req.method === 'POST'
+          ? { body: { step: 'deploy-prod', blocked: true } }
+          : { body: slice([{ id: 'deploy-prod', step: 'deploy-prod' }]) },
     );
     const result = await pl(['step', 'block', 'alpha/deploy-prod'], { fetch });
     expect(result.code).toBe(0);
-    expect(requests.at(-1)!.path).toBe(`/api/pipelines/${ID}/steps/deploy-prod/block`);
+    expect(requests.at(-2)!.path).toBe(`/api/pipelines/${ID}/steps/deploy-prod/block`);
+    expect(requests.at(-1)!.path).toBe(
+      `/api/pipelines/${ID}/blocked-steps?offset=0&limit=500`,
+    );
     expect(result.stdout).toBe('blocked alpha/deploy-prod\nblocked: deploy-prod\n');
   });
 
   test('file downloads to stdout or to a file, and needs a path once', async () => {
     const { fetch, requests } = fakeFetch((req) =>
-      req.path === '/api/pipelines' ? { body: [alpha] } : { body: 'bytes!' },
+      onPath(req, '/api/pipelines') ? { body: slice([alpha]) } : { body: 'bytes!' },
     );
     const stdout = await pl(['step', 'file', 'alpha#15/build@1', 'dist/a.txt'], {
       fetch,
@@ -154,7 +163,7 @@ describe('step', () => {
 
   test('attempts and input list render addresses', async () => {
     const { fetch } = fakeFetch(() => ({
-      body: [
+      body: slice([
         {
           pipelineId: ID,
           pipelineName: 'alpha',
@@ -165,7 +174,7 @@ describe('step', () => {
           createdAt: '2026-10-28T10:00:00Z',
           startedAt: null,
         },
-      ],
+      ]),
     }));
     const result = await pl(['attempts'], { fetch });
     expect(result.code).toBe(0);

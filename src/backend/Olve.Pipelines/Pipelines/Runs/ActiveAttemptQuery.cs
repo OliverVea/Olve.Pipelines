@@ -6,6 +6,7 @@ namespace Olve.Pipelines.Pipelines.Runs;
 /// <param name="Status">The attempt-status discriminator (<c>waiting</c> / <c>scheduled</c> / <c>in-progress</c>).</param>
 /// <param name="StartedAt">When its K8s Job started (null while scheduled).</param>
 public record ActiveAttempt(
+    Id<Attempt> Id,
     Id<Pipeline> PipelineId,
     string PipelineName,
     int Run,
@@ -23,7 +24,9 @@ public class ActiveAttemptQuery(AttemptService attempts, PipelineService pipelin
         => attempts.List()
             .Where(a => waitingOnly ? a.Status is AttemptStatus.Waiting : a.Status.IsActive())
             .OrderBy(a => a.CreatedAt)
+            .ThenBy(a => a.Id)
             .Select(a => new ActiveAttempt(
+                a.Id,
                 a.PipelineId,
                 pipelines.TryGet(a.PipelineId, out var p) ? p.Name : a.PipelineId.ToString(),
                 a.RunNumber, a.StepName, a.Number, a.Status.State(), a.CreatedAt, a.StartedAt()))

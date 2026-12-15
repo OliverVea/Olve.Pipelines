@@ -85,6 +85,7 @@ public class CiRunViewService(
         var latest = runs.ListByPull(pull.PipelineId, pull.Number).LastOrDefault();
         return new Contract.Pull
         {
+            Id = pull.Number,
             Number = pull.Number,
             Title = pull.Title,
             Branch = pull.Branch,
@@ -110,6 +111,7 @@ public class CiRunViewService(
         var view = Pull(pull);
         return new Contract.PullDetail
         {
+            Id = view.Id,
             Number = view.Number,
             Title = view.Title,
             Branch = view.Branch,

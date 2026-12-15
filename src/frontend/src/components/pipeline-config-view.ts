@@ -15,6 +15,7 @@ import {
   type ConfigSnapshotSummary,
   type PendingVersionInfo,
 } from '@olve/api';
+import { readAll } from '@olve/client';
 import { sharedStyles, navClick, secretsPath } from '../styles/ui.js';
 import { loadVersion, toActivation, currentVersion } from '../model/versions.js';
 import {
@@ -179,14 +180,16 @@ export class PipelineConfigView extends LitElement {
     try {
       const [doc, history, versions, health, secrets] = await Promise.all([
         configGet({ client: api, path }).then((r) => r.data),
-        configHistory({ client: api, path }).then((r) => r.data),
+        readAll((page) => configHistory({ client: api, path, query: page }), {
+          limit: 500,
+        }),
         versionsList({ client: api, path }).then((r) => r.data),
         pipelinesHealth({ client: api, path: { pipelineId: this.pipelineId } }).then(
           (r) => r.data,
         ),
-        secretsList({ client: api, path })
-          .then((r) => r.data)
-          .catch(() => null),
+        readAll((page) => secretsList({ client: api, path, query: page }), {
+          limit: 500,
+        }).catch(() => null),
       ]);
       this._secrets = new Map(
         (secrets ?? []).map((s) => [s.name ?? '', s.isSet !== false]),

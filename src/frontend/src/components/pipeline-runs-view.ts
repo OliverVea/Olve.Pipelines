@@ -112,7 +112,7 @@ export class PipelineRunsView extends LitElement {
         query: { limit: 50 },
       });
       this._runs = runs?.items ?? [];
-      this._total = runs?.total ?? this._runs.length;
+      this._total = runs?.totalCount ?? this._runs.length;
       this._error = null;
       void this._loadChanges(this._runs);
     } catch (e) {

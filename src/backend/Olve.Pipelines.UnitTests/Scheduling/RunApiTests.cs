@@ -1,3 +1,4 @@
+using Olve.Utilities.Paginations;
 using System.Text;
 using System.Text.Json.Nodes;
 using Olve.Pipelines.Jobs;
@@ -85,11 +86,35 @@ public class RunViewTests
         var second = s.Start(Input());
         var third = s.Start(Input());
 
-        var page = s.D.Views.List(s.Pipeline.Id, offset: 0, limit: 2);
+        var page = s.D.Views.List(s.Pipeline.Id, new OffsetPagination(0, 2));
 
         await Assert.That(page.Items.Select(r => r.Number)).IsEquivalentTo([third.Number, second.Number]);
         await Assert.That(page.TotalCount).IsEqualTo(3);
-        await Assert.That(s.D.Views.List(s.Pipeline.Id, 2, 2).Items.Single().Number).IsEqualTo(first.Number);
+        await Assert.That(s.D.Views.List(s.Pipeline.Id, new OffsetPagination(2, 2)).Items.Single().Number).IsEqualTo(first.Number);
+    }
+
+    [Test]
+    public async Task StepHistory_IsNewestFirst_AndSlicesWithoutGapsOrRepeats()
+    {
+        var s = new SchedulerScenario();
+        var runs = Enumerable.Range(0, 5).Select(_ =>
+        {
+            var run = s.Start(Input());
+            s.Succeed(run, "checkout");
+            return run;
+        }).ToList();
+
+        var first = s.D.Views.History(s.Pipeline.Id, "checkout", new OffsetPagination(0, 2));
+        var second = s.D.Views.History(s.Pipeline.Id, "checkout", new OffsetPagination(2, 2));
+        var last = s.D.Views.History(s.Pipeline.Id, "checkout", new OffsetPagination(4, 2));
+
+        await Assert.That(first.TotalCount).IsEqualTo(5);
+        await Assert.That(last.Next).IsNull();
+        var read = first.Items.Concat(second.Items).Concat(last.Items).ToList();
+        await Assert.That(read.Select(h => h.RunNumber)).IsEquivalentTo(runs.Select(r => r.Number).Reverse(), TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(read.Select(h => h.AttemptId).Distinct().Count()).IsEqualTo(5);
+        await Assert.That(read.Select(h => h.AttemptId)).IsEquivalentTo(
+            s.D.Views.History(s.Pipeline.Id, "checkout", limit: 10).Select(h => h.AttemptId), TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
 
     [Test]
@@ -108,7 +133,7 @@ public class RunViewTests
         var first = Pushed("abc123abc123abc123abc123abc123abc123abc1", "a");
         var second = Pushed("def456def456def456def456def456def456def4", "b");
 
-        var page = s.D.Views.List(s.Pipeline.Id, 0, 50, pushSha);
+        var page = s.D.Views.List(s.Pipeline.Id, new OffsetPagination(0, 50), pushSha);
 
         var names = new Dictionary<int, string> { [first.Number] = "abc push", [second.Number] = "def push" };
         await Assert.That(page.Items.Select(r => names.GetValueOrDefault(r.Number, "manual"))).IsEquivalentTo(expected);

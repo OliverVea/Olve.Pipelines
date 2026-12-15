@@ -21,6 +21,18 @@ import { CliError } from '../errors';
 import { duration, json, short, stageName, time } from '../format';
 import { buildInput, pipelineInputSchema } from '../input';
 import { Output, table } from '../output';
+import {
+  ALL_PAGE,
+  MAX_INT,
+  PAGING_FLAGS,
+  PAGING_OPTIONS,
+  intOption,
+  pageFooter,
+  pagingHelp,
+  readPaged,
+  type Page,
+} from '../paging';
+import type { Slice } from '@olve/client';
 import type { Command } from '../registry';
 
 export function printOutcome(out: Output, label: string, start: RunStart): void {
@@ -194,27 +206,46 @@ export const runCommands: Command[] = [
     noun: 'run',
     verb: 'list',
     operands: 1,
-    options: ['page', 'page-size'],
+    options: ['page', 'page-size', ...PAGING_OPTIONS],
+    flags: [...PAGING_FLAGS],
     summary: "List a pipeline's runs (newest first)",
-    detail: `pl run list <pipeline> [--page <n>] [--page-size <n>]
+    detail: `pl run list <pipeline> [--limit <n>] [--offset <n>] [--all]
 
-  --page <n>        Page number (default: 0)
-  --page-size <n>   Page size (default: 20)`,
+  Newest first, by run number.
+
+${pagingHelp('Runs', 20)}
+
+  --page <n> and --page-size <n> (default 0 and 20) are the older form of --offset and
+  --limit: --offset is page × page-size.`,
     async run(ctx) {
-      const page = Number(ctx.args.optionOr('page', '0'));
-      if (!/^\d+$/.test(ctx.args.optionOr('page', '0')))
-        throw new CliError('--page must be a non-negative integer.');
-      const pageSize = Number(ctx.args.optionOr('page-size', '20'));
-      if (!/^\d+$/.test(ctx.args.optionOr('page-size', '20')) || pageSize < 1)
-        throw new CliError('--page-size must be a positive integer.');
       const { id } = await resolvePipeline(ctx.api, ctx.args.operand(0)!);
-      const runs = await call(
-        runsList({
-          client: ctx.api,
-          path: { pipelineId: id },
-          query: { offset: page * pageSize, limit: pageSize },
-        }),
-      );
+      const fetchPage = (page: Page) =>
+        call(
+          runsList({
+            client: ctx.api,
+            path: { pipelineId: id },
+            query: { ...page, limit: page.limit ?? 20 },
+          }),
+        );
+      const pageText = ctx.args.option('page');
+      const sizeText = ctx.args.option('page-size');
+      let slice: Slice<RunSummary>;
+      if (pageText !== undefined || sizeText !== undefined) {
+        if (
+          ctx.args.option('limit') !== undefined ||
+          ctx.args.option('offset') !== undefined ||
+          ctx.args.flag('all')
+        )
+          throw new CliError(
+            '--page and --page-size are the older form of --offset and --limit: use one or the other.',
+          );
+        const page = intOption(pageText, 'page', 0, MAX_INT) ?? 0;
+        const pageSize = intOption(sizeText, 'page-size', 1, ALL_PAGE) ?? 20;
+        slice = await fetchPage({ offset: page * pageSize, limit: pageSize });
+      } else {
+        ({ slice } = await readPaged(ctx.args, fetchPage));
+      }
+      const runs = slice;
       ctx.out.emit(runs, () => {
         ctx.out.lines(
           table(
@@ -231,7 +262,7 @@ export const runCommands: Command[] = [
           ),
         );
         ctx.out.line();
-        ctx.out.line(`page ${page} · ${runs.items.length} of ${runs.total} run(s)`);
+        ctx.out.line(pageFooter(slice, 'run(s)', true));
       });
     },
   },

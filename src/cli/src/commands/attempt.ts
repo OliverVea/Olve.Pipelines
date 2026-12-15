@@ -12,6 +12,13 @@ import { CliError } from '../errors';
 import { time } from '../format';
 import { buildInput, type Schema } from '../input';
 import { table } from '../output';
+import {
+  PAGING_FLAGS,
+  PAGING_OPTIONS,
+  pageFooter,
+  pagingHelp,
+  readPaged,
+} from '../paging';
 import type { Command, CommandContext } from '../registry';
 
 const attemptLine = (label: string, a: Attempt) =>
@@ -81,16 +88,21 @@ async function modelSchema(
 export const attemptCommands: Command[] = [
   {
     noun: 'attempts',
+    flags: [...PAGING_FLAGS],
+    options: [...PAGING_OPTIONS],
     summary: "What's running: scheduled/in-progress attempts across all pipelines",
-    detail: `pl attempts
+    detail: `pl attempts [--limit <n>] [--offset <n>] [--all]
 
   Lists every scheduled or in-progress step attempt on the instance, oldest first, by address
-  (<pipeline>#<run>/<step>@<attempt>). Cancel one with \`pl step cancel <pipeline>#<run>/<step>\`.`,
+  (<pipeline>#<run>/<step>@<attempt>). Cancel one with \`pl step cancel <pipeline>#<run>/<step>\`.
+
+${pagingHelp('Attempts', 100)}`,
     async run(ctx) {
-      const attempts = await call(
-        attemptsList({ client: ctx.api, query: { status: 'active' } }),
+      const { slice } = await readPaged(ctx.args, (page) =>
+        call(attemptsList({ client: ctx.api, query: { status: 'active', ...page } })),
       );
-      ctx.out.emit(attempts, () => {
+      const attempts = slice.items;
+      ctx.out.emit(slice, () => {
         if (attempts.length === 0) {
           ctx.out.line('Nothing is running.');
           return;
@@ -106,22 +118,29 @@ export const attemptCommands: Command[] = [
             ]),
           ),
         );
+        const footer = pageFooter(slice, 'attempt(s)');
+        if (footer) ctx.out.line(footer);
       });
     },
   },
   {
     noun: 'input',
     verb: 'list',
+    flags: [...PAGING_FLAGS],
+    options: [...PAGING_OPTIONS],
     summary: 'Steps waiting for external input, across all pipelines',
-    detail: `pl input list
+    detail: `pl input list [--limit <n>] [--offset <n>] [--all]
 
   Every step that waits for an answer, oldest first, by address. Answer one with
-  \`pl input answer <address>\`, or decline it with \`pl input decline <address>\`.`,
+  \`pl input answer <address>\`, or decline it with \`pl input decline <address>\`.
+
+${pagingHelp('Steps', 100)}`,
     async run(ctx) {
-      const waiting = await call(
-        attemptsList({ client: ctx.api, query: { status: 'waiting' } }),
+      const { slice } = await readPaged(ctx.args, (page) =>
+        call(attemptsList({ client: ctx.api, query: { status: 'waiting', ...page } })),
       );
-      ctx.out.emit(waiting, () => {
+      const waiting = slice.items;
+      ctx.out.emit(slice, () => {
         if (waiting.length === 0) {
           ctx.out.line('Nothing waits for input.');
           return;
@@ -135,6 +154,8 @@ export const attemptCommands: Command[] = [
             ]),
           ),
         );
+        const footer = pageFooter(slice, 'step(s)');
+        if (footer) ctx.out.line(footer);
       });
     },
   },

@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadProfiles, refreshIfExpiring, saveProfile } from '../src/profiles';
-import { fakeFetch, pl } from './helpers';
+import { fakeFetch, pl, slice } from './helpers';
 
 const home = () => mkdtempSync(join(tmpdir(), 'pl-profiles-'));
 
@@ -41,7 +41,7 @@ describe('~/.pl', () => {
       apiUrl: 'https://prod.example',
       auth: { accessToken: 'pt', expiresAt: '2027-01-01T00:00:00Z' },
     });
-    const { fetch, requests } = fakeFetch(() => ({ body: [] }));
+    const { fetch, requests } = fakeFetch(() => ({ body: slice([]) }));
     await pl(['pipeline', 'list', '--profile', 'beta'], {
       fetch,
       home: dir,

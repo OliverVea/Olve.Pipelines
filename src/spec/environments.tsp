@@ -104,15 +104,17 @@ interface Environments {
   /**
    * Each environment of each pipeline, one row per deploy step: its last successful deployment (what it runs, as far as
    * the service knows), its `state`, and a newer attempt that did not succeed (`attempted`). An environment that never
-   * had a successful deployment shows its newest attempt. Sorted by pipeline, environment and step.
+   * had a successful deployment shows its newest attempt. Sorted by pipeline id, environment and step, which a row keeps:
+   * `limit` items (100 when left out, at most 500) from `offset` (default 0).
    */
   @summary("List what each environment runs")
+  @paged(#{ defaultLimit: 100, maxLimit: 500 })
   @get @route("environments") list(
     @query @format("uuid") pipelineId?: string,
 
     /** `full` (the default) or `summary`. */
     @query view?: DeploymentView,
-  ): Deployment[];
+  ): Slice<Deployment> | BadRequest;
 
   /**
    * The environment's deploy attempts, succeeded or not (`outcome`), newest first by when they started deploying, then

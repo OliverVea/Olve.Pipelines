@@ -10,6 +10,7 @@ import {
   type Pipeline,
   type PipelineSecret,
 } from '@olve/api';
+import { readAll } from '@olve/client';
 import { api, errorMessages } from '../api/client.js';
 import { sharedStyles, navClick, stepPath } from '../styles/ui.js';
 import './pipeline-header.js';
@@ -152,17 +153,24 @@ export class PipelineSecretsView extends LitElement {
   async reload() {
     try {
       const [secrets, pipelines] = await Promise.all([
-        secretsList({
-          client: api,
-          throwOnError: true,
-          path: { pipelineId: this.pipelineId },
-        }).then((r) => r.data),
-        pipelinesList({ client: api })
-          .then((r) => r.data)
-          .catch(() => null),
+        readAll(
+          (page) =>
+            secretsList({
+              client: api,
+              throwOnError: true,
+              path: { pipelineId: this.pipelineId },
+              query: page,
+            }),
+          { limit: 500 },
+        ),
+        readAll((page) => pipelinesList({ client: api, query: page }), {
+          limit: 500,
+        }).catch(() => null),
       ]);
       this._secrets = secrets ?? [];
-      this._pipelines = (pipelines ?? []).filter((p) => p.id !== this.pipelineId);
+      this._pipelines = (pipelines ?? [])
+        .filter((p) => p.id !== this.pipelineId)
+        .sort((a, b) => (a.name ?? '').localeCompare(b.name ?? ''));
     } catch (e) {
       this._errors = errorMessages(e);
     }

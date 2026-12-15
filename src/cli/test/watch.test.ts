@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { Pipeline } from '@olve/api';
-import { ID, fakeFetch, health, pl } from './helpers';
+import { ID, fakeFetch, health, pl, slice, onPath } from './helpers';
 
 const alpha = {
   id: ID,
@@ -17,7 +17,7 @@ const sse = (event: string, data: Record<string, unknown>) =>
 describe('watch', () => {
   test("prints a pipeline's change events until the stream ends", async () => {
     const { fetch, requests } = fakeFetch((req) => {
-      if (req.path === '/api/pipelines') return { body: [alpha] };
+      if (onPath(req, '/api/pipelines')) return { body: slice([alpha]) };
       return {
         stream: [
           sse('hello', { lastEventId: '1-0' }),

@@ -10,6 +10,7 @@ import {
   type Attempt,
   type CiAttempt,
 } from '@olve/api';
+import { readAll } from '@olve/client';
 import {
   sharedStyles,
   toneOf,
@@ -122,10 +123,15 @@ export class StepLogsView extends LitElement {
     try {
       const [pipeline, attempts] = await Promise.all([
         this._name ? null : pipelinesGet({ client: api, path }).then((r) => r.data),
-        (this.ci ? ciRunsAttempts : runsAttempts)({
-          client: api,
-          path: { ...path, number: Number(this.run) },
-        }).then((r) => r.data as (Attempt | CiAttempt)[] | undefined),
+        readAll<Attempt | CiAttempt>(
+          (page) =>
+            (this.ci ? ciRunsAttempts : runsAttempts)({
+              client: api,
+              path: { ...path, number: Number(this.run) },
+              query: page,
+            }),
+          { limit: 500 },
+        ),
       ]);
       if (pipeline) this._name = pipeline.name ?? '';
       this._attempts = (attempts ?? [])

@@ -28,8 +28,7 @@ public sealed class PipelinesApi(HttpClient http)
     public async Task<ApiReply> ReconcileAsync(Guid pipelineId) =>
         await ReplyAsync(await http.PostAsync($"api/pipelines/{pipelineId}/binding/reconcile?wait=true", null));
 
-    public async Task<IReadOnlyList<Pipeline>> ListPipelinesAsync() =>
-        await ReadAsync<IReadOnlyList<Pipeline>>(await http.GetAsync("api/pipelines"));
+    public Task<IReadOnlyList<Pipeline>> ListPipelinesAsync() => ReadAllAsync<Pipeline>("api/pipelines", p => p.Id);
 
     public async Task<PipelineBinding> GetBindingAsync(Guid pipelineId) =>
         await ReadAsync<PipelineBinding>(await http.GetAsync($"api/pipelines/{pipelineId}/binding"));
@@ -73,8 +72,26 @@ public sealed class PipelinesApi(HttpClient http)
         return response.StatusCode == HttpStatusCode.NotFound ? null : await ReadAsync<Run>(response);
     }
 
-    public async Task<IReadOnlyList<Attempt>> ListAttemptsAsync(Guid pipelineId, int number) =>
-        await ReadAsync<IReadOnlyList<Attempt>>(await http.GetAsync($"api/pipelines/{pipelineId}/runs/{number}/attempts"));
+    public Task<IReadOnlyList<Attempt>> ListAttemptsAsync(Guid pipelineId, int number) =>
+        ReadAllAsync<Attempt>($"api/pipelines/{pipelineId}/runs/{number}/attempts", a => a.Id);
+
+    /// <summary>Every item of a paged list, page after page, each once (a list that changes while it is read shifts items between pages).</summary>
+    private async Task<IReadOnlyList<T>> ReadAllAsync<T>(string path, Func<T, object> key)
+    {
+        var seen = new HashSet<object>();
+        var items = new List<T>();
+        var offset = 0;
+        while (true)
+        {
+            var slice = await ReadAsync<Olve.Utilities.Paginations.Slice<T>>(await http.GetAsync($"{path}?offset={offset}&limit=500"));
+            foreach (var item in slice.Items)
+                if (seen.Add(key(item)))
+                    items.Add(item);
+            offset = slice.Offset + slice.Items.Count;
+            if (slice.Items.Count == 0 || offset >= slice.TotalCount)
+                return items;
+        }
+    }
 
     public async Task<string> GetStepOutputAsync(Guid pipelineId, int number, string step) =>
         await ReadTextAsync(await http.GetAsync($"api/pipelines/{pipelineId}/runs/{number}/steps/{Uri.EscapeDataString(step)}/output"));

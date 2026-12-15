@@ -3,6 +3,13 @@ import { resolvePipeline } from '../address';
 import { call } from '../api';
 import { CliError } from '../errors';
 import { table } from '../output';
+import {
+  PAGING_FLAGS,
+  PAGING_OPTIONS,
+  pageFooter,
+  pagingHelp,
+  readPaged,
+} from '../paging';
 import type { Command, CommandContext } from '../registry';
 
 export const trailingNewlineWarning = (value: string): string | undefined =>
@@ -71,19 +78,24 @@ export const secretCommands: Command[] = [
   {
     noun: 'secret',
     verb: 'list',
+    flags: [...PAGING_FLAGS],
+    options: [...PAGING_OPTIONS],
     operands: 1,
     summary:
       "List a pipeline's secrets: who declares each, whether it is set and when it expires",
-    detail: `pl secret list <pipeline>
+    detail: `pl secret list <pipeline> [--limit <n>] [--offset <n>] [--all]
 
   Every secret the active version declares (by step, onFailure handler or poll trigger) or
-  the binding uses, plus any set but unused. Values are never returned.`,
+  the binding uses, plus any set but unused, ordered by name. Values are never returned.
+
+${pagingHelp('Secrets', 100)}`,
     async run(ctx) {
       const { id } = await resolvePipeline(ctx.api, ctx.args.operand(0)!);
-      const secrets = await call(
-        secretsList({ client: ctx.api, path: { pipelineId: id } }),
+      const { slice } = await readPaged(ctx.args, (page) =>
+        call(secretsList({ client: ctx.api, path: { pipelineId: id }, query: page })),
       );
-      ctx.out.emit(secrets, () => {
+      const secrets = slice.items;
+      ctx.out.emit(slice, () => {
         if (secrets.length === 0) {
           ctx.out.line('(no secrets)');
           return;
@@ -109,6 +121,8 @@ export const secretCommands: Command[] = [
             ]),
           ),
         );
+        const footer = pageFooter(slice, 'secret(s)');
+        if (footer) ctx.out.line(footer);
       });
     },
   },

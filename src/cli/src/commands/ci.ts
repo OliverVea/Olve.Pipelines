@@ -43,6 +43,18 @@ import {
   withoutEnvelope,
 } from '../format';
 import { Output, table } from '../output';
+import {
+  ALL_PAGE,
+  MAX_INT,
+  PAGING_FLAGS,
+  PAGING_OPTIONS,
+  intOption,
+  pageFooter,
+  pagingHelp,
+  readPaged,
+  type Page,
+} from '../paging';
+import type { Slice } from '@olve/client';
 import type { Command, CommandContext } from '../registry';
 import { size } from './step';
 
@@ -290,46 +302,63 @@ export const ciCommands: Command[] = [
     noun: 'ci',
     verb: 'ls',
     operands: 1,
-    flags: ['closed'],
-    options: ['page', 'page-size'],
+    flags: ['closed', ...PAGING_FLAGS],
+    options: ['page', 'page-size', ...PAGING_OPTIONS],
     summary: "List a pipeline's pull requests with their latest CI run",
-    detail: `pl ci ls <pipeline> [--closed] [--page <n>] [--page-size <n>]
+    detail: `pl ci ls <pipeline> [--closed] [--limit <n>] [--offset <n>] [--all]
 
-  Open pull requests into the binding's branch, newest first (--closed: closed and merged
-  ones). Per PR: the latest CI run's status, its steps passed out of all, the run (address
+  Open pull requests into the binding's branch, newest first by number (--closed: closed and
+  merged ones). Per PR: the latest CI run's status, its steps passed out of all, the run (address
   it as <pipeline>#ci<run>), the PR's head commit, when the run started and how long it took.
   NOTE says draft, conflict (no run until a push lets it merge), stale (tested on a main
-  that has moved since) and the failed steps.`,
+  that has moved since) and the failed steps.
+
+${pagingHelp('Pull requests', 20)}
+
+  --page <n> and --page-size <n> (default 0 and 20) are the older form of --offset and
+  --limit: --offset is page × page-size.`,
     async run(ctx) {
-      const page = Number(ctx.args.optionOr('page', '0'));
-      if (!/^\d+$/.test(ctx.args.optionOr('page', '0')))
-        throw new CliError('--page must be a non-negative integer.');
-      const pageSize = Number(ctx.args.optionOr('page-size', '20'));
-      if (!/^\d+$/.test(ctx.args.optionOr('page-size', '20')) || pageSize < 1)
-        throw new CliError('--page-size must be a positive integer.');
       const { id } = await resolvePipeline(ctx.api, ctx.args.operand(0)!);
       const closed = ctx.args.flag('closed');
-      const pulls = await call(
-        ciPullsList({
-          client: ctx.api,
-          path: { pipelineId: id },
-          query: {
-            state: closed ? 'closed' : 'open',
-            offset: page * pageSize,
-            limit: pageSize,
-          },
-        }),
-      );
+      const fetchPage = (page: Page) =>
+        call(
+          ciPullsList({
+            client: ctx.api,
+            path: { pipelineId: id },
+            query: {
+              state: closed ? 'closed' : 'open',
+              ...page,
+              limit: page.limit ?? 20,
+            },
+          }),
+        );
+      const pageText = ctx.args.option('page');
+      const sizeText = ctx.args.option('page-size');
+      let slice: Slice<Pull>;
+      if (pageText !== undefined || sizeText !== undefined) {
+        if (
+          ctx.args.option('limit') !== undefined ||
+          ctx.args.option('offset') !== undefined ||
+          ctx.args.flag('all')
+        )
+          throw new CliError(
+            '--page and --page-size are the older form of --offset and --limit: use one or the other.',
+          );
+        const page = intOption(pageText, 'page', 0, MAX_INT) ?? 0;
+        const pageSize = intOption(sizeText, 'page-size', 1, ALL_PAGE) ?? 20;
+        slice = await fetchPage({ offset: page * pageSize, limit: pageSize });
+      } else {
+        ({ slice } = await readPaged(ctx.args, fetchPage));
+      }
+      const pulls = slice;
       ctx.out.emit(pulls, () => {
-        if (pulls.total === 0) {
+        if (pulls.totalCount === 0) {
           ctx.out.line(closed ? '(no closed pull requests)' : '(no open pull requests)');
           return;
         }
         ctx.out.lines(pullRows(pulls.items));
         ctx.out.line();
-        ctx.out.line(
-          `page ${page} · ${pulls.items.length} of ${pulls.total} pull request(s)`,
-        );
+        ctx.out.line(pageFooter(slice, 'pull request(s)', true));
       });
     },
   },

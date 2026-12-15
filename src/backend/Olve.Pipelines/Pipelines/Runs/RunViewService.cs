@@ -22,15 +22,13 @@ public class RunViewService(
     StepBlockService blocks)
 {
     /// <param name="pushSha">Only runs a push trigger started for a branch head starting with it (any case).</param>
-    public Slice<RunSummary> List(Id<Pipeline> pipelineId, int offset, int limit, string? pushSha = null)
+    /// <summary>The pipeline's runs, newest first by number (a field that never changes), paged; only the items of the page are summarized.</summary>
+    public Slice<RunSummary> List(Id<Pipeline> pipelineId, OffsetPagination pagination, string? pushSha = null)
     {
-        IReadOnlyList<Run> all = runs.ListByPipeline(pipelineId); // newest first
+        IEnumerable<Run> all = runs.ListByPipeline(pipelineId);
         if (!string.IsNullOrEmpty(pushSha))
-            all = [.. all.Where(r => r.Trigger.Origin?.PushSha?.StartsWith(pushSha, StringComparison.OrdinalIgnoreCase) == true)];
-        offset = Math.Max(0, offset);
-        limit = Math.Clamp(limit, 1, 500);
-        var items = all.Skip(offset).Take(limit).Select(Summarize).ToList();
-        return new Slice<RunSummary>(items, offset, limit, all.Count);
+            all = all.Where(r => r.Trigger.Origin?.PushSha?.StartsWith(pushSha, StringComparison.OrdinalIgnoreCase) == true);
+        return all.OrderByDescending(r => r.Number).ThenBy(r => r.Id).Paginate(pagination).Map(Summarize);
     }
 
     public RunSummary Summarize(Run run) => new(
@@ -159,8 +157,53 @@ public class RunViewService(
         version is not null && version.StepVersions.TryGetValue(stepName, out var v) ? v : null;
 
     /// <summary>
-    /// History of one step identity across runs, newest first, with definition-change markers.
-    /// Runs the step was not part of (its <c>when</c> did not match) are left out.
+    /// History of one step identity across runs, newest first (by run number, then attempt number, then id: fields
+    /// that never change, so pages keep their order), with definition-change markers, paged. Runs the step was not part
+    /// of (its <c>when</c> did not match) are left out.
+    /// </summary>
+    public Slice<StepHistoryItem> History(Id<Pipeline> pipelineId, string stepName, OffsetPagination pagination)
+    {
+        var stepVersionsByVersion = new Dictionary<Id<PipelineVersion>, int?>();
+        var isCell = MatrixCells.TryParseName(stepName, out var declared);
+        var listed = new List<(Run Run, Attempt Attempt)>();
+        foreach (var attempt in isCell ? attempts.ListByStepName(pipelineId, stepName) : attempts.ListByDeclaredStep(pipelineId, stepName))
+        {
+            if (runs.TryGet(attempt.RunId, out var run) && !IsExcluded(run, attempt.StepName))
+                listed.Add((run, attempt));
+        }
+
+        var ordered = listed
+            .OrderByDescending(x => x.Run.Number).ThenByDescending(x => x.Attempt.Number).ThenBy(x => x.Attempt.Id)
+            .ToList();
+        // One extra row past the page, so the page's oldest row still knows whether the definition changed.
+        var page = ordered.Skip(pagination.Offset).Take(pagination.Limit + 1).Select(x =>
+        {
+            var (run, attempt) = x;
+            if (!stepVersionsByVersion.TryGetValue(run.VersionId, out var stepVersion))
+            {
+                stepVersion = versions.TryGet(run.VersionId, out var version) && version.StepVersions.TryGetValue(declared, out var sv) ? sv : null;
+                stepVersionsByVersion[run.VersionId] = stepVersion;
+            }
+
+            return new StepHistoryItem(run.Number, run.Status, run.VersionNumber, run.VersionStamp, attempt.Id, attempt.Number,
+                attempt.Status.State(), Reason(attempt.Status), attempt.CreatedAt, attempt.StartedAt(), attempt.FinishedAt(),
+                stepVersion, StepVersionChanged: false, AttemptPhases.From(attempt))
+            { Links = attempt.Links, Cell = attempt.StepName == stepName ? null : attempt.StepName };
+        }).ToList();
+
+        for (var i = 0; i < page.Count - 1; i++)
+        {
+            if (page[i].StepVersion != page[i + 1].StepVersion)
+                page[i] = page[i] with { StepVersionChanged = true };
+        }
+
+        return new Slice<StepHistoryItem>([.. page.Take(pagination.Limit)], pagination.Offset, pagination.Limit, ordered.Count);
+    }
+
+    /// <summary>
+    /// The newest <paramref name="limit"/> attempts of one step identity across runs, in the order they are stored
+    /// (newest first), with definition-change markers; stops reading once it has them (the pipeline summary's latest
+    /// attempts). Runs the step was not part of (its <c>when</c> did not match) are left out.
     /// </summary>
     public IReadOnlyList<StepHistoryItem> History(Id<Pipeline> pipelineId, string stepName, int limit)
     {

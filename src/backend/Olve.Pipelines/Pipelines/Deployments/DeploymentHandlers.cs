@@ -17,8 +17,9 @@ public sealed class ListEnvironmentsHandler(DeploymentService deployments, Pipel
         var current = deployments.Environments(filter)
             .Where(e => names.ContainsKey(e.Shown.PipelineId))
             .Select(e => DeploymentViews.ToApi(e, names[e.Shown.PipelineId], deployments, request.View))
-            .OrderBy(d => d.Pipeline, StringComparer.Ordinal).ThenBy(d => d.Env, StringComparer.Ordinal).ThenBy(d => d.Step, StringComparer.Ordinal)
-            .ToList();
+            .OrderBy(d => d.PipelineId).ThenBy(d => d.Env, StringComparer.Ordinal).ThenBy(d => d.Step, StringComparer.Ordinal)
+            .ThenBy(d => d.Id)
+            .Paginate(request.Pagination);
         return Task.FromResult<Contract.EnvironmentsListResponse>(new Contract.EnvironmentsListResponse.Ok(current));
     }
 }

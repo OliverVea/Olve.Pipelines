@@ -1,6 +1,6 @@
 import type { PipelineBinding, PipelineBindingStatus } from '@olve/api';
 import { describe, expect, test } from 'bun:test';
-import { ID, fakeFetch, health, pl } from './helpers';
+import { ID, fakeFetch, health, pl, slice, onPath } from './helpers';
 
 const BINDING_ID = '22222222-2222-2222-2222-222222222222';
 const SHA = 'a'.repeat(40);
@@ -61,7 +61,9 @@ const fresh: PipelineBinding = {
 };
 
 const api = (body: unknown) =>
-  fakeFetch((req) => (req.path === '/api/pipelines' ? { body: [alpha] } : { body }));
+  fakeFetch((req) =>
+    onPath(req, '/api/pipelines') ? { body: slice([alpha]) } : { body },
+  );
 
 describe('binding get', () => {
   test.each([

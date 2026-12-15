@@ -23,17 +23,29 @@ const bearer = (ctx: Ctx<'BETA_TOKEN'>) => ({
 });
 
 /**
+ * The items of a list answer: a slice `{ items, offset, limit, totalCount }` (a `@paged` list), or a bare array (an
+ * instance from before its lists were paged); undefined for anything else.
+ */
+function listOf<T>(body: unknown): T[] | undefined {
+  if (Array.isArray(body)) return body as T[];
+  const items = (body as { items?: unknown } | null)?.items;
+  return Array.isArray(items) &&
+    typeof (body as { totalCount?: unknown }).totalCount === 'number'
+    ? (items as T[])
+    : undefined;
+}
+
+/**
  * Reconciles beta's test fixture and runs it at `sha`, as the deployer (BETA_TOKEN): its called-back and polled
  * steps only finish when beta's signal-test service answers them. Throws unless the run succeeds in time.
  */
 async function runFixture(ctx: Ctx<'BETA_TOKEN'>, base: string, sha: string) {
   const read = { headers: bearer(ctx) };
   const auth = { ...read.headers, 'content-type': 'application/json' };
-  const pipelines = await ctx.http.getJson<{ id: string; name: string }[]>(
-    `${base}/api/pipelines`,
-    read,
+  const pipelines = listOf<{ id: string; name: string }>(
+    await ctx.http.getJson<unknown>(`${base}/api/pipelines?limit=500`, read),
   );
-  const fixture = pipelines.find((p) => p.name === FIXTURE);
+  const fixture = pipelines?.find((p) => p.name === FIXTURE);
   check(fixture !== undefined, `beta has no pipeline '${FIXTURE}'`);
   const api = `${base}/api/pipelines/${fixture.id}`;
   const deadline = Date.now() + 12 * 60_000;
@@ -92,7 +104,7 @@ export const betaTest = implement(
     });
 
     const pipelines = await ctx.http.getJson<unknown>(`${BETA_URL}/api/pipelines`, read);
-    check(Array.isArray(pipelines), '/api/pipelines did not answer a list');
+    check(listOf(pipelines) !== undefined, '/api/pipelines did not answer a list');
 
     await checkSpa(ctx, BETA_URL);
 
@@ -100,7 +112,7 @@ export const betaTest = implement(
       `${BETA_URL}/api/attempts?status=active`,
       read,
     );
-    check(Array.isArray(attempts), '/api/attempts did not answer a list');
+    check(listOf(attempts) !== undefined, '/api/attempts did not answer a list');
 
     if (auth.mode !== 'none') {
       const anonymousRead = await ctx.http.fetch(`${BETA_URL}/api/pipelines`);

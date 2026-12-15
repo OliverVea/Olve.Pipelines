@@ -1,12 +1,17 @@
 import "@typespec/http";
+import "@olivervea/typespec-csharp";
 import "./errors.tsp";
 
 using Http;
+using Olve.CSharp;
 
 namespace Pipelines;
 
 /** A secret as the API knows it: its name, who declares it and whether it is set. Values are never returned. */
 model PipelineSecret {
+  /** The secret's id: its name. */
+  id: string;
+
   name: string;
   description: string | null;
 
@@ -52,9 +57,10 @@ model CopiedSecrets {
 @tag("Secrets")
 @route("/api/pipelines/{pipelineId}/secrets")
 interface Secrets {
-  /** The secrets the active version or the binding uses, plus set but unused ones. */
+  /** The secrets the active version or the binding uses, plus set but unused ones, by name: `limit` items (100 when left out, at most 500) from `offset` (default 0). */
   @summary("List secrets")
-  @get list(@path @format("uuid") pipelineId: string): PipelineSecret[] | NotFound;
+  @paged(#{ defaultLimit: 100, maxLimit: 500 })
+  @get list(@path @format("uuid") pipelineId: string): Slice<PipelineSecret> | NotFound | BadRequest;
 
   /** Sets the value, with its expiry if it has one, and re-checks a pending version. */
   @summary("Set a secret")

@@ -1,8 +1,10 @@
 import "@typespec/http";
+import "@olivervea/typespec-csharp";
 import "./errors.tsp";
 import "./runs.tsp";
 
 using Http;
+using Olve.CSharp;
 
 namespace Pipelines;
 
@@ -151,6 +153,9 @@ enum AvailabilityChange {
 
 /** One disable or enable of a pipeline. */
 model PipelineAvailabilityEvent {
+  /** The event's id: when it happened and what changed (`<ticks>-disable` or `<ticks>-enable`), so a client reading several pages dedupes by it. */
+  id: string;
+
   change: AvailabilityChange;
 
   /** Who did it; `enable-at` when it enabled itself at its enable-at time. */
@@ -229,9 +234,10 @@ model ChangedDefault {
 @tag("Pipelines")
 @route("/api/pipelines")
 interface Pipelines {
-  /** Every pipeline, whole. */
+  /** The pipelines, whole, by id (a name can change with the manifest; clients sort by name to show them): `limit` items (100 when left out, at most 500) from `offset` (default 0). */
   @summary("List pipelines")
-  @get list(): Pipeline[];
+  @paged(#{ defaultLimit: 100, maxLimit: 500 })
+  @get list(): Slice<Pipeline> | BadRequest;
 
   @summary("Get a pipeline")
   @get @route("{pipelineId}") get(@path @format("uuid") pipelineId: string): Pipeline | NotFound;
@@ -266,9 +272,10 @@ interface Pipelines {
     @body body: EnablePipeline,
   ): OkResponse | NotFound | Conflict | ServiceUnavailable;
 
-  /** Every disable and enable of the pipeline, newest first. */
+  /** The pipeline's disables and enables, newest first (then by id): `limit` items (100 when left out, at most 500) from `offset` (default 0). */
   @summary("Get a pipeline's disable history")
+  @paged(#{ defaultLimit: 100, maxLimit: 500 })
   @get @route("{pipelineId}/availability") availability(
     @path @format("uuid") pipelineId: string,
-  ): PipelineAvailabilityEvent[] | NotFound;
+  ): Slice<PipelineAvailabilityEvent> | NotFound | BadRequest;
 }

@@ -58,6 +58,7 @@ public static class ProblemText
     {
         ValidationProblem v => v.Field,
         ConflictProblem c => c.Field,
+        Olve.TypeSpec.ParameterProblem p => p.Parameter,
         _ => null,
     };
 }

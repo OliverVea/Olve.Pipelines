@@ -83,14 +83,33 @@ public class ApiErrorTests
     // Catches: a query value the framework can't bind (an overflowing limit, an unknown view) answered with the
     // framework's "could not be bound" text instead of the parameter's allowed values.
     [Test]
-    [Arguments("limit=99999999999", "limit", "limit must be an integer from 1 to 500.")]
-    [Arguments("limit=abc", "limit", "limit must be an integer from 1 to 500.")]
-    [Arguments("offset=-99999999999", "offset", "offset must be an integer from 0 up.")]
+    [Arguments("limit=99999999999", "limit", "'limit' must be between 1 and 500, but was 99999999999.")]
+    [Arguments("limit=abc", "limit", "'limit' must be between 1 and 500, but was abc.")]
+    [Arguments("offset=-99999999999", "offset", "'offset' must be at least 0, but was -99999999999.")]
     [Arguments("view=everything", "view", "view must be full or summary.")]
     public async Task AnUnbindableHistoryParameter_Is400_NamingItsAllowedValues(string query, string field, string message)
     {
         await using var host = await ApiErrorHost.StartAsync();
         var (response, _, json) = await Send(host, HttpMethod.Get, $"/api/t/history?{query}");
+
+        await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.BadRequest);
+        var error = json.GetProperty("errors").EnumerateArray().Single();
+        await Assert.That(error.GetProperty("code").GetString()).IsEqualTo("invalid");
+        await Assert.That(error.GetProperty("field").GetString()).IsEqualTo(field);
+        await Assert.That(error.GetProperty("message").GetString()).IsEqualTo(message);
+    }
+
+    // Catches: a history slice out of range (checked by the `@paged` endpoint before the handler) answered without
+    // the problem body, or without naming the allowed range.
+    [Test]
+    [Arguments("limit=0", "limit", "'limit' must be between 1 and 500, but was 0.")]
+    [Arguments("limit=501", "limit", "'limit' must be between 1 and 500, but was 501.")]
+    [Arguments("limit=-1", "limit", "'limit' must be between 1 and 500, but was -1.")]
+    [Arguments("offset=-1", "offset", "'offset' must be at least 0, but was -1.")]
+    public async Task AHistorySliceOutOfRange_Is400_NamingTheAllowedRange(string query, string field, string message)
+    {
+        await using var host = await ApiErrorHost.StartAsync();
+        var (response, _, json) = await Send(host, HttpMethod.Get, $"/api/t/paged?{query}");
 
         await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.BadRequest);
         var error = json.GetProperty("errors").EnumerateArray().Single();

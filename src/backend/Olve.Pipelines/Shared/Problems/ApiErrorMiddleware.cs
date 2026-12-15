@@ -93,7 +93,8 @@ public static partial class ApiErrorMiddleware
 
     /// <summary>
     /// The allowed values of query parameters the framework binds before a handler sees them (an integer that
-    /// overflows, an unknown enum value), so a binding failure names them instead of the framework's text.
+    /// overflows, an unknown enum value), so a binding failure names them instead of the framework's text; <c>{0}</c>
+    /// in a rule is the value sent.
     /// </summary>
     private static readonly Dictionary<(string Operation, string Parameter), string> ParameterRules = new()
     {
@@ -111,7 +112,7 @@ public static partial class ApiErrorMiddleware
         if (!match.Success) return null;
         var parameter = match.Groups["name"].Value;
         return ParameterRules.TryGetValue((operation.OperationId, parameter), out var rule)
-            ? ValidationProblem.ForField(parameter, rule)
+            ? ValidationProblem.ForField(parameter, rule, http.Request.Query[parameter].ToString())
             : null;
     }
 

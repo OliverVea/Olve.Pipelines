@@ -21,21 +21,13 @@ public class DeploymentService(
     PipelineActivationService activations,
     ILogger<DeploymentService> logger)
 {
-    public const int DefaultHistoryLimit = 20;
+    /// <summary>The history's largest <c>limit</c>, as the contract's <c>@paged</c> says.</summary>
     public const int MaxHistoryLimit = 500;
 
-    public static readonly string LimitRule = $"limit must be an integer from 1 to {MaxHistoryLimit}.";
-    public const string OffsetRule = "offset must be an integer from 0 up.";
+    /// <summary>Olve.TypeSpec's words for an out-of-range paged parameter, also used when it isn't a number; <c>{0}</c> is the value sent.</summary>
+    public static readonly string LimitRule = $"'limit' must be between 1 and {MaxHistoryLimit}, but was {{0}}.";
+    public const string OffsetRule = "'offset' must be at least 0, but was {0}.";
     public const string ViewRule = "view must be full or summary.";
-
-    /// <summary>What is wrong with a history slice request that <see cref="OffsetPagination.Validate"/> refused, per field.</summary>
-    public static IReadOnlyList<ResultProblem> PagingProblems(OffsetPagination page)
-    {
-        var problems = new List<ResultProblem>();
-        if (page.Offset < 0) problems.Add(ValidationProblem.ForField("offset", OffsetRule));
-        if (page.Limit is < 1 or > MaxHistoryLimit) problems.Add(ValidationProblem.ForField("limit", LimitRule));
-        return problems;
-    }
 
     /// <summary>
     /// Follows an attempt of a deploy step: it starts deploying when it goes InProgress past its preflight (a preflight

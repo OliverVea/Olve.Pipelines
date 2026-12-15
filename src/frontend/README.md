@@ -133,8 +133,9 @@ src/frontend/
 
 ## Views
 
-- **Pipelines** (`/`): per pipeline its run health, active version or a switch in progress,
-  running and held runs, blocked steps, pull requests failing or running CI, and the per-step strip.
+- **Pipelines** (`/`): per pipeline the per-step strip and a row of pills: the newest run in its
+  status colour, a switch in progress, running and held runs, blocked steps, and open pull requests
+  with those failing or running CI.
 - **Pipeline** (`/pipeline/:id`): a header with tabs (Overview, Runs, CI when the pipeline declares
   it, Versions, Config, Secrets, Binding when bound). The overview's status card counts open pull
   requests by their CI. The overview shows the active version's stage graph with each step's latest

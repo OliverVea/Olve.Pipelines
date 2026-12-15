@@ -132,6 +132,24 @@ export class PipelineListView extends LitElement {
         gap: 0.35rem;
       }
 
+      .pipeline-row.has-tags {
+        grid-template-areas:
+          'status graph menu'
+          'tags tags tags';
+        grid-template-rows: 1fr auto;
+        row-gap: 0.45rem;
+      }
+
+      .pc-tags {
+        grid-area: tags;
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 0.3rem 0.4rem;
+        font-size: 0.78rem;
+        color: var(--color-text-muted);
+      }
+
       .section {
         margin: 0 0 0.6rem;
         font-size: 0.8rem;
@@ -156,6 +174,13 @@ export class PipelineListView extends LitElement {
         }
         .pr-menu {
           align-self: start;
+        }
+        .pipeline-row.has-tags {
+          grid-template-areas:
+            'status menu'
+            'tags tags'
+            'graph graph';
+          grid-template-rows: auto auto 1fr;
         }
       }
 
@@ -271,19 +296,6 @@ export class PipelineListView extends LitElement {
         }
       }
 
-      .pc-foot {
-        display: flex;
-        align-items: center;
-        flex-wrap: wrap;
-        gap: 0.2rem 0.6rem;
-        margin-top: 0.3rem;
-        font-size: 0.78rem;
-        color: var(--color-text-muted);
-      }
-      .pc-foot .st {
-        font-size: 0.78rem;
-        color: var(--color-text);
-      }
       .tag {
         font-size: 0.72rem;
         padding: 0 0.45rem;
@@ -306,6 +318,25 @@ export class PipelineListView extends LitElement {
       .tag.run {
         color: var(--color-primary);
         border-color: color-mix(in srgb, var(--color-primary) 50%, transparent);
+      }
+      .tag.open {
+        color: inherit;
+      }
+      .tag.toned {
+        color: var(--tone);
+        border-color: color-mix(in srgb, var(--tone) 50%, transparent);
+      }
+      .tag.toned a {
+        color: inherit;
+      }
+      .tag.live {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.3rem;
+      }
+      .tag.live .dot {
+        width: 0.5rem;
+        height: 0.5rem;
       }
 
       .pipeline-row.disabled .pr-graph {
@@ -483,9 +514,12 @@ export class PipelineListView extends LitElement {
   }
 
   private _renderRow(p: Pipeline) {
+    const pills = this._renderPills(p);
     return html`
       <div
-        class="pipeline-row ${p.health?.disabled ? 'disabled' : ''}"
+        class="pipeline-row ${p.health?.disabled ? 'disabled' : ''} ${
+          pills ? 'has-tags' : ''
+        }"
         @click=${(e: MouseEvent) => this._cardClick(e, p)}
       >
         <div class="pr-status">
@@ -507,7 +541,6 @@ export class PipelineListView extends LitElement {
                 >`
               : nothing
           }
-          ${this._renderFoot(p)}
         </div>
         <div class="pr-graph">
           ${
@@ -522,6 +555,7 @@ export class PipelineListView extends LitElement {
             Delete
           </button>
         </div>
+        ${pills ? html`<div class="pc-tags">${pills}</div>` : nothing}
       </div>
     `;
   }
@@ -571,9 +605,10 @@ export class PipelineListView extends LitElement {
     ></a>`;
   }
 
-  private _renderFoot(p: Pipeline) {
+  /** The card's pills: the newest run in its status colour first. */
+  private _renderPills(p: Pipeline) {
     const h = p.health;
-    if (!h) return nothing;
+    if (!h) return null;
     const a = toActivation(h.activation);
     const last = h.lastRun;
     const held = h.heldRuns ?? [];
@@ -581,20 +616,21 @@ export class PipelineListView extends LitElement {
     const expiring = h.expiringSecrets ?? [];
     const waiting = this._waiting.filter((w) => String(w.pipelineId) === p.id);
     const tags = pullTags(h.ci);
-    return html`<div class="pc-foot">
-      <span class="st t-${toneOf(h.status)}"
-        ><span class="dot"></span>${statusLabel(h.status)}</span
-      >
+    const tone = toneOf(last?.status);
+    return html`
       ${
         last
-          ? html`<span
-              ><a href=${runPath(p.id ?? '', last.number)} @click=${navClick}
-                >#${last.number}</a
-              >
-              ${statusLabel(last.status)}
-              <relative-time .value=${last.finishedAt ?? last.createdAt}></relative-time
+          ? html`<span class="tag toned t-${tone} ${tone === 'run' ? 'live' : ''}"
+              >${tone === 'run' ? html`<span class="dot"></span>` : nothing}<span
+                ><a href=${runPath(p.id ?? '', last.number)} @click=${navClick}
+                  >#${last.number}</a
+                >
+                ${statusLabel(last.status)}
+                <relative-time
+                  .value=${last.finishedAt ?? last.createdAt}
+                ></relative-time></span
             ></span>`
-          : html`<span>never run</span>`
+          : html`<span class="tag">never run</span>`
       }
       ${
         h.disabled
@@ -642,6 +678,13 @@ export class PipelineListView extends LitElement {
           : nothing
       }
       ${
+        tags.open
+          ? html`<a class="tag open" href=${ciPath(p.id ?? '')} @click=${navClick}
+              >${tags.open}</a
+            >`
+          : nothing
+      }
+      ${
         tags.failing
           ? html`<a class="tag bad" href=${ciPath(p.id ?? '')} @click=${navClick}
               >${tags.failing}</a
@@ -655,7 +698,7 @@ export class PipelineListView extends LitElement {
           ? html`<span class="tag warn">${blocked.length} blocked</span>`
           : nothing
       }
-    </div>`;
+    `;
   }
 
   private _repoUrl(repo: string): string {

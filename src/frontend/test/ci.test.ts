@@ -187,10 +187,17 @@ describe('pull requests on the overview and the homepage', () => {
   );
 
   test.each([
-    ['quiet while all pass', ci({}), {}],
-    ['one failing', ci({ failing: 1 }), { failing: '1 PR failing' }],
-    ['several running', ci({ running: 2 }), { running: '2 PRs running' }],
-  ] as [string, CiHealth, unknown][])('tags: %s', (_, h, tags) =>
+    ['no CI', null, {}],
+    ['none open', ci({ open: 0 }), {}],
+    ['one open', ci({ open: 1 }), { open: '1 PR open' }],
+    ['all passing', ci({}), { open: '5 PRs open' }],
+    ['one failing', ci({ failing: 1 }), { open: '5 PRs open', failing: '1 PR failing' }],
+    [
+      'several running',
+      ci({ running: 2 }),
+      { open: '5 PRs open', running: '2 PRs running' },
+    ],
+  ] as [string, CiHealth | null, unknown][])('tags: %s', (_, h, tags) =>
     expect(pullTags(h)).toEqual(tags),
   );
 });

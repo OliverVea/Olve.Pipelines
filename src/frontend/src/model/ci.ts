@@ -143,13 +143,15 @@ export function pullsCell(
 
 const prs = (n: number) => `${n} PR${n === 1 ? '' : 's'}`;
 
-/** The homepage card's tags: only when a pull request fails or runs. */
+/** The homepage card's pull request tags: how many are open, and those failing or running. */
 export function pullTags(ci: CiHealth | null | undefined): {
+  open?: string;
   failing?: string;
   running?: string;
 } {
   if (!ci) return {};
   return {
+    ...(ci.open ? { open: `${prs(ci.open)} open` } : {}),
     ...(ci.failing ? { failing: `${prs(ci.failing)} failing` } : {}),
     ...(ci.running ? { running: `${prs(ci.running)} running` } : {}),
   };

@@ -74,12 +74,9 @@ internal sealed class ApiErrorHost : IAsyncDisposable
         app.MapGet("/api/t/number/{n:int}", Result<string> (int n, int limit) => n.ToString()).WithApiResultMapping<string>();
         app.MapPost("/api/t/body", Result<string> ([FromBody] Dictionary<string, string> body) => body.Count.ToString())
             .WithApiResultMapping<string>();
-        app.MapGet("/api/t/history", Result<string> (int? offset, int? limit, string? view) =>
-                $"{offset}/{limit}/{(view is null ? null : Api.PipelinesParameters.ParseDeploymentView(view, "view"))}")
-            .WithApiResultMapping<string>()
-            .WithMetadata(Api.PipelinesOperations.EnvironmentsHistory);
-        app.MapGet("/api/t/paged", (int? offset, int? limit, [FromServices] Olve.TypeSpec.IApiErrorWriter errors) =>
-                Olve.TypeSpec.OffsetPaging.Invalid(offset ?? 0, limit ?? 20, 500, errors, Api.PipelinesOperations.EnvironmentsHistory) ?? Microsoft.AspNetCore.Http.Results.Ok())
+        // The generated @paged endpoint's check (Olve.TypeSpec binds offset and limit), answered by this app's writer.
+        app.MapGet("/api/t/paged", (string[]? offset, string[]? limit, [FromServices] Olve.TypeSpec.IApiErrorWriter errors) =>
+                Olve.TypeSpec.OffsetPaging.Bind(offset, limit, Api.PipelinesOperations.EnvironmentsHistory, errors, out _, out _) ?? Microsoft.AspNetCore.Http.Results.Ok())
             .WithMetadata(Api.PipelinesOperations.EnvironmentsHistory);
         app.MapDelete("/api/t/gone", DeletionResult () => DeletionResult.NotFound()).WithDeletionMapping();
 

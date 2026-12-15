@@ -21,14 +21,6 @@ public class DeploymentService(
     PipelineActivationService activations,
     ILogger<DeploymentService> logger)
 {
-    /// <summary>The history's largest <c>limit</c>, as the contract's <c>@paged</c> says.</summary>
-    public const int MaxHistoryLimit = 500;
-
-    /// <summary>Olve.TypeSpec's words for an out-of-range paged parameter, also used when it isn't a number; <c>{0}</c> is the value sent.</summary>
-    public static readonly string LimitRule = $"'limit' must be between 1 and {MaxHistoryLimit}, but was {{0}}.";
-    public const string OffsetRule = "'offset' must be at least 0, but was {0}.";
-    public const string ViewRule = "view must be full or summary.";
-
     /// <summary>
     /// Follows an attempt of a deploy step: it starts deploying when it goes InProgress past its preflight (a preflight
     /// only checks, so it never touches the env), and its record then takes the outcome it ends with. A success is

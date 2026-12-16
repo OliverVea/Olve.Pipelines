@@ -12,12 +12,12 @@
     <!-- Transitive via Microsoft.IdentityModel.Tokens 8.25.0 (still on 10.0.2); pinned for GHSA-jhxf-6qff-p2jg. Drop when IdentityModel moves past it. -->
     <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageVersion Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.25.0" />
-    <PackageVersion Include="Olve.MinimalApi" Version="0.66.0" />
-    <PackageVersion Include="Olve.Results" Version="0.66.0" />
-    <PackageVersion Include="Olve.Results.TUnit" Version="0.66.0" />
-    <PackageVersion Include="Olve.TypeSpec" Version="0.66.0" />
-    <PackageVersion Include="Olve.Utilities" Version="0.66.0" />
-    <PackageVersion Include="Olve.Validation" Version="0.66.0" />
+    <PackageVersion Include="Olve.MinimalApi" Version="0.69.0" />
+    <PackageVersion Include="Olve.Results" Version="0.69.0" />
+    <PackageVersion Include="Olve.Results.TUnit" Version="0.69.0" />
+    <PackageVersion Include="Olve.TypeSpec" Version="0.69.0" />
+    <PackageVersion Include="Olve.Utilities" Version="0.69.0" />
+    <PackageVersion Include="Olve.Validation" Version="0.69.0" />
     <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.21.0" />
     <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.21.0" />
     <PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.21.0" />

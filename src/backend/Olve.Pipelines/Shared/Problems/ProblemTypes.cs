@@ -58,7 +58,7 @@ public static class ProblemText
     {
         ValidationProblem v => v.Field,
         ConflictProblem c => c.Field,
-        Olve.TypeSpec.ParameterProblem p => p.Parameter,
-        _ => null,
+        // Olve.TypeSpec tags a request parameter's problem parameter:<name> (a paged offset or limit, a string enum).
+        _ => problem.Tags.FirstOrDefault(t => t.StartsWith("parameter:", StringComparison.Ordinal))?["parameter:".Length..],
     };
 }

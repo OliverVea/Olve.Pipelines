@@ -456,27 +456,20 @@ export function imageBuild<const N extends string, const K extends string = neve
     retries: def.retries ?? DEFAULT_RETRIES,
     settings: builder.settings,
   });
-  return implement(
-    contract,
-    async ({ source }, ctx: Ctx) =>
-      builder.build(ctx, async () => {
-        const tree = await ctx.files.fetch(source.tree);
-        const contextDir = builder.context ? join(tree, builder.context) : tree;
-        if (!existsSync(contextDir) || !statSync(contextDir).isDirectory())
-          throw new Error(
-            `build context '${builder.context}' not found in the source tree`,
-          );
-        if (!existsSync(join(contextDir, 'Dockerfile')))
-          throw new Error(
-            `Dockerfile not found in the build context${builder.context ? ` '${builder.context}'` : ''}`,
-          );
-        return tree;
-      }),
-    // A rollback doesn't rebuild: the steps after it rerun with the target's image by digest, so it only has to still exist.
-    {
-      rollback: (_input, rollback, ctx) =>
-        builder.keep(ctx as Ctx, rollback.target.output as never),
-    },
+  return implement(contract, async ({ source }, ctx: Ctx) =>
+    builder.build(ctx, async () => {
+      const tree = await ctx.files.fetch(source.tree);
+      const contextDir = builder.context ? join(tree, builder.context) : tree;
+      if (!existsSync(contextDir) || !statSync(contextDir).isDirectory())
+        throw new Error(
+          `build context '${builder.context}' not found in the source tree`,
+        );
+      if (!existsSync(join(contextDir, 'Dockerfile')))
+        throw new Error(
+          `Dockerfile not found in the build context${builder.context ? ` '${builder.context}'` : ''}`,
+        );
+      return tree;
+    }),
   ) as never;
 }
 

@@ -214,7 +214,8 @@ export const deployBeta = step({
   attempted before (see
   [Environments](runs-and-operations.md#environments)). A matrix step, a failure handler and a CI step
   can't declare one, and steps of one name in different `select` cases must declare the same one.
-  The library deploys take it too: `steps.helmDeployOverSsh({ …, env: "prod" })`. It needs SDK
+  The library deploys take it too: `steps.helmDeployOverSsh({ …, env: "prod" })`, and so do
+  `steps.staticSite`'s `deploy(…)` and `pages(…)` (from the SDK release after 2.0.0-beta.68). It needs SDK
   2.0.0-beta.62 or later: an older SDK doesn't know the field and leaves it out of the manifest
   without a warning, so the pipeline validates and runs but records no deployments.
 
@@ -304,7 +305,7 @@ a step only one pipeline needs stays a custom step there.
 | `steps.helmDeployInCluster` | `alpine/helm:4.3.2` | `{ source: Source, image: PushedImage }` (per `images`; `imageRefs` are `optional(PushedImage)`) → `HelmRelease` | `target` (an inCluster `helmTarget()` value; its optional `link` is the public URL the step links to), `chart`, `inlineValues?`, `secrets?`, `images?`, `imageRefs?`, `rolloutTimeoutSeconds?`, `atomic?` (`helm --rollback-on-failure`: a failed upgrade is rolled back), `healthPath?`; declares `clusterAccess` |
 | `steps.composeDeploy` | `alpine:3.22` | `{ image: PushedImage }` → `HelmRelease` (`release` = the service, `namespace` = `compose`) | `target` (a compose `deployTarget()` value), `token` (the secret the target's `token` names), `timeoutSeconds?` |
 | `steps.mirrorToRepo` | `debian:trixie-slim` | `{ snapshot: Snapshot }`, plus `source: Source` with `rules` → `MirroredCommit { repository, commit }` | `repository` (`owner/name` on GitHub), `deployKey: Secret` (a deploy key with write access), `author: { name, email }`, `hostKey?` (default GitHub's published ed25519 key), `base?` (a branch of the repository whose files go under the snapshot's), `rules?` (a gitleaks TOML in the source tree), `canaries?` (rule id → a sample line that must trip it; needs `rules`) |
-| `steps.staticSite` | kaniko (`image`), `alpine/helm:4.3.2` (deploys, previews), `node:24-trixie-slim` (`pages`) | `{ site: Site }` → `PushedImage`; `{ image: PushedImage }` → `HelmRelease`; previews also read `CiInput`; `pages`: `{ site: Site }` → `PagesDeployment` | `name` (step name prefix), `repository?` (needed by `image`), `registryMap?`, `registryAuth?`, `secrets?`, `wasm?`, `spa?`, `dir?`; then `deploy({ name, target, sshKey?, ingress?, healthPath?, … })`, `preview({ kubeconfig, namespace, domain, tlsSecret?, className?, annotations?, release? })` and `pages({ name, accountId, project, apiToken, link?, branch? })` |
+| `steps.staticSite` | kaniko (`image`), `alpine/helm:4.3.2` (deploys, previews), `node:24-trixie-slim` (`pages`) | `{ site: Site }` → `PushedImage`; `{ image: PushedImage }` → `HelmRelease`; previews also read `CiInput`; `pages`: `{ site: Site }` → `PagesDeployment` | `name` (step name prefix), `repository?` (needed by `image`), `registryMap?`, `registryAuth?`, `secrets?`, `wasm?`, `spa?`, `dir?`; then `deploy({ name, target, sshKey?, ingress?, healthPath?, env?, … })`, `preview({ kubeconfig, namespace, domain, tlsSecret?, className?, annotations?, release? })` and `pages({ name, accountId, project, apiToken, link?, branch?, env? })` |
 
 All take `name`, `description` and `timeoutSeconds?`; `helmDeployOverSsh`, `helmDeployInCluster`
 and `composeDeploy` also take `env?` (the [environment](#steps) they deploy to). Fields that don't change the step's inputs or

@@ -94,6 +94,8 @@ interface SiteDeployCommon<D extends string> {
   healthPath?: string;
   rolloutTimeoutSeconds?: number;
   timeoutSeconds?: number;
+  /** The environment this step deploys to (`beta`, `prod`): each attempt is recorded as its deployment, for `pl env` and `pl rollback`. */
+  env?: string;
 }
 
 /** A deploy to an in-cluster target: helm runs in the step pod. */
@@ -154,6 +156,8 @@ export interface SitePagesDef<D extends string, K extends string> {
    */
   branch?: string;
   timeoutSeconds?: number;
+  /** The environment this step deploys to (`beta`, `prod`): each attempt is recorded as its deployment, for `pl env` and `pl rollback`. */
+  env?: string;
 }
 
 type SiteImageInput = { readonly site: typeof Site };
@@ -313,6 +317,7 @@ export function staticSite<const N extends string, const K extends string = neve
           ? { rolloutTimeoutSeconds: d.rolloutTimeoutSeconds }
           : {}),
         ...(d.timeoutSeconds !== undefined ? { timeoutSeconds: d.timeoutSeconds } : {}),
+        ...(d.env !== undefined ? { env: d.env } : {}),
       },
       d.sshKey,
       undefined,
@@ -480,6 +485,7 @@ export function staticSite<const N extends string, const K extends string = neve
       secrets: [p.apiToken],
       timeoutSeconds: p.timeoutSeconds ?? 900,
       retries: DEFAULT_RETRIES,
+      ...(p.env !== undefined ? { env: p.env } : {}),
       settings: {
         accountId: p.accountId,
         project: p.project,

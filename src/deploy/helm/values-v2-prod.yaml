@@ -37,7 +37,6 @@ garage:
   dataStorage: 100Gi
   dataStorageClass: bulk
 
+# Signs in through central Dex (https://auth.ovea.pro/dex, the runtime config's `auth`); the bundled Dex is off.
 dex:
-  enabled: true
-  issuer: https://pipelines-private.ovea.pro/dex
-  storageClass: local-path
+  enabled: false

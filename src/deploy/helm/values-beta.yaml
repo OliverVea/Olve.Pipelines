@@ -7,6 +7,3 @@ config:
 garage:
   metaStorageClass: local-path
   dataStorageClass: bulk
-
-dex:
-  storageClass: local-path

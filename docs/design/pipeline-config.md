@@ -483,6 +483,10 @@ listed redirect URIs rejects `pl`'s random loopback port, so only `pl login --de
 it; and Dex v2.43.1 has no `client_credentials` grant (supported: authorization code, refresh,
 device code, token exchange), so telemetry cannot get its token from Dex.
 
+**Since (2026-12-16).** Both instances sign in through central Dex (`https://auth.ovea.pro/dex`, beta
+`https://auth-beta.ovea.pro/dex`) through the runtime config's `auth`; the bundled Dex is off in the
+prod and beta overlays. The chart still bundles it (`dex.enabled`) for standalone instances.
+
 ## 15. `select`: branching on config
 
 Decided 2026-10-24 (Oliver), replacing a single deploy step that branched on `target.kind` at run time.

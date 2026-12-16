@@ -1,10 +1,8 @@
 import {
-  rollbacksBlocks,
   rollbacksContinueRollback,
   rollbacksExecute,
   rollbacksPlan,
   rollbacksStatus,
-  rollbacksUnblock,
   type RollbackCut,
   type PlannedRollbackStep,
   type RollbackPlan,
@@ -41,10 +39,6 @@ export function printPlan(out: Output, label: string, plan: RollbackPlan): void 
   out.line(
     `Rollback of ${label} until stage ${cutLabel(plan.cut)} (v${plan.cut.versionNumber})${plan.build != null ? `, to build #${plan.build}` : ''}`,
   );
-  if (plan.blocked)
-    out.line(
-      `  already blocked at ${cutLabel(plan.blocked.cut)} since ${time(plan.blocked.since)}${plan.blocked.by ? ` by ${plan.blocked.by}` : ''}`,
-    );
   out.line();
   if (plan.stages.length) {
     out.lines(
@@ -278,29 +272,6 @@ pl rollback <pipeline>
       );
       ctx.out.emit(result, () => printResult(ctx.out, label, result));
       if (result.outcome === 'refused') ctx.exitCode = 1;
-    },
-  },
-  {
-    noun: 'unblock',
-    operands: 1,
-    summary: "No longer used: a rollback blocks its cut stage's steps (pl step unblock)",
-    detail: `pl unblock <pipeline>
-
-  A rollback no longer sets a pipeline-level block: it blocks its cut stage's steps, which
-  \`pl step unblock "<pipeline>/<step>"\` lifts (\`pl step blocked <pipeline>\` lists them). Kept
-  for older servers.`,
-    async run(ctx) {
-      const { id, label } = await resolvePipeline(ctx.api, ctx.args.operand(0)!);
-      const status = await call(
-        rollbacksUnblock({ client: ctx.api, path: { pipelineId: id } }),
-      );
-      ctx.out.emit(status, () => {
-        ctx.out.line(`Unblocked ${label}.`);
-        if (status.latest) {
-          ctx.out.line();
-          printRun(ctx.out, label, status.latest);
-        }
-      });
     },
   },
 ];

@@ -215,13 +215,10 @@ rollback ran), so nothing it held is released by the upgrade.
 | `GET /api/pipelines/{pipelineId}/rollback` | The newest rollback run |
 | `GET /api/pipelines/{pipelineId}/blocked-steps` | The blocked steps, a rollback's among them |
 | `POST /api/pipelines/{pipelineId}/steps/{step}/unblock` | Lift one step's block |
-| `POST /api/pipelines/{pipelineId}/unblock` | No longer used: answers 409 (a rollback blocks steps) |
-| `GET /api/rollback-blocks?pipelineId=&offset=&limit=` | No longer used: an empty list |
 
-The plan's `warnings` lists its warnings, and `blocked` and the status's `block` are always null.
-The event stream (`GET /api/events`) carries `blocked` (the blocked steps changed, a rollback's
-blocks too), `rolled-back` and `rollback-failed` (a rollback run ended); `rollback-blocked` and
-`rollback-unblocked` are no longer sent.
+The plan's `warnings` lists its warnings. The event stream (`GET /api/events`) carries `blocked`
+(the blocked steps changed, a rollback's blocks too), `rolled-back` and `rollback-failed` (a
+rollback run ended).
 
 A rollback run's `rollback` field (on `GET /api/pipelines/{pipelineId}/runs`) names its cut (with
 the steps it blocked) and the builds it reverts.

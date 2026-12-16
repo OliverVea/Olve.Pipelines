@@ -4,7 +4,6 @@ using Olve.Pipelines.Pipelines.Stages;
 using Olve.Pipelines.Shared;
 using Olve.Pipelines.Shared.Persistence;
 using Olve.TypeSpec;
-using Olve.Utilities.Paginations;
 using Contract = Olve.Pipelines.Api;
 
 namespace Olve.Pipelines.Pipelines.Rollbacks;
@@ -80,27 +79,6 @@ public sealed class GetRollbackStatusHandler(RollbackService rollbacks, Rollback
     }
 }
 
-/// <summary>
-/// A rollback no longer sets a pipeline-level block: it blocks the cut stage's steps (<c>pl step unblock</c> lifts
-/// them). Kept until the contract drops the operation; it always answers that the pipeline is not blocked.
-/// </summary>
-[OperationHandler]
-public sealed class UnblockPipelineHandler : Contract.IRollbacksUnblockHandler
-{
-    public Task<Contract.RollbacksUnblockResponse> HandleAsync(Contract.RollbacksUnblockRequest request, CancellationToken cancellationToken) =>
-        Task.FromResult<Contract.RollbacksUnblockResponse>(new Contract.RollbacksUnblockResponse.Conflict(ApiProblems.Of(
-            new ConflictProblem("The pipeline is not blocked: a rollback blocks its cut stage's steps; lift them with `pl step unblock <pipeline>/<step>`."))));
-}
-
-/// <summary>A rollback no longer sets a pipeline-level block; kept until the contract drops the operation, it lists none.</summary>
-[OperationHandler]
-public sealed class ListRollbackBlocksHandler : Contract.IRollbacksBlocksHandler
-{
-    public Task<Contract.RollbacksBlocksResponse> HandleAsync(Contract.RollbacksBlocksRequest request, CancellationToken cancellationToken) =>
-        Task.FromResult<Contract.RollbacksBlocksResponse>(new Contract.RollbacksBlocksResponse.Ok(
-            Enumerable.Empty<Contract.RollbackBlock>().Paginate(request.Pagination)));
-}
-
 /// <summary>Maps rollback plans and runs to the contract. Transient.</summary>
 public sealed class RollbackViews(AttemptService attempts)
 {
@@ -121,12 +99,10 @@ public sealed class RollbackViews(AttemptService attempts)
         Candidates = [.. plan.Candidates.Select(c => new Contract.RollbackCandidate { Run = c.Run, VersionStamp = c.VersionStamp, Commit = c.Commit, DeployedAt = c.DeployedAt })],
         Refusals = [.. plan.Refusals],
         Warnings = [.. plan.Warnings],
-        Blocked = null,
     };
 
     public Contract.RollbackStatus ToApi(RollbackState state) => new()
     {
-        Block = null,
         Latest = state.Latest is { } run ? ToApi(run) : null,
     };
 

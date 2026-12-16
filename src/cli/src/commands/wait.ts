@@ -442,7 +442,7 @@ pl wait ci <pipeline> <pr> --queue [--timeout 2h]
       await waitFor(
         ctx,
         id,
-        new Set(['run', 'rollback-blocked', 'rolled-back', 'rollback-failed']),
+        new Set(['run', 'rolled-back', 'rollback-failed']),
         async () => {
           const status = await call(
             rollbacksStatus({ client: ctx.api, path: { pipelineId: id } }),

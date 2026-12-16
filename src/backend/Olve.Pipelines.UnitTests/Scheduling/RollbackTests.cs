@@ -152,7 +152,7 @@ public class RollbackTests
         var plan = Plan(s, secrets: new HashSet<string> { "GITHUB_TOKEN" });
 
         await Assert.That(plan.Refusals).IsEmpty();
-        await Assert.That(plan.Warnings).IsEquivalentTo(new[] { "secret SSH_PRIVATE_KEY is not set: 'deploy-beta', 'deploy-prod' rerun without it, as runs do while it is unset" });
+        await Assert.That(plan.Warnings).IsEquivalentTo(new[] { "secret SSH_PRIVATE_KEY is not set: 'deploy-beta', 'deploy-prod' roll back without it, as runs do while it is unset" });
         await Assert.That(plan.Steps.Single(p => p.Step == "deploy-beta").UnsetSecrets).IsEquivalentTo(new[] { "SSH_PRIVATE_KEY" });
         await Assert.That(plan.Steps.Single(p => p.Step == "summary").UnsetSecrets).IsNull();
     }

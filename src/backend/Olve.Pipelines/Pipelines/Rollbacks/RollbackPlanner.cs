@@ -228,7 +228,7 @@ public class RollbackPlanner(
             .SelectMany(p => (p.UnsetSecrets ?? []).Select(secret => (Secret: secret, p.Step)))
             .GroupBy(x => x.Secret, StringComparer.Ordinal)
             .OrderBy(g => g.Key, StringComparer.Ordinal)
-            .Select(g => $"secret {g.Key} is not set: {string.Join(", ", g.Select(x => $"'{x.Step}'").Distinct())} rerun without it, as runs do while it is unset")
+            .Select(g => $"secret {g.Key} is not set: {string.Join(", ", g.Select(x => $"'{x.Step}'").Distinct())} roll back without it, as runs do while it is unset")
             .ToList();
         return new RollbackPlan(cut, build, stages, candidates, refusals.Distinct().ToList(), warnings)
         {

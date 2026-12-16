@@ -114,7 +114,8 @@ export const publishSdk = implement(
   to).
 - A build is **healthy** in a stage when its run took the stage and the latest attempt of every step
   there succeeded (a step a handler skipped did not; a rerun that failed last makes it unhealthy
-  there until a rerun succeeds). What happened later in that run does not count: a build whose
+  there until a rerun succeeds; a rerun that never started, such as one cancelled while it waited,
+  does not count). What happened later in that run does not count: a build whose
   tests in a later stage failed is still healthy in the stage it deployed to. A build that was
   rolled back stays healthy, so it can be picked again.
 - A later stage never ends up on a newer build than an earlier one. A stage that already runs the

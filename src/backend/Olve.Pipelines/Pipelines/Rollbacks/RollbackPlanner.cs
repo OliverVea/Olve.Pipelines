@@ -375,8 +375,8 @@ public class RollbackPlanner(
             .Where(r => Healthy(r, cut, stage));
 
     /// <summary>
-    /// A run is healthy in a stage when it took the stage and the latest attempt of every step there succeeded (a step a
-    /// handler skipped did not). Later stages of the run do not matter. The
+    /// A run is healthy in a stage when it took the stage and the latest attempt that ran of every step there succeeded
+    /// (a step a handler skipped did not; an attempt that never started does not count). Later stages of the run do not matter. The
     /// stage is found in the run's own plan by id, systemName or step names.
     /// </summary>
     public bool Healthy(Run run, StageRef cut, PlanStage stage)
@@ -392,7 +392,10 @@ public class RollbackPlanner(
             return false;
         foreach (var unit in own.Units)
         {
-            var latest = attempts.ListForStep(run.Id, unit.Name).LastOrDefault();
+            // An attempt that never started (obsolete, cancelled while scheduled, still waiting) changed nothing: the
+            // build is judged by its latest attempt that ran.
+            var latest = attempts.ListForStep(run.Id, unit.Name)
+                .LastOrDefault(a => a.Status is AttemptStatus.Succeeded || StepHistory.Started(a));
             if (latest?.Status is not AttemptStatus.Succeeded)
                 return false;
         }

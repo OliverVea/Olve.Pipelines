@@ -92,7 +92,9 @@ describe('rollback', () => {
     expect(result.stdout).toMatch(/beta\s+#12\s+#11/);
     expect(result.stdout).toMatch(/prod\s+#11\s+unchanged\s+already on #11/);
     expect(result.stdout).toMatch(/smoke-beta\s+-\s+#12\s+#11/);
-    expect(result.stdout).toMatch(/deploy-beta\s+beta\s+#12 \(tried #13\)\s+#11\s+abcdef0/);
+    expect(result.stdout).toMatch(
+      /deploy-beta\s+beta\s+#12 \(tried #13\)\s+#11\s+abcdef0/,
+    );
     const execute = requests.find((r) => r.method === 'POST')!;
     expect(execute.body).toEqual({
       untilStage: 'beta',
@@ -155,7 +157,7 @@ describe('rollback', () => {
   });
 
   test('the plan names a step that cannot be rerun, and why', async () => {
-    const problem = 'its image \'image\' is a built image tarball, not a registry digest';
+    const problem = "its image 'image' is a built image tarball, not a registry digest";
     const refused = plan({
       order: [
         {
@@ -176,7 +178,9 @@ describe('rollback', () => {
       stdinIsTerminal: true,
       prompt: async () => 'n',
     });
-    expect(result.stdout).toMatch(/deploy-beta\s+beta\s+#12\s+#11\s+-\s+its image 'image' is a built/);
+    expect(result.stdout).toMatch(
+      /deploy-beta\s+beta\s+#12\s+#11\s+-\s+its image 'image' is a built/,
+    );
     expect(result.stdout).toContain('Refused (nothing would be rerun)');
     expect(requests.some((r) => r.method === 'POST')).toBe(false);
   });

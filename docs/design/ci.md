@@ -94,8 +94,8 @@ its own runs, scheduling and tab in the UI. What they share is the SDK and the e
   halves until the failing PR is found; that PR leaves the queue and its author is told through the
   PR's status. The halved limit holds until each PR of the failed batch has merged or left the queue.
 - A PR leaves the queue when it is pushed to, closed, retargeted, turned back into a draft, dequeued
-  or (when auto-merge or the label queued it) auto-merge is turned off or the label removed, with
-  neither left; a run testing it is cancelled and the rest
+  or (when auto-merge or the label queued it) neither auto-merge nor the label asks any more; a run
+  testing it is cancelled and the rest
   of its batch queued again.
 - `main` can still move outside the queue (Olve.Trains pushes non-game changes straight to main).
   If it moved while an entry was tested, that entry is tested again on the new `main`.

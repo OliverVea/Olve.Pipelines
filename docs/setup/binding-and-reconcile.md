@@ -158,7 +158,7 @@ tested again on the new head; the branch moving while a batch is tested supersed
 way. When a batch fails, a single pull request leaves the queue with `olve/merge-queue` failure
 naming the failed step ("Removed: test failed"); a larger batch is split in halves, until the one that
 breaks it is found. A push to a queued pull request, closing it, retargeting it, turning it back into a
-draft or turning off the auto-merge or removing the label that queued it (with neither left) takes it
+draft or, when auto-merge or the label queued it, leaving neither auto-merge on nor the label there takes it
 out too, and cancels a run testing it. While auto-merge is on or the label is there, a new head (a fix pushed after a failure, or the push that took it out),
 leaving draft or reopening puts the pull request back in; one removed at the same head stays out.
 

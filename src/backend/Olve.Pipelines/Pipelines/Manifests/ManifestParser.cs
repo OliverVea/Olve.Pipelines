@@ -363,7 +363,7 @@ public static class ManifestParser
 
     private static StepDescriptor? ParseStep(Ctx ctx, JsonElement e, string path)
     {
-        if (!ctx.Object(e, path, ["name", "kind", "image", "inputTypes", "input", "output", "secrets"], ["description", "handlerHash", "timeoutSeconds", "retries", "config", "configEntries", "clusterAccess", "reuse", "externalInputs", "preflight", "matrix", "env"]))
+        if (!ctx.Object(e, path, ["name", "kind", "image", "inputTypes", "input", "output", "secrets"], ["description", "handlerHash", "timeoutSeconds", "retries", "config", "configEntries", "clusterAccess", "reuse", "externalInputs", "preflight", "matrix", "env", "rollback"]))
             return null;
         var name = ctx.String(e, "name", path);
         // Optional only so versions built before step descriptions still load.
@@ -414,6 +414,12 @@ public static class ManifestParser
             ctx.Error(ManifestIssueCodes.WrongType, Ctx.Child(path, "preflight"), "preflight must be true (omit it otherwise)");
             preflightOk = false;
         }
+        var rollbackOk = true;
+        if (e.TryGetProperty("rollback", out var rollbackEl) && rollbackEl.ValueKind != JsonValueKind.True)
+        {
+            ctx.Error(ManifestIssueCodes.WrongType, Ctx.Child(path, "rollback"), "rollback must be true (omit it otherwise)");
+            rollbackOk = false;
+        }
 
         var externalInputs = e.TryGetProperty("externalInputs", out _)
             ? ctx.Dictionary(e, "externalInputs", path, (v, xp) => ParseExternalInput(ctx, v, xp))
@@ -424,7 +430,7 @@ public static class ManifestParser
         var envOk = !e.TryGetProperty("env", out _) || env is not null;
 
         if (!matrixOk || name is null || description is null || kind is null || image is null || inputTypes is null || input is null || !outputOk || secrets is null
-            || !timeoutOk || !retriesOk || !configOk || configEntries is null || !clusterAccessOk || !reuseOk || !preflightOk || externalInputs is null || !envOk)
+            || !timeoutOk || !retriesOk || !configOk || configEntries is null || !clusterAccessOk || !reuseOk || !preflightOk || !rollbackOk || externalInputs is null || !envOk)
             return null;
         return new StepDescriptor(name, description, kind, image, inputTypes!, input!, output, secrets, handlerHash, timeout, retries, config)
         {
@@ -433,6 +439,7 @@ public static class ManifestParser
             NeverReused = e.TryGetProperty("reuse", out _),
             ExternalInputs = externalInputs,
             Preflight = e.TryGetProperty("preflight", out _),
+            RollbackAction = e.TryGetProperty("rollback", out _),
             Matrix = matrix,
             Env = env,
         };

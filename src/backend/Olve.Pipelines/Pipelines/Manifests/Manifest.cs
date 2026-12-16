@@ -148,6 +148,12 @@ public sealed record StepDescriptor(
     /// <summary>The step runs its preflight (harness <c>preflight &lt;step&gt;</c>) before it waits for its external inputs.</summary>
     public bool Preflight { get; init; }
 
+    /// <summary>
+    /// The step defines its own rollback action (harness <c>rollback &lt;step&gt;</c>): a rollback past it runs that instead of
+    /// rerunning the step with the target build's recorded input.
+    /// </summary>
+    public bool RollbackAction { get; init; }
+
     /// <summary>The step runs once per cell of this matrix (null = a plain step).</summary>
     public ManifestMatrix? Matrix { get; init; }
 

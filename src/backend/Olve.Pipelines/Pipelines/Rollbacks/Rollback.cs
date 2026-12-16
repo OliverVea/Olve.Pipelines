@@ -60,6 +60,8 @@ public sealed record RollbackInfo(
 /// <see cref="TargetRunNumber"/>, with the input that build ran it with (<see cref="Input"/>; for a deploy step, the input of
 /// its deployment <see cref="TargetDeploymentId"/>).</summary>
 /// <param name="Env">The environment a deploy step declares; null for other steps.</param>
+/// <param name="Override">The step runs its own rollback action (harness <c>rollback &lt;step&gt;</c>) instead of rerunning.</param>
+/// <param name="Context">The action's <c>$rollback</c> (target and current build with their outputs); null for a rerun.</param>
 public sealed record RollbackStep(
     Id<Stage> StageId,
     string? StageName,
@@ -69,4 +71,6 @@ public sealed record RollbackStep(
     Id<Run> TargetRunId,
     int TargetRunNumber,
     Id<Deployment>? TargetDeploymentId,
-    string Input);
+    string Input,
+    bool Override = false,
+    string? Context = null);

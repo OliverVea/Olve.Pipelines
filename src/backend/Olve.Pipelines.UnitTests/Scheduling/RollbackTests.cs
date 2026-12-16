@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Olve.Pipelines.Pipelines.Rollbacks;
 using Olve.Pipelines.Pipelines.Runs;
+using Olve.Pipelines.Pipelines.Scheduling;
 using Olve.Pipelines.UnitTests.Manifests;
 using Olve.Utilities.Ids;
 using Olve.Utilities.Paginations;
@@ -493,5 +494,132 @@ public class RollbackTests
 
         await Assert.That(result.TryPickProblems(out var problems)).IsTrue();
         await Assert.That(problems!.Single().FormattedMessage).Contains("still running");
+    }
+
+    private static SchedulerScenario WithOverrides(params string[] steps) =>
+        Scenario(r => { foreach (var step in steps) ManifestFixture.Step(r, step)["rollback"] = true; });
+
+    [Test]
+    public async Task ThePlan_SaysWhichStepsOverride_AndWhichRerun()
+    {
+        var s = WithOverrides("summary");
+        Deployed(s);
+        Deployed(s);
+
+        var plan = Plan(s);
+
+        await Assert.That(plan.Refusals).IsEmpty();
+        await Assert.That(plan.Steps.Select(p => (p.Step, p.Action))).IsEquivalentTo(new[]
+        {
+            ("summary", RollbackActions.Override), ("deploy-prod", RollbackActions.Rerun), ("deploy-beta", RollbackActions.Rerun),
+        }, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(plan.Steps.Where(p => !p.Override).All(p => p.Context is null)).IsTrue();
+    }
+
+    [Test]
+    public async Task AnOverride_RunsTheRollbackMode_WithTheRecordedInputAndBothOutputs()
+    {
+        var s = WithOverrides("summary", "deploy-prod");
+        var a = Deployed(s);
+        var b = Deployed(s);
+        var started = (RollbackOutcome.Started)Execute(s, Plan(s));
+        var rollback = started.Run;
+
+        var attempt = s.Latest(rollback, "summary")!;
+        // The attempt keeps the recorded input; only what the Job gets carries $rollback.
+        await Assert.That(attempt.Input).IsEqualTo(s.Latest(a, "summary")!.Input);
+        var launch = TestRunDomain.Pick(s.D.Launches.Get(attempt.Id));
+        await Assert.That(launch.RollbackAction).IsTrue();
+        var delivered = JsonNode.Parse(launch.InputJson)!.AsObject();
+        var context = delivered[AttemptLaunchService.RollbackKey]!;
+        await Assert.That(context["target"]!["run"]!.GetValue<int>()).IsEqualTo(a.Number);
+        await Assert.That(context["target"]!["version"]!.GetValue<string>()).IsEqualTo(a.VersionStamp);
+        // summary has no output model: both outputs are null.
+        await Assert.That(context["target"]!["output"]).IsNull();
+        await Assert.That(context["current"]!["run"]!.GetValue<int>()).IsEqualTo(b.Number);
+        delivered.Remove(AttemptLaunchService.RollbackKey);
+        await Assert.That(JsonNode.DeepEquals(delivered, JsonNode.Parse(TestRunDomain.Pick(s.D.Launches.Get(s.Latest(a, "summary")!.Id)).InputJson))).IsTrue();
+
+        s.Succeed(rollback, "summary");
+        var prod = TestRunDomain.Pick(s.D.Launches.Get(s.Latest(rollback, "deploy-prod")!.Id));
+        await Assert.That(prod.RollbackAction).IsTrue();
+        // A deploy's outputs come from its deployment records: the target's and the environment's current one.
+        var prodContext = JsonNode.Parse(prod.InputJson)![AttemptLaunchService.RollbackKey]!;
+        await Assert.That(JsonNode.DeepEquals(prodContext["target"]!["output"], JsonNode.Parse(s.D.AttemptService.ListForStep(a.Id, "deploy-prod").Single().Output!.Json))).IsTrue();
+        await Assert.That(JsonNode.DeepEquals(prodContext["current"]!["output"], JsonNode.Parse(s.D.AttemptService.ListForStep(b.Id, "deploy-prod").Single().Output!.Json))).IsTrue();
+        await Assert.That(prodContext["current"]!["version"]!.GetValue<string>()).IsEqualTo(b.VersionStamp);
+        s.Succeed(rollback, "deploy-prod");
+        // deploy-beta has no override: a plain rerun.
+        var beta = TestRunDomain.Pick(s.D.Launches.Get(s.Latest(rollback, "deploy-beta")!.Id));
+        await Assert.That(beta.RollbackAction).IsFalse();
+        await Assert.That(JsonNode.Parse(beta.InputJson)!.AsObject().ContainsKey(AttemptLaunchService.RollbackKey)).IsFalse();
+        s.Succeed(rollback, "deploy-beta");
+
+        // A deploy rolled back by its own action is recorded like a rerun: the target's build and recorded input.
+        var record = s.D.DeploymentService.Current(s.Pipeline.Id).Single(d => d.StepName == "deploy-prod");
+        await Assert.That(record.Build).IsEqualTo(a.Number);
+        await Assert.That(record.Input).IsEqualTo(s.D.AttemptService.ListForStep(a.Id, "deploy-prod").Single().Input);
+        await Assert.That(s.Get(rollback).Status).IsEqualTo(RunStatus.Succeeded);
+    }
+
+    [Test]
+    public async Task AFailingOverride_StopsTheRollback_AndTheCutStaysBlocked()
+    {
+        var s = WithOverrides("summary");
+        Deployed(s);
+        Deployed(s);
+        var rollback = ((RollbackOutcome.Started)Execute(s, Plan(s))).Run;
+
+        s.Fail(rollback, "summary", "this release cannot be undone");
+
+        await Assert.That(s.Get(rollback).Status).IsEqualTo(RunStatus.Failed);
+        await Assert.That(s.Latest(rollback, "deploy-prod")).IsNull();
+        await Assert.That(s.D.RollbackBlocks.TryGet(s.Pipeline.Id, out _)).IsTrue();
+    }
+
+    [Test]
+    public async Task AnOverride_MayTakeAnImageTarball_ARerunMayNot()
+    {
+        const string tarball = """{"image":{"repository":"r","tag":"t","digest":"sha256:x","tar":{"run":1,"step":"b","attempt":1,"path":"i.tar","sha256":"y"}}}""";
+        await Assert.That(RollbackPlanner.Reproducible(tarball)).IsNotNull();
+        await Assert.That(RollbackPlanner.Readable(tarball)).IsNull();
+        await Assert.That(RollbackPlanner.Readable("{\"truncated")).IsNotNull();
+    }
+
+    [Test]
+    public async Task ADefaultTargetThatCantBeRedeployed_Refuses_AndNamesTheBuildsToPickWithBuild()
+    {
+        var s = Scenario();
+        var a = Deployed(s);
+        var b = Deployed(s, deployTo: "beta");
+        var c = Deployed(s, deployTo: "beta");
+        // b's beta deploy recorded a built image tarball: it can't be redeployed.
+        const string tarball = """{"image":{"repository":"r","tag":"t","digest":"sha256:1","tar":{"run":1}}}""";
+        var record = s.D.Deployments.List().Single(d => d.RunNumber == b.Number && d.StepName == "deploy-beta");
+        s.D.Deployments.Set(record with { Input = tarball });
+
+        var plan = Plan(s);
+
+        await Assert.That(plan.Stages.Single(st => st.Stage.SystemName == "beta").Target).IsEqualTo(b.Number);
+        await Assert.That(plan.Refusals).Contains($"pick another build with --build <run>; stage 'beta' could also go back to #{a.Number}");
+        await Assert.That(Plan(s, build: a.Number).Refusals).IsEmpty();
+        _ = c;
+    }
+
+    [Test]
+    public async Task ACut_MayBeAtTheFirstStage_LikeAnyOther()
+    {
+        // Owner decided 2026-12-16: any stage can be the cut; whether it deploys doesn't matter.
+        var s = Scenario(r => r["stages"]![0]!["systemName"] = "source");
+        var a = Deployed(s);
+        var b = Deployed(s);
+
+        var plan = Plan(s, stage: "source");
+
+        await Assert.That(plan.Refusals).IsEmpty();
+        await Assert.That(plan.Cut.SystemName).IsEqualTo("source");
+        await Assert.That(plan.Steps.Select(p => p.Step)).Contains("checkout");
+        await Assert.That(plan.Steps.Last().Step).IsEqualTo("checkout");
+        await Assert.That(plan.Steps.All(p => p.Target == a.Number && p.Current == b.Number)).IsTrue();
     }
 }

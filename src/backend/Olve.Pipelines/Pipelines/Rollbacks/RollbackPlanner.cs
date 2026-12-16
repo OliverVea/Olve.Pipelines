@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Olve.Pipelines.Pipelines.Configs;
 using Olve.Pipelines.Pipelines.Deployments;
 using Olve.Pipelines.Pipelines.Runs;
@@ -71,6 +72,10 @@ public sealed record PlannedStage(
 /// <param name="Problem">Why the step can't be rerun with the target's input (the plan then refuses); null when it can.</param>
 /// <param name="RanAt">When the step last ran: steps of one stage rerun in the reverse of this order.</param>
 /// <param name="UnsetSecrets">Secrets the step declares that are not set: it reruns without them (a warning, not a refusal).</param>
+/// <param name="Override">The step defines its own rollback action, which runs instead of the rerun (with the same recorded
+/// input, plus <see cref="Context"/>).</param>
+/// <param name="Context">What a rollback action gets besides the input (<c>$rollback</c> in its <c>input.json</c>): the
+/// target build and its recorded output, and the build the step ran last with its output (absent when it never succeeded).</param>
 public sealed record PlannedStep(
     string Step,
     string? Env,
@@ -83,7 +88,19 @@ public sealed record PlannedStep(
     string? Commit,
     string? Problem,
     DateTimeOffset RanAt,
-    IReadOnlyList<string>? UnsetSecrets = null);
+    IReadOnlyList<string>? UnsetSecrets = null,
+    bool Override = false,
+    string? Context = null)
+{
+    /// <summary>How the step is rolled back: <c>rerun</c> (with the target's recorded input) or <c>override</c> (its own action).</summary>
+    public string Action => Override ? RollbackActions.Override : RollbackActions.Rerun;
+}
+
+public static class RollbackActions
+{
+    public const string Rerun = "rerun";
+    public const string Override = "override";
+}
 
 public sealed record RollbackCandidate(int Run, string VersionStamp, string? Commit, DateTimeOffset DeployedAt);
 
@@ -197,6 +214,15 @@ public class RollbackPlanner(
         }
 
         var candidates = CandidatesFor(pipelineRuns, cut, refPlan, cutStage, environments);
+        // The default target can't be redeployed (owner decided 2026-12-16: refuse, and say which builds --build can take instead).
+        var unreproducible = stages.SelectMany(st => st.Steps).Where(p => p.Problem is not null).Select(p => p.Target).OfType<int>().ToHashSet();
+        if (build is null && unreproducible.Count > 0)
+        {
+            var others = candidates.Select(c => c.Run).Where(r => !unreproducible.Contains(r)).ToList();
+            refusals.Add(others.Count > 0
+                ? $"pick another build with --build <run>; stage {Label(cutStage.Stage)} could also go back to {string.Join(", ", others.Select(r => $"#{r}"))}"
+                : $"no other build is healthy in stage {Label(cutStage.Stage)} to pick with --build");
+        }
         var warnings = stages.SelectMany(st => st.Steps)
             .Where(p => p.Target is not null)
             .SelectMany(p => (p.UnsetSecrets ?? []).Select(secret => (Secret: secret, p.Step)))
@@ -219,7 +245,9 @@ public class RollbackPlanner(
     /// build it went back to).
     /// </summary>
     /// <param name="Current">The build of the last success; 0 when it never succeeded (only <see cref="Attempted"/>).</param>
-    private sealed record Ran(PlanUnit Unit, int Current, int? Attempted, Id<PipelineVersion>? VersionId, DateTimeOffset At)
+    /// <param name="CurrentOutput">The output of the last success (null when none or it had none).</param>
+    private sealed record Ran(PlanUnit Unit, int Current, int? Attempted, Id<PipelineVersion>? VersionId, DateTimeOffset At,
+        string? CurrentOutput = null, string? CurrentStamp = null)
     {
         /// <summary>The newest build that may have reached the step's target.</summary>
         public int Newest => Math.Max(Current, Attempted ?? 0);
@@ -233,7 +261,8 @@ public class RollbackPlanner(
             if (view is null)
                 return null;
             var good = view.LastSucceeded;
-            return new Ran(unit, good?.Build ?? 0, view.Attempted?.Build, good?.VersionId ?? view.Newest.VersionId, view.Newest.DeployedAt);
+            return new Ran(unit, good?.Build ?? 0, view.Attempted?.Build, good?.VersionId ?? view.Newest.VersionId, view.Newest.DeployedAt,
+                good?.Output, good?.VersionStamp);
         }
 
         Ran? last = null;
@@ -249,7 +278,7 @@ public class RollbackPlanner(
                     continue;
                 buildRun = target;
             }
-            last = new Ran(unit, buildRun.Number, null, buildRun.VersionId, at);
+            last = new Ran(unit, buildRun.Number, null, buildRun.VersionId, at, attempt.Output?.Json, buildRun.VersionStamp);
         }
         return last;
     }
@@ -259,9 +288,12 @@ public class RollbackPlanner(
     {
         var unit = ran.Unit;
         IReadOnlyList<string>? unset = setSecrets is null ? null : [.. unit.Step.Secrets.Where(s => !setSecrets.Contains(s))];
+        var isOverride = unit.Step.RollbackAction;
+        string? targetOutput = null;
         PlannedStep Step(Run? targetRun, Deployment? deployment, string? input, string? problem) =>
             new(unit.Name, unit.Step.Env, ran.Current, ran.Attempted, target, targetRun, deployment, input, deployment?.Commit, problem, ran.At,
-                unset is { Count: > 0 } ? unset : null);
+                unset is { Count: > 0 } ? unset : null, isOverride,
+                isOverride && targetRun is not null && problem is null ? ContextJson(targetRun, targetOutput, ran) : null);
 
         if (!runs.TryGetByNumber(pipelineId, target, out var targetRun))
             return Step(null, null, null, $"the run of build #{target} is gone");
@@ -274,6 +306,7 @@ public class RollbackPlanner(
             if (deployment is null)
                 return Step(targetRun, null, null, $"build #{target} has no successful deploy of it on record");
             input = deployment.Input;
+            targetOutput = deployment.Output;
         }
         else
         {
@@ -281,6 +314,7 @@ public class RollbackPlanner(
             if (attempt is null)
                 return Step(targetRun, null, null, $"build #{target} never ran it successfully");
             input = attempt.Input;
+            targetOutput = attempt.Output?.Json;
         }
 
         if (ran.VersionId is { } current && targetRun.VersionId != current)
@@ -291,7 +325,40 @@ public class RollbackPlanner(
             return Step(targetRun, deployment, input, $"the compiled pipeline version {targetRun.VersionNumber} of build #{target} is gone");
         if (targetRun.ConfigSnapshot is { } snapshot && !snapshots.TryGetByNumber(targetRun.PipelineId, snapshot, out _))
             return Step(targetRun, deployment, input, $"config #{snapshot} of build #{target} is gone");
-        return Step(targetRun, deployment, input, Reproducible(input));
+        // A rollback action decides itself what to do with an image tarball; it still needs the recorded input.
+        return Step(targetRun, deployment, input, isOverride ? Readable(input) : Reproducible(input));
+    }
+
+    /// <summary>
+    /// A rollback action's <c>$rollback</c>: <c>{target: {run, version, output}, current: {run, version, output} | null}</c>.
+    /// An output is null when the step had none (or it was not recorded).
+    /// </summary>
+    private static string ContextJson(Run targetRun, string? targetOutput, Ran ran)
+    {
+        static JsonNode? Parse(string? json)
+        {
+            if (string.IsNullOrEmpty(json)) return null;
+            try { return JsonNode.Parse(json); }
+            catch (JsonException) { return null; }
+        }
+        var context = new JsonObject
+        {
+            ["target"] = new JsonObject
+            {
+                ["run"] = targetRun.Number,
+                ["version"] = targetRun.VersionStamp,
+                ["output"] = Parse(targetOutput),
+            },
+            ["current"] = ran.Current > 0
+                ? new JsonObject
+                {
+                    ["run"] = ran.Current,
+                    ["version"] = ran.CurrentStamp,
+                    ["output"] = Parse(ran.CurrentOutput),
+                }
+                : null,
+        };
+        return context.ToJsonString();
     }
 
     /// <summary>The plan to resolve the stage name in: the version of what was deployed last, else the active version.</summary>
@@ -357,7 +424,25 @@ public class RollbackPlanner(
     /// Why a recorded input can't be run again, or null: missing or not JSON, or an image given as a built tarball
     /// rather than a registry digest.
     /// </summary>
-    public static string? Reproducible(string? input)
+    public static string? Reproducible(string? input) => Readable(input) ?? ImageProblem(input!);
+
+    /// <summary>Why a recorded input can't be given to the step at all (missing, truncated, not an object), or null.</summary>
+    public static string? Readable(string? input)
+    {
+        if (string.IsNullOrEmpty(input))
+            return "its recorded input is missing";
+        try
+        {
+            using var doc = JsonDocument.Parse(input);
+            return doc.RootElement.ValueKind == JsonValueKind.Object ? null : "its recorded input is not an object";
+        }
+        catch (JsonException)
+        {
+            return "its recorded input is truncated or not JSON";
+        }
+    }
+
+    private static string? ImageProblem(string input)
     {
         if (string.IsNullOrEmpty(input))
             return "its recorded input is missing";

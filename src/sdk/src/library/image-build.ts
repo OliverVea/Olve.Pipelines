@@ -456,20 +456,27 @@ export function imageBuild<const N extends string, const K extends string = neve
     retries: def.retries ?? DEFAULT_RETRIES,
     settings: builder.settings,
   });
-  return implement(contract, async ({ source }, ctx: Ctx) =>
-    builder.build(ctx, async () => {
-      const tree = await ctx.files.fetch(source.tree);
-      const contextDir = builder.context ? join(tree, builder.context) : tree;
-      if (!existsSync(contextDir) || !statSync(contextDir).isDirectory())
-        throw new Error(
-          `build context '${builder.context}' not found in the source tree`,
-        );
-      if (!existsSync(join(contextDir, 'Dockerfile')))
-        throw new Error(
-          `Dockerfile not found in the build context${builder.context ? ` '${builder.context}'` : ''}`,
-        );
-      return tree;
-    }),
+  return implement(
+    contract,
+    async ({ source }, ctx: Ctx) =>
+      builder.build(ctx, async () => {
+        const tree = await ctx.files.fetch(source.tree);
+        const contextDir = builder.context ? join(tree, builder.context) : tree;
+        if (!existsSync(contextDir) || !statSync(contextDir).isDirectory())
+          throw new Error(
+            `build context '${builder.context}' not found in the source tree`,
+          );
+        if (!existsSync(join(contextDir, 'Dockerfile')))
+          throw new Error(
+            `Dockerfile not found in the build context${builder.context ? ` '${builder.context}'` : ''}`,
+          );
+        return tree;
+      }),
+    // A rollback doesn't rebuild: the steps after it rerun with the target's image by digest, so it only has to still exist.
+    {
+      rollback: (_input, rollback, ctx) =>
+        builder.keep(ctx as Ctx, rollback.target.output as never),
+    },
   ) as never;
 }
 
@@ -479,8 +486,8 @@ export type ImageBuildResult =
 
 /**
  * What `imageBuild` is made of, for a step that brings its own build context: the checked settings and
- * secrets, and `build`, which runs kaniko on the directory `getTree()` returns (`<tree>/<context>` holds
- * the Dockerfile).
+ * secrets, `build`, which runs kaniko on the directory `getTree()` returns (`<tree>/<context>` holds
+ * the Dockerfile), and `keep`, the rollback action (pass it as `implement(…, { rollback })`).
  */
 export function imageBuilder(
   def: Omit<ImageBuildDef<string, string>, 'name' | 'description'> & {
@@ -494,6 +501,11 @@ export function imageBuilder(
   secrets: readonly Secret<string>[];
   settings: Record<string, unknown>;
   build(ctx: Ctx, getTree: () => Promise<string>): Promise<ImageBuildResult>;
+  /** A rollback action for the built step: keeps the target build's image (see `imageBuild`). */
+  keep(
+    ctx: Ctx,
+    target: Infer<typeof BuiltImage> | Infer<typeof PushedImage> | undefined,
+  ): Promise<ImageBuildResult>;
 } {
   const push = def.push === true;
   const contentTag = push && def.contentTag === true;
@@ -545,6 +557,53 @@ export function imageBuilder(
     context,
     secrets,
     settings,
+    /**
+     * The rollback action: keeps the target build's image instead of building again. A pushed image must still be in
+     * its registry under its digest (else the rollback fails there); a tarball is a file of the target's run.
+     */
+    async keep(
+      ctx: Ctx,
+      target: Infer<typeof BuiltImage> | Infer<typeof PushedImage> | undefined,
+    ): Promise<ImageBuildResult> {
+      if (!target) return ctx.skip('the build rolled back to did not build this image');
+      if (!push || !('digest' in target) || 'tar' in target) {
+        ctx.log("rollback: keeps the target build's image (no rebuild)", {
+          image: `${target.repository}:${target.tag}`,
+        });
+        return target;
+      }
+      const d = resolveConfigRefs(
+        { insecureRegistry: def.insecureRegistry, registryAuth: def.registryAuth },
+        ctx.config ?? {},
+      );
+      const auth = registryLogin(
+        d.registryAuth as RegistryAuth<string> | RegistryAuthConfig | undefined,
+        ctx,
+        secrets.map((s) => s.name),
+      );
+      const access: RegistryAccess = {
+        insecure: d.insecureRegistry === true,
+        ...(auth ?? {}),
+      };
+      const found = await registryDigest(
+        ctx.http,
+        target.repository,
+        target.digest,
+        access,
+      );
+      if (found !== target.digest)
+        throw new Error(
+          `${target.repository}@${target.digest} is no longer in its registry: the rollback can't go back to this build's image`,
+        );
+      ctx.log(
+        "rollback: the target build's image is still in the registry (no rebuild)",
+        {
+          image: `${target.repository}:${target.tag}`,
+          digest: target.digest,
+        },
+      );
+      return target;
+    },
     async build(ctx: Ctx, getTree: () => Promise<string>): Promise<ImageBuildResult> {
       const d = resolveConfigRefs(
         {

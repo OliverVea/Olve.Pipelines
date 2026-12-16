@@ -770,6 +770,11 @@
           "description": "CI always runs the step, even on a tree that already passed. Omitted = a CI step that succeeded on the same tree with the same code is reused. CD ignores it.",
           "type": "boolean"
         },
+        "rollback": {
+          "const": true,
+          "description": "The step defines its own rollback action (the harness's 'rollback <step>' mode): a rollback past the step runs it, with the target build's recorded input plus '$rollback' (the target's and the current build's recorded outputs), instead of rerunning the step. Never on a failure handler. Omitted = a rollback reruns the step with the target's recorded input. An instance older than this field rejects it at reconcile.",
+          "type": "boolean"
+        },
         "secrets": {
           "description": "Declared secrets (sorted). Mount exactly these, as env vars of the same name.",
           "items": {

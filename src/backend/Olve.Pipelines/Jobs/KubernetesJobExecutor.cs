@@ -121,7 +121,8 @@ public class KubernetesJobExecutor(
         using (var input = JsonDocument.Parse(launch.InputJson))
         {
             specResult = await factory.CreateStepJobAsync(
-                id, launch.BinaryKey, launch.VersionStamp, launch.Step, input.RootElement, launch.Cases, callbackUrls, launch.Cell, ct);
+                id, launch.BinaryKey, launch.VersionStamp, launch.Step, input.RootElement, launch.Cases, callbackUrls, launch.Cell,
+                launch.RollbackAction, ct);
         }
 
         if (specResult.TryPickProblems(out var specProblems, out var spec))

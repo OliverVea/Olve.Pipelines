@@ -3,6 +3,7 @@
 //   olve-dev describe <dir> [--sentinels]
 //   olve-dev run <dir> <step> [--input-file f] [--config-file f] [--olve-dir d] [--secret NAME=value]...
 //   olve-dev preflight <dir> <step> [same options as run]
+//   olve-dev rollback <dir> <step> [same options as run]   (the input file carries $rollback)
 //   olve-dev map-trigger <dir> <trigger> --event-file f [--olve-dir d]
 // $OLVE_DIR defaults to <dir>/.olve; outputs land in <dir>/.olve/work/.
 import {
@@ -22,6 +23,7 @@ import { harnessInfo, loadEntry, loadProject, ProjectError } from '../build/proj
 const USAGE = `usage: olve-dev describe <dir> [--sentinels]
        olve-dev run <dir> <step> [--input-file f] [--config-file f] [--olve-dir d] [--secret NAME=value]...
        olve-dev preflight <dir> <step> [--input-file f] [--config-file f] [--olve-dir d] [--secret NAME=value]...
+       olve-dev rollback <dir> <step> [--input-file f] [--config-file f] [--olve-dir d] [--secret NAME=value]...
        olve-dev map-trigger <dir> <trigger> --event-file f [--olve-dir d]`;
 
 export async function devConfig(
@@ -69,7 +71,12 @@ export async function devMain(argv: string[]): Promise<number> {
         'describe',
         ...(values.sentinels ? ['--sentinels'] : []),
       ]);
-    if (mode !== 'run' && mode !== 'preflight' && mode !== 'map-trigger')
+    if (
+      mode !== 'run' &&
+      mode !== 'preflight' &&
+      mode !== 'rollback' &&
+      mode !== 'map-trigger'
+    )
       return (console.error(USAGE), EXIT.usage);
     if (!name) return (console.error(USAGE), EXIT.usage);
     const file = mode === 'map-trigger' ? values['event-file'] : values['input-file'];

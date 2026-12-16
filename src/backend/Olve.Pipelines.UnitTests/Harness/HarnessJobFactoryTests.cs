@@ -116,6 +116,16 @@ public class HarnessJobFactoryTests
         await Assert.That(spec.Job.Spec.Template.Spec.Containers[0].Env!.Select(e => e.Name)).DoesNotContain(HarnessJobBuilder.CasesKey);
     }
 
+    [Test]
+    public async Task ARollbackAction_RunsTheRollbackMode_ButNeverInPreflight()
+    {
+        var rollback = TestRunDomain.Pick(await Factory().CreateStepJobAsync(HarnessAttemptIdentity.Of(Attempt), "k", "s", Step(), input: null, rollbackAction: true));
+        var preflight = TestRunDomain.Pick(await Factory().CreateStepJobAsync(HarnessAttemptIdentity.Of(Attempt) with { InPreflight = true }, "k", "s", Step(), input: null, rollbackAction: true));
+
+        await Assert.That(rollback.Job.Spec.Template.Spec.Containers[0].Command![^2]).IsEqualTo(HarnessJobBuilder.RollbackMode);
+        await Assert.That(preflight.Job.Spec.Template.Spec.Containers[0].Command![^2]).IsEqualTo(HarnessJobBuilder.PreflightMode);
+    }
+
     // Catches: a URL that expires before the step's deadline, so a long step's result PUT gets a 403 at the very end.
     [Test]
     public async Task UrlsUsedLate_OutliveTheDeadlineByTheGrace()

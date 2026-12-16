@@ -192,6 +192,12 @@ export const StepDescriptor = z
       .describe(
         "The step runs its preflight (the harness's 'preflight <step>' mode, on the step's non-external inputs) before it waits for its external inputs; only a step with external inputs has one. Omitted = none.",
       ),
+    rollback: z
+      .literal(true)
+      .optional()
+      .describe(
+        "The step defines its own rollback action (the harness's 'rollback <step>' mode): a rollback past the step runs it, with the target build's recorded input plus '$rollback' (the target's and the current build's recorded outputs), instead of rerunning the step. Never on a failure handler. Omitted = a rollback reruns the step with the target's recorded input. An instance older than this field rejects it at reconcile.",
+      ),
     env: z
       .string()
       .regex(/^[a-z][a-z0-9-]{0,62}$/)

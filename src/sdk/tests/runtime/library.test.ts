@@ -925,6 +925,44 @@ describe('steps.imageBuild: context, push', () => {
     expect(k2.calls).toEqual([]);
   });
 
+  test("rollback: keeps the target's image by digest instead of building; a digest gone from the registry fails", async () => {
+    const def = {
+      name: 'build-figures',
+      description: '',
+      repository: 'registry.example.com/qb/figures',
+      push: true,
+      registryMap: {},
+    } as const;
+    const digest = 'sha256:' + 'ab'.repeat(32);
+    const target = { repository: 'registry.example.com/qb/figures', tag: 'v7', digest };
+    const rollback = {
+      target: { run: 7, version: '2026.12.16.7', output: target },
+      current: undefined,
+    };
+
+    const k = kaniko({ tagDigest: digest });
+    const kept = await testHandler(
+      steps.imageBuild(def),
+      { source },
+      { ctx: k.ctx, rollback },
+    );
+    expect(kept).toMatchObject({ status: 'succeeded', output: target });
+    expect(k.heads).toEqual([
+      `https://registry.example.com/v2/qb/figures/manifests/${digest}`,
+    ]);
+    expect(k.calls).toEqual([]);
+
+    const gone = await testHandler(
+      steps.imageBuild(def),
+      { source },
+      { ctx: kaniko().ctx, rollback },
+    );
+    expect(gone).toMatchObject({ status: 'failed' });
+    expect(gone.status === 'failed' && gone.error.message).toContain(
+      'is no longer in its registry',
+    );
+  });
+
   // Catches: an image built by another executor or flags reused because only the context was hashed.
   test('contentTag: the tag changes with the build recipe as well as the context', () => {
     const dir = tmp('content-tag-recipe');

@@ -17,7 +17,7 @@ import {
 import { resolvePipeline } from '../address';
 import { call } from '../api';
 import { CliError, UsageError } from '../errors';
-import { short, time } from '../format';
+import { short, stageName, time } from '../format';
 import type { Output } from '../output';
 import { table } from '../output';
 import type { Command, CommandContext } from '../registry';
@@ -52,7 +52,7 @@ export function printPlan(out: Output, label: string, plan: RollbackPlan): void 
       table(
         ['STAGE', 'NOW', 'TARGET', 'NOTE'],
         plan.stages.map((s) => [
-          stageLabel(s.stage),
+          stageName(s.stage.systemName, s.stage.displayName) || s.stage.id,
           build(s.current),
           s.target == null ? 'unchanged' : build(s.target),
           s.reason ?? '',
@@ -79,6 +79,10 @@ export function printPlan(out: Output, label: string, plan: RollbackPlan): void 
     out.line(`Reverts ${plan.reverts.map((r) => `#${r}`).join(', ') || 'nothing'}.`);
   } else if (!plan.refusals.length)
     out.line('Nothing to rerun: every stage already runs its target.');
+  if (plan.warnings.length) {
+    out.line('Warnings:');
+    for (const w of plan.warnings) out.line(`  ${w}`);
+  }
   if (plan.refusals.length) {
     out.line('Refused (nothing would be rerun):');
     for (const r of plan.refusals) out.line(`  ${r}`);

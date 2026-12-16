@@ -53,7 +53,8 @@ Block stage beta and roll back? [y/N] y
 Started rollback run my-app#43; stage beta is blocked until `pl unblock`.
 ```
 
-Wait for the rollback run like any run: `pl wait run "my-app#43"`.
+Wait for it with `pl wait rollback my-app`: it exits 0 when every step went back to its target and 1
+when a rerun failed or the run was cancelled (the cut stays blocked).
 
 ## Which build each stage goes back to
 
@@ -87,8 +88,15 @@ can't be rerun in its PROBLEM column, before anything changes. The reasons:
   within one pipeline version; across versions, use `helm rollback` for now);
 - the step can't be rerun with the target's input: the input is missing, or an image in it is a
   built image tarball rather than a registry digest (the image-tarball form of
-  `helmDeployOverSsh`: the tarball is not kept for a redeploy);
-- a secret the step needs isn't set.
+  `helmDeployOverSsh`: the tarball is not kept for a redeploy).
+
+## Warnings
+
+A plan can carry **warnings**: things the rollback does that may surprise, without refusing. Today
+that is a secret a rerun step declares that isn't set. A declared secret is optional (unset means
+its variable is unset), and what was set when the target ran isn't recorded, so the step reruns
+without it, as any run does while it is unset. The warning names the secret and the steps it
+affects; set the secret first (`pl secret set`) if the step needs it.
 
 If what ran changes between the plan and your answer, the server refuses with a conflict and
 nothing is rerun: run `pl rollback` again for a fresh plan.
@@ -118,6 +126,10 @@ refused while a rollback run is running.
 | `GET /api/pipelines/{pipelineId}/rollback` | The block and the newest rollback run |
 | `POST /api/pipelines/{pipelineId}/unblock` | Lift the block |
 | `GET /api/rollback-blocks?pipelineId=&offset=&limit=` | Every blocked pipeline, paged |
+
+The plan's `warnings` lists its warnings. The event stream (`GET /api/events`) carries
+`rollback-blocked` (a cut was blocked; with the rollback run, or the refusal), `rolled-back` and
+`rollback-failed` (a rollback run ended) and `rollback-unblocked`.
 
 A rollback run's `rollback` field (on `GET /api/pipelines/{pipelineId}/runs`) names its cut and the
 builds it reverts. A deployment records the stage its step ran in (`stageId`, `stageName`,

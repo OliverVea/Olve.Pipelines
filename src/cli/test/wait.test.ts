@@ -470,4 +470,43 @@ describe('wait', () => {
     expect(timedOut.code).toBe(124);
     expect(timedOut.stderr).toContain('Timed out after 0.05s (alpha#5: Running).');
   });
+  test('wait rollback exits 0 when the rollback run succeeds, 1 when it fails or none ran', async () => {
+    const latest = (status: string) => ({
+      number: 7,
+      status,
+      cut: {
+        id: 'c',
+        systemName: 'beta',
+        displayName: null,
+        versionNumber: 1,
+        steps: [],
+      },
+      startedBy: null,
+      createdAt: '2026-12-16T00:00:00Z',
+      steps: [],
+      reverts: [6],
+    });
+    const serve = (body: unknown) =>
+      fakeFetch((req) => {
+        if (onPath(req, '/api/pipelines')) return { body: slice([alpha]) };
+        if (req.path.startsWith('/api/events')) return events;
+        if (req.path === `/api/pipelines/${ID}/rollback`) return { body };
+        return { status: 404, body: { title: 'not found' } };
+      });
+    const ok = await pl(['wait', 'rollback', 'alpha'], {
+      fetch: serve({ block: null, latest: latest('Succeeded') }).fetch,
+    });
+    expect(ok.code).toBe(0);
+    expect(ok.stdout).toBe('alpha#7  rolled back\n');
+    const failed = await pl(['wait', 'rollback', 'alpha'], {
+      fetch: serve({ block: null, latest: latest('Failed') }).fetch,
+    });
+    expect(failed.code).toBe(1);
+    expect(failed.stdout).toContain('alpha#7  rollback Failed; the cut stays blocked');
+    const none = await pl(['wait', 'rollback', 'alpha'], {
+      fetch: serve({ block: null, latest: null }).fetch,
+    });
+    expect(none.code).toBe(1);
+    expect(none.stdout).toContain('no rollback has run');
+  });
 });

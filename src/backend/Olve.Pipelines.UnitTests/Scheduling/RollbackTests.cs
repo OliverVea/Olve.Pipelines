@@ -14,9 +14,9 @@ namespace Olve.Pipelines.UnitTests.Scheduling;
 /// </summary>
 public class RollbackTests
 {
-    private static readonly IReadOnlySet<string> AllSecrets = new HashSet<string> { "SSH_PRIVATE_KEY", "GITHUB_TOKEN" };
+    internal static readonly IReadOnlySet<string> AllSecrets = new HashSet<string> { "SSH_PRIVATE_KEY", "GITHUB_TOKEN" };
 
-    private static string Manifest(Action<JsonObject>? more = null) => SchedulerScenario.Mutated(r =>
+    internal static string Manifest(Action<JsonObject>? more = null) => SchedulerScenario.Mutated(r =>
     {
         var beta = ManifestFixture.Step(r, "deploy-beta");
         beta["kind"] = "helmDeployInCluster";
@@ -32,7 +32,7 @@ public class RollbackTests
     private static SchedulerScenario Scenario(Action<JsonObject>? more = null) => new(Manifest(more));
 
     /// <summary>A run through deploy-beta, and through deploy-prod and the rest when it goes to prod.</summary>
-    private static Run Deployed(SchedulerScenario s, string deployTo = "prod")
+    internal static Run Deployed(SchedulerScenario s, string deployTo = "prod")
     {
         var run = s.Start(SchedulerScenario.Input(deployTo, publishCli: false));
         s.SucceedThroughDeployBeta(run);
@@ -42,10 +42,10 @@ public class RollbackTests
         return s.Get(run);
     }
 
-    private static RollbackPlan Plan(SchedulerScenario s, string stage = "beta", int? build = null, IReadOnlySet<string>? secrets = null) =>
+    internal static RollbackPlan Plan(SchedulerScenario s, string stage = "beta", int? build = null, IReadOnlySet<string>? secrets = null) =>
         TestRunDomain.Pick(s.D.Rollbacks.Plan(s.Pipeline.Id, stage, build, secrets ?? AllSecrets));
 
-    private static RollbackOutcome Execute(SchedulerScenario s, RollbackPlan plan, string stage = "beta") =>
+    internal static RollbackOutcome Execute(SchedulerScenario s, RollbackPlan plan, string stage = "beta") =>
         TestRunDomain.Pick(s.D.Rollbacks.Execute(s.Pipeline.Id, stage, plan.Build,
             [.. plan.Steps.Select(p => new ExpectedStep(p.Step, p.Current, p.Target!.Value))], "tester", AllSecrets));
 
@@ -138,8 +138,10 @@ public class RollbackTests
         await Assert.That(plan.Refusals.Any(r => r.Contains("a rollback only goes back within one pipeline version"))).IsTrue();
     }
 
+    // A declared secret is optional (unset = its variable is unset) and nothing records whether it was set when the
+    // target ran, so an unset one is a warning naming the secret and its steps, not a refusal.
     [Test]
-    public async Task AMissingSecret_IsRefused()
+    public async Task AnUnsetSecret_IsAWarning_NotARefusal()
     {
         var s = Scenario();
         Deployed(s);
@@ -147,9 +149,10 @@ public class RollbackTests
 
         var plan = Plan(s, secrets: new HashSet<string> { "GITHUB_TOKEN" });
 
-        await Assert.That(plan.Refusals).Contains("'deploy-beta' can't go back to #1: it needs secret SSH_PRIVATE_KEY, which is not set");
-        await Assert.That(plan.Steps.Single(p => p.Step == "deploy-beta").Problem).IsEqualTo("it needs secret SSH_PRIVATE_KEY, which is not set");
-        await Assert.That(plan.Steps.Single(p => p.Step == "summary").Problem).IsNull();
+        await Assert.That(plan.Refusals).IsEmpty();
+        await Assert.That(plan.Warnings).IsEquivalentTo(new[] { "secret SSH_PRIVATE_KEY is not set: 'deploy-beta', 'deploy-prod' rerun without it, as runs do while it is unset" });
+        await Assert.That(plan.Steps.Single(p => p.Step == "deploy-beta").UnsetSecrets).IsEquivalentTo(new[] { "SSH_PRIVATE_KEY" });
+        await Assert.That(plan.Steps.Single(p => p.Step == "summary").UnsetSecrets).IsNull();
     }
 
     [Test]

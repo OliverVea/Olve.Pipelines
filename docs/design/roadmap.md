@@ -87,7 +87,8 @@ Not planned; picked up only when a need shows.
   a step may override its rollback (the default reruns it with the target build's recorded input)
   with its own action, given the current output and the target's input and output (npm moves the
   `latest` tag back, a migration runs down or refuses, a traffic switch flips back), library steps
-  shipping theirs; rollback events and `pl wait rollback`; rollback across pipeline versions.
+  shipping theirs; rollback across pipeline versions; recording which secrets were set per
+  attempt, so a rollback knows whether its target ran with a secret that is now unset.
 - Approval and rollback, rollback monitoring: a deploy step declares what healthy means and for how
   long (`monitor: { forSeconds, checks, onBreach: "rollback" }`, checks as typed library pieces);
   the service runs the checks after the step succeeds, and a breach reruns the deploy with the last

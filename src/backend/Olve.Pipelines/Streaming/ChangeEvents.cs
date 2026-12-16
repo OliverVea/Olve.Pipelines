@@ -112,6 +112,30 @@ public sealed record ChangeEvent(Id<Pipeline> PipelineId, Contract.ChangeEvent P
     public static ChangeEvent Availability(Id<Pipeline> pipelineId, bool disabled)
         => new(pipelineId, new Contract.AvailabilityChanged { PipelineId = pipelineId.Value.Value, Disabled = disabled });
 
+    public static ChangeEvent RollbackBlocked(Id<Pipeline> pipelineId, Pipelines.Rollbacks.PipelineRollbackBlock block, int? run)
+        => new(pipelineId, new Contract.RollbackBlocked
+        {
+            PipelineId = pipelineId.Value.Value,
+            Stage = block.Cut.Name,
+            Run = run,
+            Refusal = block.Refusal,
+        });
+
+    public static ChangeEvent RollbackUnblocked(Id<Pipeline> pipelineId)
+        => new(pipelineId, new Contract.RollbackUnblocked { PipelineId = pipelineId.Value.Value });
+
+    /// <summary>A rollback run's end: rolled back when it succeeded, else failed (failed or cancelled).</summary>
+    public static ChangeEvent RollbackFinished(Run run)
+        => run.Status is RunStatus.Succeeded
+            ? new(run.PipelineId, new Contract.RolledBack { PipelineId = run.PipelineId.Value.Value, Run = run.Number, Stage = run.Rollback!.Cut.Name })
+            : new(run.PipelineId, new Contract.RollbackFailed
+            {
+                PipelineId = run.PipelineId.Value.Value,
+                Run = run.Number,
+                Stage = run.Rollback!.Cut.Name,
+                Status = run.Status is RunStatus.Cancelled ? Contract.RunChangeStatus.Cancelled : Contract.RunChangeStatus.Failed,
+            });
+
     public static ChangeEvent Poll(Id<Pipeline> pipelineId)
         => new(pipelineId, new Contract.PollChanged { PipelineId = pipelineId.Value.Value });
 

@@ -15,12 +15,14 @@ namespace Olve.Pipelines.Pipelines.Rollbacks;
 /// <param name="Build">The build asked for with <c>--build</c>; null = each stage's default target.</param>
 /// <param name="Stages">Every stage from the cut on, in pipeline order.</param>
 /// <param name="Candidates">The other builds the cut stage could go back to (healthy there, same version, older than what it runs now), newest first: the UI's picker.</param>
+/// <param name="Warnings">What the rollback does that may surprise, without refusing (a declared secret that is not set).</param>
 public sealed record RollbackPlan(
     StageRef Cut,
     int? Build,
     IReadOnlyList<PlannedStage> Stages,
     IReadOnlyList<RollbackCandidate> Candidates,
-    IReadOnlyList<string> Refusals)
+    IReadOnlyList<string> Refusals,
+    IReadOnlyList<string> Warnings)
 {
     /// <summary>The steps to rerun, in the order they run: the last stage first, and within a stage the reverse of when they ran.</summary>
     public IReadOnlyList<PlannedStep> Steps =>
@@ -68,6 +70,7 @@ public sealed record PlannedStage(
 /// <param name="Commit">The commit the target build deployed (deploy steps).</param>
 /// <param name="Problem">Why the step can't be rerun with the target's input (the plan then refuses); null when it can.</param>
 /// <param name="RanAt">When the step last ran: steps of one stage rerun in the reverse of this order.</param>
+/// <param name="UnsetSecrets">Secrets the step declares that are not set: it reruns without them (a warning, not a refusal).</param>
 public sealed record PlannedStep(
     string Step,
     string? Env,
@@ -79,7 +82,8 @@ public sealed record PlannedStep(
     string? Input,
     string? Commit,
     string? Problem,
-    DateTimeOffset RanAt);
+    DateTimeOffset RanAt,
+    IReadOnlyList<string>? UnsetSecrets = null);
 
 public sealed record RollbackCandidate(int Run, string VersionStamp, string? Commit, DateTimeOffset DeployedAt);
 
@@ -96,8 +100,11 @@ public sealed record RollbackCandidate(int Run, string VersionStamp, string? Com
 /// <item><b>Healthy</b> (until checks exist): in that run every step of the stage succeeded, and each deploy step there
 /// applied (a successful deployment record). Whatever happened later in that run does not matter.</item>
 /// <item><b>Refusals</b> (nothing changes): no healthy target; the target's run, version or config snapshot is gone;
-/// another pipeline version; a secret the step needs is not set; a recorded input that is missing or can't be run again
-/// (a built image tarball rather than a registry digest).</item>
+/// another pipeline version; a recorded input that is missing or can't be run again (a built image tarball rather than a
+/// registry digest).</item>
+/// <item><b>Warnings</b>: a secret a step declares that is not set. A declared secret is optional (unset = its variable
+/// is unset), and nothing records whether it was set when the target ran, so the step reruns without it, as runs do
+/// while it is unset.</item>
 /// </list>
 /// Stateless query (transient).
 /// </summary>
@@ -111,7 +118,7 @@ public class RollbackPlanner(
     DeploymentService deployments,
     EntityStore<Deployment> deploymentStore)
 {
-    /// <param name="setSecrets">The pipeline's set secret names; null when they can't be read (not checked then).</param>
+    /// <param name="setSecrets">The pipeline's set secret names; null when they can't be read (no warnings then).</param>
     public Result<RollbackPlan> Plan(Id<Pipeline> pipelineId, string untilStage, int? build, IReadOnlySet<string>? setSecrets)
     {
         if (string.IsNullOrWhiteSpace(untilStage))
@@ -185,7 +192,14 @@ public class RollbackPlanner(
         }
 
         var candidates = CandidatesFor(pipelineRuns, cut, refPlan, cutStage, environments);
-        return new RollbackPlan(cut, build, stages, candidates, refusals.Distinct().ToList())
+        var warnings = stages.SelectMany(st => st.Steps)
+            .Where(p => p.Target is not null)
+            .SelectMany(p => (p.UnsetSecrets ?? []).Select(secret => (Secret: secret, p.Step)))
+            .GroupBy(x => x.Secret, StringComparer.Ordinal)
+            .OrderBy(g => g.Key, StringComparer.Ordinal)
+            .Select(g => $"secret {g.Key} is not set: {string.Join(", ", g.Select(x => $"'{x.Step}'").Distinct())} rerun without it, as runs do while it is unset")
+            .ToList();
+        return new RollbackPlan(cut, build, stages, candidates, refusals.Distinct().ToList(), warnings)
         {
             Reference = refPlan,
             CutIndex = cutStage.Index,
@@ -239,8 +253,10 @@ public class RollbackPlanner(
     private PlannedStep Rerun(Id<Pipeline> pipelineId, Ran ran, int target, IReadOnlySet<string>? setSecrets)
     {
         var unit = ran.Unit;
+        IReadOnlyList<string>? unset = setSecrets is null ? null : [.. unit.Step.Secrets.Where(s => !setSecrets.Contains(s))];
         PlannedStep Step(Run? targetRun, Deployment? deployment, string? input, string? problem) =>
-            new(unit.Name, unit.Step.Env, ran.Current, ran.Attempted, target, targetRun, deployment, input, deployment?.Commit, problem, ran.At);
+            new(unit.Name, unit.Step.Env, ran.Current, ran.Attempted, target, targetRun, deployment, input, deployment?.Commit, problem, ran.At,
+                unset is { Count: > 0 } ? unset : null);
 
         if (!runs.TryGetByNumber(pipelineId, target, out var targetRun))
             return Step(null, null, null, $"the run of build #{target} is gone");
@@ -270,11 +286,7 @@ public class RollbackPlanner(
             return Step(targetRun, deployment, input, $"the compiled pipeline version {targetRun.VersionNumber} of build #{target} is gone");
         if (targetRun.ConfigSnapshot is { } snapshot && !snapshots.TryGetByNumber(targetRun.PipelineId, snapshot, out _))
             return Step(targetRun, deployment, input, $"config #{snapshot} of build #{target} is gone");
-        if (Reproducible(input) is { } why)
-            return Step(targetRun, deployment, input, why);
-        if (setSecrets is not null && unit.Step.Secrets.Where(s => !setSecrets.Contains(s)).ToList() is { Count: > 0 } missing)
-            return Step(targetRun, deployment, input, $"it needs secret {string.Join(", ", missing)}, which is not set");
-        return Step(targetRun, deployment, input, null);
+        return Step(targetRun, deployment, input, Reproducible(input));
     }
 
     /// <summary>The plan to resolve the stage name in: the version of what was deployed last, else the active version.</summary>

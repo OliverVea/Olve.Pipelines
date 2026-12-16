@@ -1,13 +1,13 @@
-using Olve.Pipelines.UnitTests.Ci;
-using Olve.Pipelines.Jobs;
-using Olve.Pipelines.Pipelines.Ci;
 using Microsoft.Extensions.Logging.Abstractions;
+using Olve.Pipelines.Jobs;
 using Olve.Pipelines.Pipelines;
+using Olve.Pipelines.Pipelines.Ci;
 using Olve.Pipelines.Pipelines.Runs;
 using Olve.Pipelines.Pipelines.Scheduling;
 using Olve.Pipelines.Pipelines.Sync;
 using Olve.Pipelines.Pipelines.Triggers;
 using Olve.Pipelines.Streaming;
+using Olve.Pipelines.UnitTests.Ci;
 using Olve.Pipelines.UnitTests.Scheduling;
 using Olve.Results.TUnit;
 
@@ -21,9 +21,9 @@ public class ChangeEventRegistrationTests
 {
     private sealed record Wired(SchedulerScenario S, PipelineSecretEvents Secrets, PullRequestService Pulls, CiQueueService Queue, ChangeSubscription Subscription);
 
-    private static Wired Wire()
+    private static Wired Wire(string? manifest = null)
     {
-        var s = new SchedulerScenario();
+        var s = new SchedulerScenario(manifest);
         var d = s.D;
         var secrets = new PipelineSecretEvents();
         var pullStore = new EntityStore<PullRequest>([]);
@@ -38,8 +38,8 @@ public class ChangeEventRegistrationTests
         queueStore.OnDeleted.Subscribe(queueEvents.OnDeleted.Invoke);
         var broadcaster = new ChangeBroadcaster(d.Time, NullLogger<ChangeBroadcaster>.Instance);
         var registration = new ChangeEventRegistration(
-            d.PipelineEvents, d.RunEvents, d.AttemptEvents, d.VersionEvents, new PipelineConfigBindingEvents(),
-            d.Activations, d.BlockedSteps, d.PendingVersions, d.PendingStarts, d.PollTriggers, d.Availability, d.ConfigSnapshotStore,
+            d.PipelineEvents, d.RunEvents, d.Runs, d.AttemptEvents, d.VersionEvents, new PipelineConfigBindingEvents(),
+            d.Activations, d.BlockedSteps, d.PendingVersions, d.PendingStarts, d.PollTriggers, d.Availability, d.RollbackBlocks, d.ConfigSnapshotStore,
             secrets, pullEvents, new CiRunEvents(), new CiAttemptEvents(), queueEvents, broadcaster);
         if (registration.Run().TryPickProblems(out var problems))
             throw new InvalidOperationException(string.Join("; ", problems));
@@ -92,6 +92,53 @@ public class ChangeEventRegistrationTests
 
         await Assert.That(Drain(w.Subscription)).IsEquivalentTo(
             ["blocked", "blocked", "queued", "queued", "poll", "availability", "availability", "secrets", "version", "pull", "pull", "ci-queue", "pull"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    // Catches: the UI not hearing that a block was lifted.
+    [Test]
+    public async Task Unblocking_NotifiesTheUnblock()
+    {
+        var w = Wire(RollbackTests.Manifest());
+        var s = w.S;
+        RollbackTests.Deployed(s);
+        RollbackTests.Deployed(s);
+        var rollback = ((Olve.Pipelines.Pipelines.Rollbacks.RollbackOutcome.Started)RollbackTests.Execute(s, RollbackTests.Plan(s))).Run;
+        s.Succeed(rollback, "summary");
+        s.Succeed(rollback, "deploy-prod");
+        s.Succeed(rollback, "deploy-beta");
+        Drain(w.Subscription);
+        TestRunDomain.Pick(s.D.Rollbacks.Unblock(s.Pipeline.Id, "tester"));
+        var afterUnblock = Drain(w.Subscription);
+
+        await Assert.That(afterUnblock).Contains("rollback-unblocked");
+        await Assert.That(afterUnblock).DoesNotContain("rollback-blocked");
+    }
+
+    // Catches: `pl wait rollback` and the UI not hearing that a rollback blocked a stage, failed or finished.
+    [Test]
+    public async Task ARollbackRun_NotifiesBlocked_ThenFailed_ThenRolledBack()
+    {
+        var w = Wire(RollbackTests.Manifest());
+        var s = w.S;
+        RollbackTests.Deployed(s);
+        RollbackTests.Deployed(s);
+        Drain(w.Subscription);
+
+        var rollback = ((Olve.Pipelines.Pipelines.Rollbacks.RollbackOutcome.Started)RollbackTests.Execute(s, RollbackTests.Plan(s))).Run;
+        var started = Drain(w.Subscription);
+        s.Succeed(rollback, "summary");
+        s.Fail(rollback, "deploy-prod");
+        var failed = Drain(w.Subscription);
+        TestRunDomain.Pick(s.D.Rollbacks.Continue(s.Pipeline.Id, "tester"));
+        s.Succeed(rollback, "deploy-prod");
+        s.Succeed(rollback, "deploy-beta");
+        var succeeded = Drain(w.Subscription);
+
+        await Assert.That(started).Contains("rollback-blocked");
+        await Assert.That(failed.Count(t => t == "rollback-failed")).IsEqualTo(1);
+        await Assert.That(failed).DoesNotContain("rolled-back");
+        await Assert.That(succeeded.Count(t => t == "rolled-back")).IsEqualTo(1);
+        await Assert.That(succeeded).DoesNotContain("rollback-failed");
     }
 
     [Test]

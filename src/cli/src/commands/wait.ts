@@ -1,5 +1,6 @@
 import {
   bindingsStatus,
+  rollbacksStatus,
   ciPullsGet,
   ciQueueGet,
   ciRunsGet,
@@ -63,6 +64,22 @@ async function getRunFollowing(
     );
     cursor.value = run.supersededByNumber;
   }
+}
+
+/** A rollback run's end: succeeded (the stages run their targets), or failed or cancelled with the cut still blocked. */
+export function rollbackFinished(
+  label: string,
+  run: { number: number; status: RunStatus } | null,
+): WaitCheck {
+  if (!run) return done(`${label}: no rollback has run`, false);
+  const at = formatAddress(label, run.number);
+  if (!isTerminal(run.status)) return pending(`${at}: rollback ${run.status}`);
+  return run.status === 'Succeeded'
+    ? done(`${at}  rolled back`, true)
+    : done(
+        `${at}  rollback ${run.status}; the cut stays blocked (\`pl rollback ${label} --continue\` or \`pl unblock\`)`,
+        false,
+      );
 }
 
 const runFinishedSummary = (label: string, run: RunSummary): WaitCheck =>
@@ -406,6 +423,41 @@ pl wait ci <pipeline> <pr> --queue [--timeout 2h]
         if (!follow) locked = run.number;
         return ciRunFinished(label, run);
       });
+    },
+  },
+  {
+    noun: 'wait',
+    verb: 'rollback',
+    operands: 1,
+    options: ['timeout'],
+    summary: "Wait for the pipeline's rollback run to end; exit 1 if it fails",
+    detail: `pl wait rollback <pipeline> [--timeout 30m]
+
+  Blocks until the pipeline's latest rollback run (\`pl rollback --until-stage\`) ends. Exits 0
+  when every step went back to its target, 1 when a rerun failed or the run was cancelled (the
+  cut stays blocked) or no rollback has run.`,
+    async run(ctx) {
+      const { id, label } = await resolvePipeline(ctx.api, ctx.args.operand(0)!);
+      let locked: number | undefined;
+      await waitFor(
+        ctx,
+        id,
+        new Set(['run', 'rollback-blocked', 'rolled-back', 'rollback-failed']),
+        async () => {
+          const status = await call(
+            rollbacksStatus({ client: ctx.api, path: { pipelineId: id } }),
+          );
+          const run = status.latest;
+          // Keep to the run the wait started on; a newer rollback is another wait.
+          if (run && locked !== undefined && run.number !== locked)
+            return done(
+              `${formatAddress(label, locked)}  replaced by rollback #${run.number}`,
+              false,
+            );
+          if (run) locked = run.number;
+          return rollbackFinished(label, run);
+        },
+      );
     },
   },
   {

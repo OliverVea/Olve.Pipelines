@@ -128,6 +128,7 @@ public sealed class RollbackViews(PipelineService pipelines, RunService runs, At
         Reverts = [.. plan.Reverts],
         Candidates = [.. plan.Candidates.Select(c => new Contract.RollbackCandidate { Run = c.Run, VersionStamp = c.VersionStamp, Commit = c.Commit, DeployedAt = c.DeployedAt })],
         Refusals = [.. plan.Refusals],
+        Warnings = [.. plan.Warnings],
         Blocked = blocks.TryGet(pipelineId, out var block) ? ToApi(pipelineId, block) : null,
     };
 

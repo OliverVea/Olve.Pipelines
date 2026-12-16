@@ -118,6 +118,12 @@ model RollbackPlan {
 
   refusals: string[];
 
+  /**
+   * What the rollback does that may surprise, without refusing: a secret a step declares that is not set (a declared
+   * secret is optional, so the step reruns without it, as runs do while it is unset).
+   */
+  warnings: string[];
+
   /** The pipeline's block now, if any. */
   blocked: RollbackBlock | null;
 }

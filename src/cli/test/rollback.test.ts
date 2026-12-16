@@ -65,6 +65,7 @@ const plan = (extra: Partial<RollbackPlan> = {}): RollbackPlan => ({
   reverts: [12, 13],
   candidates: [],
   refusals: [],
+  warnings: [],
   blocked: null,
   ...extra,
 });
@@ -183,6 +184,24 @@ describe('rollback', () => {
     );
     expect(result.stdout).toContain('Refused (nothing would be rerun)');
     expect(requests.some((r) => r.method === 'POST')).toBe(false);
+  });
+
+  test('the plan shows warnings, and a stage by its display and system name', async () => {
+    const warned = plan({
+      warnings: [
+        "secret REGISTRY_PASSWORD is not set: 'deploy-beta' rerun without it, as runs do while it is unset",
+      ],
+    });
+    warned.stages[0]!.stage.displayName = 'Beta';
+    const { fetch } = server(warned);
+    const result = await pl(['rollback', 'alpha', '--until-stage', 'beta'], {
+      fetch,
+      stdinIsTerminal: true,
+      prompt: async () => 'n',
+    });
+    expect(result.stdout).toMatch(/Beta \(beta\)\s+#12\s+#11/);
+    expect(result.stdout).toContain('Warnings:');
+    expect(result.stdout).toContain('secret REGISTRY_PASSWORD is not set');
   });
 
   test('unblock posts to the pipeline', async () => {

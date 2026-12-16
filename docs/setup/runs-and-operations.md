@@ -310,7 +310,6 @@ same items until the list itself changes; every item has an `id`.
 |---|---|---|
 | `GET /api/pipelines` | id (a name follows the manifest, so it can change; `pl` and the UI show them by name) | 100 / 500 |
 | `GET /api/attempts?status=active\|waiting` | created, then id | 100 / 500 |
-| `GET /api/environments` | pipeline id, environment, step | 100 / 500 |
 | `GET /api/pipelines/{id}/runs[?pushSha=]` | run number, newest first | 50 / 500 |
 | `GET /api/pipelines/{id}/runs/{n}/attempts`, `…/ci/runs/{n}/attempts` | step, attempt number, then id | 100 / 500 |
 | `GET /api/pipelines/{id}/runs/{n}/steps/{step}/attempts` | attempt number, then id | 100 / 500 |
@@ -320,7 +319,6 @@ same items until the list itself changes; every item has an `id`.
 | `GET /api/pipelines/{id}/config/history` | snapshot number, newest first | 100 / 500 |
 | `GET /api/pipelines/{id}/secrets` | name | 100 / 500 |
 | `GET /api/pipelines/{id}/ci/pulls?state=open\|closed` | pull request number, newest first | 50 / 500 |
-| `GET /api/pipelines/{id}/environments/{env}/deployments` | start, newest first | 20 / 500 |
 
 A list that changes while it is read page by page shifts its items: one added before the current
 offset pushes the next page's first item back into view, so it comes twice; dedupe by `id`. (One
@@ -400,60 +398,6 @@ reruns reuse earlier outputs without copying them. `pl step file` downloads one 
 (`GET /api/pipelines/{pipelineId}/runs/{number}/steps/{step}/files/{path}?attempt=<n>`; a directory
 ref downloads as a tar). It is the one read outside the OpenAPI document, which has no binary bodies.
 
-## Environments
-
-A step that declares [`env`](pipeline-reference.md#steps) (`env: "prod"`) is a deploy to that
-environment. Each attempt of it that starts deploying (its Job runs, past any preflight) is recorded
-as a **deployment**: the run and attempt, the run's pinned version and config snapshot, the commit
-(the input's `source.sha`, else the branch head the push fired for, which a `pl run rerun` with the
-same input keeps), the step's input as it ran (image digests, the source tree the chart comes from),
-its output and links, when it started and finished, and its **outcome**:
-
-| Outcome | The attempt |
-|---|---|
-| `in-progress` | is running: the environment may be part-way to its build |
-| `succeeded` | succeeded: the environment got its build |
-| `failed` | failed or timed out after it started |
-| `cancelled` | was cancelled after it started |
-| `lost` | its Job vanished (a server restart found it gone) or its pod was evicted |
-
-An attempt that ends before it starts deploying (it could not launch, was cancelled while scheduled
-or waiting, or its preflight failed) touched nothing and is not recorded; neither is one whose handler
-skipped. A deployment is kept in its run's `run.json` and goes when the run does.
-
-```sh
-pl env list [--pipeline <pipeline>] [--full]                    # what each environment of each pipeline runs now, and its state
-pl env history <pipeline> <env> [--limit n] [--offset n] [--all] [--full]   # the environment's deploy attempts, newest first, with their outcome
-```
-
-What an environment runs now is its newest **successful** deployment by finish time, one per deploy
-step: a rerun of an older run's deploy counts from when it ran. Its **state** comes from its newest
-attempt:
-
-- `ok`: the newest attempt succeeded;
-- `deploying`: an attempt is running;
-- `unknown`: the newest attempt failed, was cancelled or was lost, so the environment may run the
-  last good build, the attempted one, or a mix. Only a later successful deploy to it clears this.
-
-`pl env list` shows the state, the last successful deployment and, in ATTEMPTED, the newer attempt
-with its outcome; an environment that never had a successful deploy shows only its newest attempt.
-STAGE is the [stage](pipeline-reference.md#stages) the step ran in, when the pipeline names it. The
-API is `GET /api/environments` (each row is the last successful deployment, else the newest attempt,
-with `state` and `attempted`) and `GET /api/pipelines/{pipelineId}/environments/{env}/deployments`
-(every attempt, with `outcome`).
-
-`pl env history` and its API list the attempts newest first by when they **started** deploying, then
-by run and attempt, so an attempt keeps its place when it finishes. They come in slices: `limit`
-attempts (default 20, 1 to 500) from `offset` (default 0), answered as `{items, offset, limit,
-totalCount}`; `pl` prints the next page's `--offset` below the table. A newer attempt that starts
-between two reads shifts the later slices by one, so the same attempt can come twice: each record's
-`id` (its attempt's id) tells them apart, and `--all` reads every slice and keeps each attempt once.
-A record's input can be hundreds of kilobytes. Both operations take `view=summary`, which leaves out
-`input` and `output` (also on `attempted`) and keeps the rest, including `images`, the tags of the
-images the attempt deployed; the default is `view=full`. `pl` asks for the summary, and `--full`
-for everything: with `--json` the full records, in the table each attempt's input and output below
-it.
-
 ## Retention
 
 A run is deleted only when it is **both** older than the instance's `Retention:MinRunAgeDays`
@@ -473,14 +417,6 @@ export default pipeline({ name: "my-app", input: M.DeployRequest, retention: { k
 
 The policy in force is the one in the pipeline's active version; a field left unset keeps the
 instance's value.
-
-Runs that hold a successful [deployment](#environments) are the builds an environment can go back
-to, so a pipeline's `retention` can't shorten their life below the instance's thresholds: such a run
-is kept while newer than the instance's age threshold **or** among its pipeline's newest runs by the
-instance's count (183 days and 20 runs by default), or longer if the
-pipeline's `retention` says so. The run of what each environment runs now is never deleted, and
-neither is the run of a newer attempt that did not succeed (an environment in state `unknown`), so
-what was attempted there stays visible.
 
 Retention runs 2 minutes after start-up and then daily, and is a **dry run by default**: it logs
 what it would delete. An operator turns it on with `Retention__DryRun=false`; every threshold is a

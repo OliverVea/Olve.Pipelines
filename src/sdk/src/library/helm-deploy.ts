@@ -243,7 +243,7 @@ export interface HelmTargetDeployDef<
   /** After the rollout, GET `http://<release>.<namespace>.svc.cluster.local<healthPath>` until it returns 2xx. */
   healthPath?: string;
   timeoutSeconds?: number;
-  /** The environment this step deploys to (`beta`, `prod`): each success is recorded as its deployment. */
+  /** @deprecated Ignored: `env` was removed (rollback reads run history alone). Delete it; the next major SDK drops it. */
   env?: string;
 }
 
@@ -319,6 +319,7 @@ export interface AnyTargetDef {
   atomic?: boolean;
   healthPath?: string;
   timeoutSeconds?: number;
+  /** @deprecated Ignored: `env` was removed (rollback reads run history alone). Delete it; the next major SDK drops it. */
   env?: string;
 }
 
@@ -373,7 +374,6 @@ export function targetDeploy(
     output: HelmRelease,
     secrets: declaredSecrets,
     timeoutSeconds: def.timeoutSeconds,
-    ...(def.env !== undefined ? { env: def.env } : {}),
     ...(inCluster ? { clusterAccess: true } : {}),
     settings: {
       target: def.target,

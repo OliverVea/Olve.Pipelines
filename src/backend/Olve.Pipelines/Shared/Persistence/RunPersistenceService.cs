@@ -5,7 +5,6 @@ using System.Text.Json.Serialization.Metadata;
 using Olve.Pipelines.Configuration;
 using Olve.Pipelines.Pipelines;
 using Olve.Pipelines.Pipelines.Configs;
-using Olve.Pipelines.Pipelines.Deployments;
 using Olve.Pipelines.Pipelines.Manifests;
 using Olve.Pipelines.Pipelines.Runs;
 using Olve.Pipelines.Pipelines.Scheduling;
@@ -24,7 +23,7 @@ namespace Olve.Pipelines.Shared.Persistence;
 /// versions/&lt;p&gt;/&lt;n&gt;/manifest.json      one manifest per version, written once (immutable)
 /// pipeline-state.json                 activations (Active/Draining), sequences, blocked steps, queued run starts, poll values, secret expiries, disables
 /// runs.json                           which runs exist: (id, pipeline, number)
-/// runs/&lt;p&gt;/&lt;n&gt;/run.json              one run + all its attempts (incl. capped outputs) + its deployments
+/// runs/&lt;p&gt;/&lt;n&gt;/run.json              one run + all its attempts (incl. capped outputs)
 /// pipeline-config.json                config snapshot metadata
 /// config/&lt;p&gt;/&lt;n&gt;.yaml               one config snapshot, as written (immutable)
 /// </code>
@@ -61,7 +60,6 @@ public class RunPersistenceService(
     IPersistenceReadiness readiness,
     ILogger<RunPersistenceService> logger,
     ISnapshotStore? store = null,
-    EntityStore<Deployment>? deployments = null,
     AttachmentStore<Pipeline, Pipelines.Rollbacks.PipelineRollbackBlock>? rollbackBlocks = null) : IHostedLifecycleService, IStateDurability, IDisposable
 {
     internal const string VersionsIndexKey = "pipeline-versions.json";
@@ -135,9 +133,6 @@ public class RunPersistenceService(
         attempts.OnUpdated.Subscribe(e => OnRunChanged(e.After.RunId));
         attempts.OnDeleted.Subscribe(e => OnRunChanged(e.Entity.RunId));
 
-        deployments?.OnAdded.Subscribe(e => OnRunChanged(e.Entity.RunId));
-        deployments?.OnUpdated.Subscribe(e => OnRunChanged(e.After.RunId));
-        deployments?.OnDeleted.Subscribe(e => OnRunChanged(e.Entity.RunId));
 
         readiness.Register(ReadinessKey);
 
@@ -380,7 +375,7 @@ public class RunPersistenceService(
             if (!runs.TryGet(runId, out var run))
                 continue; // deleted; its object is removed via _deletedKeys
 
-            var document = new RunDocument(run, AttemptsOf(runId), DeploymentsOf(runId));
+            var document = new RunDocument(run, AttemptsOf(runId));
             try
             {
                 await snapshotStore.WriteAsync(
@@ -453,13 +448,6 @@ public class RunPersistenceService(
         }
 
         return result.OrderBy(a => a.StepName, StringComparer.Ordinal).ThenBy(a => a.Number).ToArray();
-    }
-
-    private Deployment[]? DeploymentsOf(Id<Run> runId)
-    {
-        if (deployments is null) return null;
-        var of = deployments.List().Where(d => d.RunId == runId).OrderBy(d => d.DeployedAt).ThenBy(d => d.StepName, StringComparer.Ordinal).ToArray();
-        return of.Length == 0 ? null : of;
     }
 
     private PipelineVersionIndexSnapshot BuildVersionsIndex() =>
@@ -596,8 +584,6 @@ public class RunPersistenceService(
                 attempts.Set(attempt);
                 attemptCount++;
             }
-            foreach (var deployment in document.Deployments ?? [])
-                deployments?.Set(deployment);
         }
 
         logger.LogInformation(

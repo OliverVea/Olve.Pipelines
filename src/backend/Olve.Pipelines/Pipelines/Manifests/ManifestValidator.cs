@@ -71,7 +71,7 @@ public static partial class ManifestValidator
         // Stage scope: the pipeline's stages, then CI's (step names and refs are resolved within one scope).
         private HashSet<string> _consumedRoots = new(StringComparer.Ordinal);
         private Dictionary<string, string> _stageSteps = new(StringComparer.Ordinal); // name → first path
-        private Dictionary<string, List<(string Path, IReadOnlyList<CaseOf> Cases, string? Output, bool Matrix, string? Env)>> _placements = new(StringComparer.Ordinal);
+        private Dictionary<string, List<(string Path, IReadOnlyList<CaseOf> Cases, string? Output, bool Matrix)>> _placements = new(StringComparer.Ordinal);
         private List<(string Name, string Path)> _producers = [];
         private readonly HashSet<string> _neverReused = new(StringComparer.Ordinal);
         private Dictionary<string, List<(string Path, StepDescriptor Step)>> _scopeSteps = new(StringComparer.Ordinal);
@@ -309,11 +309,8 @@ public static partial class ManifestValidator
                 else if (other.Matrix != step.Matrix is not null)
                     Error(ManifestIssueCodes.MatrixInvalid, $"{path}.matrix",
                         $"step '{step.Name}' is {(step.Matrix is null ? "not " : "")}a matrix step here and {(other.Matrix ? "is" : "is not")} at {other.Path}; select cases must agree", step.Name);
-                else if (!string.Equals(other.Env, step.Env, StringComparison.Ordinal))
-                    Error(ManifestIssueCodes.StepEnvInvalid, $"{path}.env",
-                        $"step '{step.Name}' has env {step.Env ?? "none"} here and {other.Env ?? "none"} at {other.Path}; select cases must agree", step.Name);
             }
-            placed.Add((path, cases, step.Output, step.Matrix is not null, step.Env));
+            placed.Add((path, cases, step.Output, step.Matrix is not null));
         }
 
         private static bool Exclusive(IReadOnlyList<CaseOf> a, IReadOnlyList<CaseOf> b) =>
@@ -414,17 +411,6 @@ public static partial class ManifestValidator
                 Error(ManifestIssueCodes.StepHashInvalid, $"{path}.handlerHash", s.HandlerHash is null ? $"step '{n}': no handlerHash, and the manifest has no codeHash" : $"step '{n}': handlerHash '{s.HandlerHash}' is not a sha256:<64 hex> hash", n);
             if (s.TimeoutSeconds is <= 0) Error(ManifestIssueCodes.StepTimeoutInvalid, $"{path}.timeoutSeconds", $"step '{n}': timeoutSeconds must be a positive integer", n);
             if (s.Retries is < 0) Error(ManifestIssueCodes.StepRetriesInvalid, $"{path}.retries", $"step '{n}': retries must be a non-negative integer", n);
-            if (s.Env is { } env)
-            {
-                if (!EnvNameRegex().IsWholeMatch(env))
-                    Error(ManifestIssueCodes.StepEnvInvalid, $"{path}.env", $"step '{n}': env '{env}' must match {EnvNameRegex()}", n);
-                if (failureHandler)
-                    Error(ManifestIssueCodes.StepEnvInvalid, $"{path}.env", $"failure handler '{n}': a failure handler can't declare an env", n);
-                if (s.Matrix is not null)
-                    Error(ManifestIssueCodes.StepEnvInvalid, $"{path}.env", $"step '{n}': a matrix step can't declare an env", n);
-                if (_ci)
-                    Error(ManifestIssueCodes.StepEnvInvalid, $"{path}.env", $"CI step '{n}' declares an env; a pull request's run is not a deployment", n);
-            }
             if (s.Matrix is { } matrix)
             {
                 if (failureHandler)

@@ -67,11 +67,10 @@ export function printPlan(out: Output, label: string, plan: RollbackPlan): void 
     );
     out.lines(
       table(
-        ['  STEP', 'ACTION', 'ENV', 'NOW', 'TARGET', 'COMMIT', 'PROBLEM'],
+        ['  STEP', 'ACTION', 'NOW', 'TARGET', 'COMMIT', 'PROBLEM'],
         plan.order.map((s) => [
           `  ${s.step}`,
           s.action,
-          s.env ?? '-',
           now(s),
           build(s.target),
           short(s.commit),
@@ -150,11 +149,10 @@ function printRun(out: Output, label: string, run: RollbackRun): void {
   );
   out.lines(
     table(
-      ['  STEP', 'ACTION', 'ENV', 'FROM', 'TO', 'STATUS'],
+      ['  STEP', 'ACTION', 'FROM', 'TO', 'STATUS'],
       run.steps.map((s) => [
         `  ${s.step}`,
         s.action,
-        s.env ?? '-',
         build(s.current || null),
         build(s.target),
         s.status,
@@ -182,60 +180,6 @@ function printStatus(out: Output, label: string, status: RollbackStatus): void {
     out.line();
     printRun(out, label, status.latest);
   }
-}
-
-/**
- * The blocked cuts (every page), for `pl env list`. An instance from before rollbacks has none to show: anything but a
- * slice of blocks reads as none, so `pl env list` keeps working against it.
- */
-export async function blockedCuts(
-  ctx: CommandContext,
-  pipelineId?: string,
-): Promise<RollbackBlock[]> {
-  const blocks: RollbackBlock[] = [];
-  const seen = new Set<string>();
-  for (let offset = 0; ;) {
-    let page;
-    try {
-      page = await call(
-        rollbacksBlocks({
-          client: ctx.api,
-          query: { ...(pipelineId ? { pipelineId } : {}), offset, limit: 500 },
-        }),
-      );
-    } catch (e) {
-      // An instance without the operation answers 404: nothing to show. A 5xx or no connection is still an error.
-      if (e instanceof CliError && !e.retryable && blocks.length === 0) return [];
-      throw e;
-    }
-    const items: unknown = (page as { items?: unknown })?.items;
-    if (!Array.isArray(items)) return blocks;
-    for (const b of items as RollbackBlock[])
-      if (b?.cut && !seen.has(b.id) && seen.add(b.id)) blocks.push(b);
-    offset += items.length;
-    if (items.length === 0 || offset >= page.totalCount) return blocks;
-  }
-}
-
-export function printBlockedCuts(out: Output, blocks: readonly RollbackBlock[]): void {
-  if (!blocks.length) return;
-  out.line();
-  out.line(
-    'Blocked (nothing is promoted into the stage or a later one until `pl unblock`):',
-  );
-  out.lines(
-    table(
-      ['  PIPELINE', 'STAGE', 'SINCE', 'BY', 'ROLLBACK', 'NOTE'],
-      blocks.map((b) => [
-        `  ${b.pipeline}`,
-        cutLabel(b.cut),
-        time(b.since),
-        b.by ?? '-',
-        build(b.run),
-        b.refusal ? `refused: ${b.refusal}` : '',
-      ]),
-    ),
-  );
 }
 
 async function confirm(ctx: CommandContext, question: string): Promise<void> {

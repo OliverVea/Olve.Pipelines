@@ -91,7 +91,7 @@ Not planned; picked up only when a need shows.
 - Approval and rollback, rollback monitoring: a deploy step declares what healthy means and for how
   long (`monitor: { forSeconds, checks, onBreach: "rollback" }`, checks as typed library pieces);
   the service runs the checks after the step succeeds, and a breach reruns the deploy with the last
-  healthy deployment's input. Builds on environments.
+  healthy build's recorded input.
 - Teardown: every step states its teardown (library deploys bring theirs: `helm uninstall`, compose
   stop), and deleting a pipeline runs them forward in stage order on the active version, each fed the
   step's last successful output; data stays.

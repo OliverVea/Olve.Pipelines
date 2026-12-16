@@ -2231,12 +2231,14 @@ describe('helm deploys: bad image config', () => {
     },
   );
 
-  test.each(['ssh', 'sshTarget', 'inCluster'] as const)('%s: carries env', (k) => {
-    expect((make[k]!({ env: 'prod' }) as { env?: string }).env).toBe('prod');
-    expect('env' in (make[k]!({}) as object)).toBe(false);
-  });
+  test.each(['ssh', 'sshTarget', 'inCluster'] as const)(
+    '%s: accepts env and ignores it',
+    (k) => {
+      expect('env' in (make[k]!({ env: 'prod' }) as object)).toBe(false);
+    },
+  );
 
-  test('composeDeploy carries env', () => {
+  test('composeDeploy accepts env and ignores it', () => {
     const token = secret('DEPLOYER_TOKEN', 'deployer');
     const target = {
       kind: 'compose',
@@ -2251,7 +2253,7 @@ describe('helm deploys: bad image config', () => {
       token,
       env: 'beta',
     });
-    expect(d.env).toBe('beta');
+    expect('env' in d).toBe(false);
   });
 });
 

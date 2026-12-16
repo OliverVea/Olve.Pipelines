@@ -1,5 +1,4 @@
 using Olve.Pipelines.Jobs;
-using Olve.Pipelines.Pipelines.Deployments;
 using Olve.Pipelines.Shared;
 
 namespace Olve.Pipelines.Pipelines.Runs;
@@ -26,12 +25,6 @@ public class RunEventRegistration(
         // After the run cascade: deleting the Job of a live attempt would fail that attempt instead.
         pipelineEvents.OnDeleted.Subscribe(e => _ = sp.GetRequiredService<PipelineJobCleanupService>().HandlePipelineDeletedAsync(e.Entity));
         runEvents.OnDeleted.Subscribe(e => sp.GetRequiredService<RunCleanupService>().HandleRunDeleted(e.Entity));
-        runEvents.OnDeleted.Subscribe(e => sp.GetRequiredService<DeploymentService>().HandleRunDeleted(e.Entity));
-        attemptEvents.OnUpdated.Subscribe(e =>
-        {
-            if (e.After.Status != e.Before.Status)
-                sp.GetRequiredService<DeploymentService>().HandleAttemptChanged(e.Before, e.After);
-        });
 
         return Result.Success();
     }

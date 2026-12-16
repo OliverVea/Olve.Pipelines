@@ -11,8 +11,8 @@ namespace Olve.Pipelines.UnitTests.Scheduling;
 
 /// <summary>
 /// Manual rollback (<c>pl rollback --until-stage</c>) on the self-deploy fixture, with deploy-beta (stage <c>beta</c>)
-/// and deploy-prod (stage <c>prod</c>) as helm deploys; <c>summary</c> (the last stage) is a step without an env, which
-/// a rollback reruns too.
+/// and deploy-prod (stage <c>prod</c>) as helm deploys; <c>summary</c> (the last stage) is any other step, which a
+/// rollback reruns too: nothing marks which steps deploy.
 /// </summary>
 public class RollbackTests
 {
@@ -22,10 +22,8 @@ public class RollbackTests
     {
         var beta = ManifestFixture.Step(r, "deploy-beta");
         beta["kind"] = "helmDeployInCluster";
-        beta["env"] = "beta";
         var prod = ManifestFixture.Step(r, "deploy-prod");
         prod["kind"] = "helmDeployInCluster";
-        prod["env"] = "prod";
         r["stages"]![2]!["systemName"] = "beta";
         r["stages"]![3]!["stages"]![0]!["systemName"] = "prod";
         more?.Invoke(r);
@@ -168,7 +166,6 @@ public class RollbackTests
 
         await Assert.That(plan.Refusals).IsEmpty();
         var summary = plan.Steps.Single(p => p.Step == "summary");
-        await Assert.That(summary.Env).IsNull();
         await Assert.That(summary.Input).IsEqualTo(s.Latest(a, "summary")!.Input);
         await Assert.That(plan.Steps.Single(p => p.Step == "deploy-prod").Input).IsEqualTo(s.Latest(a, "deploy-prod")!.Input);
     }
@@ -303,6 +300,94 @@ public class RollbackTests
         await Assert.That(plan.Steps.Single(p => p.Step == "smoke-beta").Target).IsEqualTo(b.Number);
     }
 
+    // Catches: only deploy steps counting as unsettled. Every stage is treated alike: a step of any kind whose newest
+    // attempt started and failed may have changed something, so its stage reruns even when it shows the target.
+    [Test]
+    public async Task AnyStepThatDidNotFinish_IsUnsettled_LikeADeploy()
+    {
+        var s = Scenario();
+        Deployed(s);
+        var b = Deployed(s);
+        var c = s.Start(SchedulerScenario.Input("prod", publishCli: false));
+        s.SucceedThroughDeployBeta(c);
+        s.Succeed(c, "deploy-prod");
+        s.Fail(c, "summary");
+
+        var plan = Plan(s, "prod");
+
+        await Assert.That(plan.Refusals).IsEmpty();
+        var summary = plan.Steps.Single(p => p.Step == "summary");
+        await Assert.That((summary.Current, summary.Attempted, summary.Target)).IsEqualTo((b.Number, (int?)c.Number, (int?)b.Number));
+        await Assert.That(plan.Steps.Single(p => p.Step == "deploy-prod").Target).IsEqualTo(b.Number);
+    }
+
+    // Catches: a rerun of one step in an older run not counting as what the stage runs now (it ran last).
+    [Test]
+    public async Task ARerunOfOneStepInAnOlderRun_IsWhatTheStageRunsNow()
+    {
+        var s = Scenario();
+        var a = Deployed(s, deployTo: "beta");
+        var b = Deployed(s, deployTo: "beta");
+        Deployed(s, deployTo: "beta");
+        TestRunDomain.Pick(s.D.Continuations.RerunStep(b.Id, "deploy-beta", continueAfter: false));
+        s.Succeed(b, "deploy-beta");
+
+        var plan = Plan(s);
+
+        await Assert.That(plan.Refusals).IsEmpty();
+        var beta = plan.Steps.Single(p => p.Step == "deploy-beta");
+        await Assert.That((beta.Current, beta.Attempted, beta.Target)).IsEqualTo((b.Number, (int?)null, (int?)a.Number));
+    }
+
+    // Catches: a build whose latest rerun of a step failed still counted healthy there (owner decided 2026-12-16: it is
+    // unhealthy until a rerun succeeds), and that failed rerun not making the stage unsettled.
+    [Test]
+    public async Task AFailedRerun_MakesItsBuildUnhealthyInThatStage()
+    {
+        var s = Scenario();
+        Deployed(s, deployTo: "beta");
+        var b = Deployed(s, deployTo: "beta");
+        var c = Deployed(s, deployTo: "beta");
+        TestRunDomain.Pick(s.D.Continuations.RerunStep(b.Id, "deploy-beta", continueAfter: false));
+        s.Fail(b, "deploy-beta");
+
+        var plan = Plan(s);
+        var beta = plan.Steps.Single(p => p.Step == "deploy-beta");
+        await Assert.That((beta.Current, beta.Attempted, beta.Target)).IsEqualTo((c.Number, (int?)b.Number, (int?)c.Number));
+        await Assert.That(plan.Candidates.Select(x => x.Run)).DoesNotContain(b.Number);
+        await Assert.That(Plan(s, build: b.Number).Refusals).Contains($"build #{b.Number} was never healthy in stage 'beta'");
+    }
+
+    // Catches: the picker listing several builds of one commit (owner decided 2026-12-16: one per commit, the newest).
+    [Test]
+    public async Task Candidates_AreOnePerCommit_TheNewest()
+    {
+        var s = Scenario();
+        Run Beta(string sha)
+        {
+            var run = s.Start(SchedulerScenario.Input("beta", publishCli: false, sha: sha));
+            s.SucceedThroughDeployBeta(run);
+            s.Succeed(run, "summary");
+            // A library deploy's input carries the source tree it deployed, with its commit.
+            var deploy = s.Latest(run, "deploy-beta")!;
+            var input = JsonNode.Parse(deploy.Input!)!.AsObject();
+            input["source"] = new JsonObject { ["sha"] = sha };
+            s.D.Attempts.Set(deploy with { Input = input.ToJsonString() });
+            return s.Get(run);
+        }
+        Beta(SchedulerScenario.Sha);
+        var b = Beta(SchedulerScenario.Sha);
+        var c = Beta(SchedulerScenario.OtherSha);
+        Beta(SchedulerScenario.OtherSha);
+
+        var plan = Plan(s);
+
+        await Assert.That(plan.Candidates.Select(x => x.Run)).IsEquivalentTo(new[] { c.Number, b.Number },
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(plan.Candidates.Select(x => x.Commit ?? "")).IsEquivalentTo(new[] { SchedulerScenario.OtherSha, SchedulerScenario.Sha },
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
     // Catches: a rollback run taken as a build, refused with a false reason instead of named as a rollback run.
     [Test]
     public async Task ARollbackRun_IsNoBuild()
@@ -365,11 +450,12 @@ public class RollbackTests
         s.Succeed(rollback, "deploy-beta");
 
         await Assert.That(s.Get(rollback).Status).IsEqualTo(RunStatus.Succeeded);
-        var current = s.D.DeploymentService.Current(s.Pipeline.Id);
-        await Assert.That(current.Select(d => (d.StepName, d.Build))).IsEquivalentTo(new[] { ("deploy-beta", a.Number), ("deploy-prod", a.Number) });
-        await Assert.That(current.All(d => d.RunNumber == rollback.Number && d.VersionStamp == a.VersionStamp)).IsTrue();
-        // The reverted build stays in history; the block stays until unblocked.
-        await Assert.That(s.D.DeploymentService.History(s.Pipeline.Id, "beta", new OffsetPagination(0, 20)).Items.Select(d => d.Build)).Contains(b.Number);
+        // Run history now reads each step as running build a (the rollback run's attempts count as a's).
+        var after = Plan(s);
+        await Assert.That(after.Stages.SelectMany(st => st.Steps).Select(p => (p.Step, p.Current)))
+            .IsEquivalentTo(new[] { ("deploy-beta", a.Number), ("deploy-prod", a.Number), ("summary", a.Number) });
+        // The reverted build stays a valid target; the block stays until unblocked.
+        await Assert.That(TestRunDomain.Pick(s.D.Rollbacks.Plan(s.Pipeline.Id, "beta", b.Number, AllSecrets)).Build).IsEqualTo(b.Number);
         await Assert.That(s.D.RollbackBlocks.TryGet(s.Pipeline.Id, out _)).IsTrue();
     }
 
@@ -733,10 +819,8 @@ public class RollbackTests
         await Assert.That(JsonNode.Parse(beta.InputJson)!.AsObject().ContainsKey(AttemptLaunchService.RollbackKey)).IsFalse();
         s.Succeed(rollback, "deploy-beta");
 
-        // A deploy rolled back by its own action is recorded like a rerun: the target's build and recorded input.
-        var record = s.D.DeploymentService.Current(s.Pipeline.Id).Single(d => d.StepName == "deploy-prod");
-        await Assert.That(record.Build).IsEqualTo(a.Number);
-        await Assert.That(record.Input).IsEqualTo(s.D.AttemptService.ListForStep(a.Id, "deploy-prod").Single().Input);
+        // A step rolled back by its own action counts like a rerun: it now runs the target's build.
+        await Assert.That(Plan(s).Stages.SelectMany(st => st.Steps).Single(p => p.Step == "deploy-prod").Current).IsEqualTo(a.Number);
         await Assert.That(s.Get(rollback).Status).IsEqualTo(RunStatus.Succeeded);
     }
 
@@ -771,10 +855,10 @@ public class RollbackTests
         var a = Deployed(s);
         var b = Deployed(s, deployTo: "beta");
         var c = Deployed(s, deployTo: "beta");
-        // b's beta deploy recorded a built image tarball: it can't be redeployed.
+        // b's beta deploy ran with a built image tarball: it can't be redeployed.
         const string tarball = """{"image":{"repository":"r","tag":"t","digest":"sha256:1","tar":{"run":1}}}""";
-        var record = s.D.Deployments.List().Single(d => d.RunNumber == b.Number && d.StepName == "deploy-beta");
-        s.D.Deployments.Set(record with { Input = tarball });
+        var attempt = s.D.AttemptService.ListForStep(b.Id, "deploy-beta").Single();
+        s.D.Attempts.Set(attempt with { Input = tarball });
 
         var plan = Plan(s);
 

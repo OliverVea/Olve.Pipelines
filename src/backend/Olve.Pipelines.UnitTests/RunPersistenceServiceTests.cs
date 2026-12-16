@@ -65,7 +65,7 @@ public class RunPersistenceServiceTests
             domain.Versions, domain.Runs, domain.Attempts, domain.Activations, domain.Sequences, domain.BlockedSteps, domain.PendingStarts, domain.EntityVersions, domain.PollTriggers,
             domain.ConfigSnapshotStore, domain.PendingVersions, domain.SecretExpiries, domain.Availability,
             new StorageOptions("test-bucket", Mode: mode), readiness,
-            NullLogger<RunPersistenceService>.Instance, store, domain.Deployments, domain.RollbackBlocks);
+            NullLogger<RunPersistenceService>.Instance, store, domain.RollbackBlocks);
         return new Node(domain, service, readiness);
     }
 
@@ -148,48 +148,50 @@ public class RunPersistenceServiceTests
         await Assert.That(await node.Service.SavedAsync()).Succeeded();
     }
 
-    // Catches: deployments not surviving a restart, so `pl env list` forgets what each environment runs.
+    // Catches: a run.json written before `env` was removed (with `deployments`, and rollback steps carrying `env` and
+    // `targetDeploymentId`) failing to load, which fails startup.
     [Test]
-    public async Task Deployments_SurviveARestart_InTheirRunsDocument()
+    public async Task ARunDocument_FromBeforeEnvWasRemoved_StillLoads()
     {
         var store = new FakeObjectStore();
-        var node = await StartNode(store);
-        var d = node.Domain;
-        var run = d.CreateRun(d.AddVersion(d.CreatePipeline().Id));
-        var deployment = new Olve.Pipelines.Pipelines.Deployments.Deployment(
-            Id.New<Olve.Pipelines.Pipelines.Deployments.Deployment>(), run.PipelineId, "prod", "deploy-prod", run.Id, run.Number, run.VersionStamp,
-            Id.New<Attempt>(), 1, run.VersionId, run.VersionNumber, 3, "abc", """{"image":{"digest":"sha256:1"}}""", """{"release":"r"}""",
-            null, DateTimeOffset.UnixEpoch);
-        d.Deployments.Set(deployment);
-        await Assert.That(await node.Service.SavedAsync()).Succeeded();
+        var a = await StartNode(store);
+        var d = a.Domain;
+        var version = d.AddVersion(d.CreatePipeline().Id);
+        var target = d.CreateRun(version);
+        var cut = new Olve.Pipelines.Pipelines.Rollbacks.StageRef(
+            Id.New<Olve.Pipelines.Pipelines.Stages.Stage>(), target.VersionId, target.VersionNumber, "beta", "Beta", ["deploy-beta"]);
+        var info = new Olve.Pipelines.Pipelines.Rollbacks.RollbackInfo(cut,
+            [new(cut.StageId, "beta", "deploy-beta", 2, target.Id, target.Number, """{"image":{"digest":"sha256:1"}}""")], [2]);
+        var rollback = d.CreateRun(version) with { Rollback = info };
+        d.Runs.Set(rollback);
+        await Assert.That(await a.Service.SavedAsync()).Succeeded();
+        await a.Service.StoppingAsync(CancellationToken.None);
+        a.Service.Dispose();
 
-        var restarted = await StartNode(store);
+        // Rewrite the saved run.json files as the server wrote them before.
+        foreach (var key in store.Objects.Keys.Where(k => k.EndsWith("/run.json", StringComparison.Ordinal)).ToList())
+        {
+            var doc = System.Text.Json.Nodes.JsonNode.Parse(store.Objects[key])!.AsObject();
+            doc["Deployments"] = System.Text.Json.Nodes.JsonNode.Parse(
+                """[{"Id":"00000000-0000-0000-0000-000000000001","Env":"beta","StepName":"deploy-beta","Outcome":"Succeeded"}]""");
+            if (doc["Run"]!["Rollback"] is System.Text.Json.Nodes.JsonObject old)
+                foreach (var step in old["Steps"]!.AsArray())
+                {
+                    step!["Env"] = "beta";
+                    step["TargetDeploymentId"] = "00000000-0000-0000-0000-000000000002";
+                }
+            store.Objects[key] = System.Text.Encoding.UTF8.GetBytes(doc.ToJsonString());
+        }
 
-        await Assert.That(restarted.Domain.Deployments.List().Single()).IsEqualTo(deployment);
-    }
+        var rewritten = store.Objects.Keys.Count(k => k.EndsWith("/run.json", StringComparison.Ordinal));
+        var b = CreateNode(store);
+        await b.Service.StartingAsync(CancellationToken.None);
 
-    // Catches: deploy attempts that did not succeed losing their outcome on a restart, so the env reads as ok again.
-    [Test]
-    public async Task DeployAttempts_KeepTheirOutcome_AcrossARestart()
-    {
-        var store = new FakeObjectStore();
-        var node = await StartNode(store);
-        var d = node.Domain;
-        var run = d.CreateRun(d.AddVersion(d.CreatePipeline().Id));
-        Olve.Pipelines.Pipelines.Deployments.Deployment Attempt(Olve.Pipelines.Pipelines.Deployments.DeploymentOutcome outcome, string step) => new(
-            Id.New<Olve.Pipelines.Pipelines.Deployments.Deployment>(), run.PipelineId, "prod", step, run.Id, run.Number, run.VersionStamp,
-            Id.New<Attempt>(), 1, run.VersionId, run.VersionNumber, null, "abc", "{}", null, null, DateTimeOffset.UnixEpoch.AddMinutes(1),
-            Outcome: outcome, StartedAt: DateTimeOffset.UnixEpoch);
-        var running = Attempt(Olve.Pipelines.Pipelines.Deployments.DeploymentOutcome.InProgress, "deploy-a");
-        var failed = Attempt(Olve.Pipelines.Pipelines.Deployments.DeploymentOutcome.Failed, "deploy-b");
-        d.Deployments.Set(running);
-        d.Deployments.Set(failed);
-        await Assert.That(await node.Service.SavedAsync()).Succeeded();
-
-        var restarted = await StartNode(store);
-
-        await Assert.That(restarted.Domain.Deployments.List().OrderBy(x => x.StepName)).IsEquivalentTo(new[] { running, failed },
-            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(rewritten).IsEqualTo(2);
+        await Assert.That(b.Readiness.IsReady).IsTrue();
+        await Assert.That(b.Domain.Runs.TryGet(target.Id, out _)).IsTrue();
+        await Assert.That(b.Domain.Runs.TryGet(rollback.Id, out var run)).IsTrue();
+        await Assert.That(run!.Rollback!.Steps).IsEquivalentTo(info.Steps, TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
 
     [Test]
@@ -526,9 +528,8 @@ public class RunPersistenceServiceTests
             Id.New<Olve.Pipelines.Pipelines.Stages.Stage>(), target.VersionId, target.VersionNumber, "beta", "Beta", ["deploy-beta"]);
         var info = new Olve.Pipelines.Pipelines.Rollbacks.RollbackInfo(cut,
         [
-            new(cut.StageId, "beta", "smoke-beta", null, 2, target.Id, target.Number, null, """{"url":"u"}"""),
-            new(cut.StageId, "beta", "deploy-beta", "beta", 2, target.Id, target.Number,
-                Id.New<Olve.Pipelines.Pipelines.Deployments.Deployment>(), """{"image":{"digest":"sha256:1"}}"""),
+            new(cut.StageId, "beta", "smoke-beta", 2, target.Id, target.Number, """{"url":"u"}"""),
+            new(cut.StageId, "beta", "deploy-beta", 2, target.Id, target.Number, """{"image":{"digest":"sha256:1"}}"""),
         ], [2]);
         var rollback = d.CreateRun(version) with { Rollback = info };
         d.Runs.Set(rollback);

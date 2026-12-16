@@ -10,7 +10,6 @@ pl rollback my-app --until-stage beta      # plan, confirm, roll back every stag
 pl rollback my-app                         # the block and the newest rollback run
 pl rollback my-app --continue              # resume a rollback that failed, from its failed step
 pl unblock my-app                          # lift the block: the newest held run goes on
-pl env list                                # what each environment runs now, and which pipelines are blocked
 ```
 
 `--until-stage <stage>` names the **cut**: the stage and every stage after it are rolled back, and
@@ -91,7 +90,7 @@ export const publishSdk = implement(
   (typed as its output model), undefined when it had none. File references in them can be fetched
   with `ctx.files.fetch`.
 - It returns the step's output for the rollback run, or nothing to record the target's output. A
-  deploy step rolled back by its action is recorded in `pl env` as the target build, like a rerun.
+  step rolled back by its action then counts as running the target build, like a rerun.
 - **Throwing fails the rollback there**, and the cut stays blocked: that is how an action refuses
   (a migration that can't run down, a release that can't be undone). There is no way to leave a
   step out of a rollback.
@@ -109,20 +108,27 @@ export const publishSdk = implement(
   from the cut on goes to the **newest build healthy there** that is older than the build it runs
   now; when its last deploy did not finish (below), it goes back to the newest build healthy there
   at or before that deploy's last success instead. With neither, the plan refuses and lists the builds to pick with `--build`.
-- A build is **healthy** in a stage when its run took the stage, every step of the stage succeeded
-  (a step a handler skipped did not), and each deploy step there applied: it has a successful
-  deployment. What happened later in that run does not count: a build whose tests in a later stage
-  failed is still healthy in the stage it deployed to.
+- Everything is read from **run history**; nothing marks which steps deploy, and every stage is
+  treated alike. What a step runs now is the build of its newest successful attempt (a rerun of an
+  older run's step counts from when it ran; a rollback run's attempt counts as the build it went back
+  to).
+- A build is **healthy** in a stage when its run took the stage and the latest attempt of every step
+  there succeeded (a step a handler skipped did not; a rerun that failed last makes it unhealthy
+  there until a rerun succeeds). What happened later in that run does not count: a build whose
+  tests in a later stage failed is still healthy in the stage it deployed to. A build that was
+  rolled back stays healthy, so it can be picked again.
 - A later stage never ends up on a newer build than an earlier one. A stage that already runs the
   earlier stage's target, or an older build, stays as it is and shows as `unchanged`.
-- A deploy whose newest attempt **did not succeed** (it failed, was cancelled or lost, or is still
-  running: the environment's state in `pl env list` is `unknown` or `deploying`) may have left
-  part of that build behind. NOW shows `#41 (tried #42)`, the stage goes back to #41 (even when a
+- A step whose newest attempt **did not succeed** after it started (it failed, was cancelled or
+  lost, or is still running) may have left part of that build behind. An attempt that never
+  started its Job (it could not launch, was cancelled while waiting, or its preflight failed) or
+  that a handler skipped counts as nothing. NOW shows `#41 (tried #42)`, the stage goes back to #41 (even when a
   rollback had put it there and builds between #41 and #42 are healthy; never to #42, even when
-  another step of the stage succeeded in it), and the step is deployed again.
+  another step of the stage succeeded in it), and the step runs again.
 - `--build <run>` uses one build for every stage that runs a newer one; it must have been healthy
   in each. It may be newer than the default target; a stage that already runs it, or an older
-  build, stays as it is. The plan lists the other builds the cut stage could go back to.
+  build, stays as it is. The plan lists the other builds the cut stage could go back to, newest
+  first and one per commit (the newest build of each).
 - Only builds of the **same pipeline version** as the one the stage runs now are targets: a
   rollback never redeploys a build whose pipeline definition differs.
 
@@ -200,11 +206,10 @@ The plan's `warnings` lists its warnings. The event stream (`GET /api/events`) c
 `rollback-failed` (a rollback run ended) and `rollback-unblocked`.
 
 A rollback run's `rollback` field (on `GET /api/pipelines/{pipelineId}/runs`) names its cut and the
-builds it reverts. A deployment records the stage its step ran in (`stageId`, `stageName`,
-`stageDisplayName`).
+builds it reverts.
 
 ## See also
 
 - [Blocking Steps](blocking-steps.md) — hold runs at one step
-- [Runs & Operations](runs-and-operations.md#environments) — environments and deployments
+- [Runs & Operations](runs-and-operations.md) — runs, attempts and retention
 - [Pipeline Reference](pipeline-reference.md#stages) — naming stages

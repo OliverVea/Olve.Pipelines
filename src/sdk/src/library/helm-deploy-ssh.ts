@@ -128,7 +128,7 @@ export interface HelmDeployOverSshDef<
         'attempts' | 'delaySeconds'
       >);
   timeoutSeconds?: number;
-  /** The environment this step deploys to (`beta`, `prod`): each success is recorded as its deployment. */
+  /** @deprecated Ignored: `env` was removed (rollback reads run history alone). Delete it; the next major SDK drops it. */
   env?: string;
 }
 
@@ -435,7 +435,6 @@ function helmDeployOverSshLiteral(
     output: HelmRelease,
     secrets: [def.sshKey],
     timeoutSeconds: def.timeoutSeconds,
-    ...(def.env !== undefined ? { env: def.env } : {}),
     settings: {
       host: def.host,
       hostKey: def.hostKey,

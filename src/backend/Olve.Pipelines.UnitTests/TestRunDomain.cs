@@ -4,7 +4,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Olve.Pipelines.Jobs;
 using Olve.Pipelines.Pipelines;
 using Olve.Pipelines.Pipelines.Configs;
-using Olve.Pipelines.Pipelines.Deployments;
 using Olve.Pipelines.Pipelines.Manifests;
 using Olve.Pipelines.Pipelines.Runs;
 using Olve.Pipelines.Pipelines.Scheduling;
@@ -41,7 +40,6 @@ internal sealed class TestRunDomain
         PendingVersions = new AttachmentStore<Pipeline, PendingVersion>(Pipelines);
         SecretExpiries = new AttachmentStore<Pipeline, PipelineSecretExpiries>(Pipelines);
         Availability = new AttachmentStore<Pipeline, PipelineAvailability>(Pipelines);
-        Deployments = new EntityStore<Deployment>([]);
         RollbackBlocks = new AttachmentStore<Pipeline, Olve.Pipelines.Pipelines.Rollbacks.PipelineRollbackBlock>(Pipelines);
 
         var ids = new IdProvider();
@@ -61,10 +59,8 @@ internal sealed class TestRunDomain
     public AttachmentStore<Pipeline, PipelineSecretExpiries> SecretExpiries { get; }
     public PipelineSecretExpiryService SecretExpiryService => new(SecretExpiries, Time);
     public AttachmentStore<Pipeline, PipelineAvailability> Availability { get; }
-    public EntityStore<Deployment> Deployments { get; }
     public AttachmentStore<Pipeline, Olve.Pipelines.Pipelines.Rollbacks.PipelineRollbackBlock> RollbackBlocks { get; }
     public Olve.Pipelines.Pipelines.Rollbacks.RollbackService Rollbacks => Services.GetRequiredService<Olve.Pipelines.Pipelines.Rollbacks.RollbackService>();
-    public DeploymentService DeploymentService => new(Deployments, RunService, Plans, PipelineService, ActivationService, Microsoft.Extensions.Logging.Abstractions.NullLogger<DeploymentService>.Instance);
     public PipelineAvailabilityService AvailabilityService => new(Availability, Pipelines, Time);
     public ConfigSnapshotService ConfigSnapshots { get; }
 
@@ -127,9 +123,7 @@ internal sealed class TestRunDomain
         services.AddSingleton(AttemptService);
         services.AddSingleton(VersionService);
         services.AddTransient<RunCleanupService>();
-        services.AddSingleton(Deployments);
         services.AddSingleton(PipelineService);
-        services.AddTransient<DeploymentService>();
         services.AddTransient<PipelineVersionCleanupService>();
         services.AddTransient<JobObsoletionService>();
         services.AddSingleton(Time);

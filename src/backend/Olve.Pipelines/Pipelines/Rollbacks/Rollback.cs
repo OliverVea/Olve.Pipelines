@@ -1,4 +1,3 @@
-using Olve.Pipelines.Pipelines.Deployments;
 using Olve.Pipelines.Pipelines.Runs;
 using Olve.Pipelines.Pipelines.Stages;
 using Olve.Pipelines.Pipelines.Versions;
@@ -57,20 +56,17 @@ public sealed record RollbackInfo(
 }
 
 /// <summary>One step a rollback run reruns: <see cref="StepName"/> goes from build <see cref="CurrentRunNumber"/> back to
-/// <see cref="TargetRunNumber"/>, with the input that build ran it with (<see cref="Input"/>; for a deploy step, the input of
-/// its deployment <see cref="TargetDeploymentId"/>).</summary>
-/// <param name="Env">The environment a deploy step declares; null for other steps.</param>
+/// <see cref="TargetRunNumber"/>, with the input that build ran it with (<see cref="Input"/>). Records from before
+/// <c>env</c> was removed also carry <c>env</c> and <c>targetDeploymentId</c>; they are ignored on load.</summary>
 /// <param name="Override">The step runs its own rollback action (harness <c>rollback &lt;step&gt;</c>) instead of rerunning.</param>
 /// <param name="Context">The action's <c>$rollback</c> (target and current build with their outputs); null for a rerun.</param>
 public sealed record RollbackStep(
     Id<Stage> StageId,
     string? StageName,
     string StepName,
-    string? Env,
     int CurrentRunNumber,
     Id<Run> TargetRunId,
     int TargetRunNumber,
-    Id<Deployment>? TargetDeploymentId,
     string Input,
     bool Override = false,
     string? Context = null);

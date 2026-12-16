@@ -115,8 +115,8 @@ public class RollbackService(
                 [.. plan.Steps.Select(s =>
                 {
                     var stage = plan.Stages.First(st => st.Steps.Contains(s)).Stage;
-                    return new RollbackStep(stage.Id, stage.SystemName, s.Step, s.Env, s.Current, s.TargetRun!.Id, s.Target!.Value,
-                        s.TargetDeployment?.Id, s.Input!, s.Override, s.Context);
+                    return new RollbackStep(stage.Id, stage.SystemName, s.Step, s.Current, s.TargetRun!.Id, s.Target!.Value,
+                        s.Input!, s.Override, s.Context);
                 })],
                 plan.Reverts);
             if (starts.StartRollback(pipelineId, info, by).TryPickProblems(out var startProblems, out var run))

@@ -76,8 +76,8 @@ internal sealed class ApiErrorHost : IAsyncDisposable
             .WithApiResultMapping<string>();
         // The generated @paged endpoint's check (Olve.TypeSpec binds offset and limit), answered by this app's writer.
         app.MapGet("/api/t/paged", (string[]? offset, string[]? limit, [FromServices] Olve.TypeSpec.IApiErrorWriter errors) =>
-                Olve.TypeSpec.OffsetPaging.Bind(offset, limit, Api.PipelinesOperations.EnvironmentsHistory, errors, out _, out _) ?? Microsoft.AspNetCore.Http.Results.Ok())
-            .WithMetadata(Api.PipelinesOperations.EnvironmentsHistory);
+                Olve.TypeSpec.OffsetPaging.Bind(offset, limit, Api.PipelinesOperations.RollbacksBlocks, errors, out _, out _) ?? Microsoft.AspNetCore.Http.Results.Ok())
+            .WithMetadata(Api.PipelinesOperations.RollbacksBlocks);
         app.MapDelete("/api/t/gone", DeletionResult () => DeletionResult.NotFound()).WithDeletionMapping();
 
         await app.StartAsync();

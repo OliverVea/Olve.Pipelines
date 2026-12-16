@@ -1,4 +1,3 @@
-using Olve.Pipelines.Pipelines.Deployments;
 using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -506,27 +505,6 @@ public class KubernetesJobExecutorTests
 
         await Assert.That(h.K8s.CreateJobCalls).IsEqualTo(0);
         await Assert.That(((Failed)h.Hello.Status).Reason!).Contains("no longer exists");
-    }
-
-    // A server restart finds a deploy attempt still recorded as in progress and its Job gone: the env's record of it
-    // becomes lost, and the env's state unknown.
-    [Test]
-    public async Task DeployAttempt_WhoseJobIsGoneAfterARestart_IsRecordedLost()
-    {
-        var fixture = System.Text.Json.Nodes.JsonNode.Parse(TestFixtureManifest.Text)!.AsObject();
-        ManifestFixture.Step(fixture, "hello")["env"] = "beta";
-        var h = Build(manifest: fixture.ToJsonString());
-        var attempt = h.Hello;
-        await Assert.That(h.Attempts.MarkInProgress(attempt.Id)).Succeeded();
-        var before = h.Scenario.D.Deployments.List().Single().Outcome;
-
-        await RunWatcher(h, attempt.Id);
-
-        var record = h.Scenario.D.Deployments.List().Single();
-        await Assert.That(before).IsEqualTo(DeploymentOutcome.InProgress);
-        await Assert.That(record.Outcome).IsEqualTo(DeploymentOutcome.Lost);
-        await Assert.That(record.AttemptId).IsEqualTo(attempt.Id);
-        await Assert.That(h.Scenario.D.DeploymentService.Environments().Single().State).IsEqualTo(EnvironmentState.Unknown);
     }
 
     // A controller restart (e.g. v2's own self-deploy) cancels the watcher while the Job runs: the URL

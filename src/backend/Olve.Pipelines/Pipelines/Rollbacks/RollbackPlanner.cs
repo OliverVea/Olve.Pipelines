@@ -186,11 +186,13 @@ public class RollbackPlanner(
                 if (!runs.TryGetByNumber(pipelineId, chosen, out var chosenRun) || !Healthy(chosenRun, cut, stage))
                     refusals.Add($"build #{chosen} was never healthy in stage {Label(stage.Stage)}");
             }
-            else if (unsettled && ran.Max(r => r.Current) is var settled and > 0 && (bound is not { } cap || settled <= cap))
+            else if (unsettled && ran.Where(r => r.Attempted is not null).Min(r => r.Current) is var lastGood and > 0)
             {
-                // A deploy that didn't finish goes back to what the stage last ran successfully, never forward to a
-                // newer build that happens to be older than the attempt.
-                target = settled;
+                // A deploy that didn't finish goes back to the build the stage last ran successfully (healthy, at or before
+                // the deploy's last success), never forward to a newer build that happens to be older than the attempt.
+                target = Healthy(pipelineRuns, cut, stage, below: lastGood, orAt: true, atMost: bound).FirstOrDefault()?.Number;
+                if (target is null)
+                    refusals.Add($"stage {Label(stage.Stage)} has no healthy build at or before #{lastGood}{(bound is { } u ? $" and not newer than #{u}" : "")}");
             }
             else
             {

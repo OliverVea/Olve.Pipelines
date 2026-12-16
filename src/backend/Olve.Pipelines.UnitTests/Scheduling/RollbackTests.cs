@@ -263,6 +263,46 @@ public class RollbackTests
         await Assert.That(toB.Steps.Single(p => p.Step == "deploy-prod").Target).IsEqualTo(b.Number);
     }
 
+    // Catches: a stage whose deploy failed in #c while its other step succeeded there going "back" to #c, the build that
+    // just failed (the newest last success of any of its steps), instead of the stage's last healthy build.
+    [Test]
+    public async Task AHalfDeployedStage_GoesBackToItsLastHealthyBuild_NotTheOneThatFailed()
+    {
+        var s = Scenario(r =>
+        {
+            var smoke = ManifestFixture.Step(r, "test").DeepClone().AsObject();
+            smoke["name"] = "smoke-beta";
+            r["stages"]![2]!["steps"]!.AsArray().Add(smoke);
+        });
+        Run Beta(bool deployFails)
+        {
+            var run = s.Start(SchedulerScenario.Input("beta", publishCli: false, sha: SchedulerScenario.OtherSha));
+            s.Succeed(run, "checkout");
+            s.Succeed(run, "build");
+            s.Succeed(run, "test");
+            s.Succeed(run, "smoke-beta");
+            if (deployFails)
+                s.Fail(run, "deploy-beta");
+            else
+            {
+                s.Succeed(run, "deploy-beta");
+                s.Succeed(run, "summary");
+            }
+            return s.Get(run);
+        }
+        Beta(false);
+        var b = Beta(false);
+        var c = Beta(true);
+
+        var plan = Plan(s);
+
+        await Assert.That(plan.Refusals).IsEmpty();
+        await Assert.That(plan.Stages.Single(st => st.Stage.SystemName == "beta").Target).IsEqualTo(b.Number);
+        var deploy = plan.Steps.Single(p => p.Step == "deploy-beta");
+        await Assert.That((deploy.Current, deploy.Attempted, deploy.Target)).IsEqualTo((b.Number, (int?)c.Number, (int?)b.Number));
+        await Assert.That(plan.Steps.Single(p => p.Step == "smoke-beta").Target).IsEqualTo(b.Number);
+    }
+
     // Catches: a rollback run taken as a build, refused with a false reason instead of named as a rollback run.
     [Test]
     public async Task ARollbackRun_IsNoBuild()
@@ -553,6 +593,28 @@ public class RollbackTests
         s.Succeed(held, "build");
         s.Succeed(held, "test");
         await Assert.That(s.Get(held).HeldAt).IsEqualTo("deploy-beta");
+    }
+
+    // Catches: a refused later cut writing its refusal onto the earlier block that stays.
+    [Test]
+    public async Task ARefusedLaterCut_LeavesTheEarlierBlockAsItWas()
+    {
+        var s = Scenario();
+        Deployed(s);
+        Deployed(s);
+        var fromBeta = ((RollbackOutcome.Started)Execute(s, Plan(s))).Run;
+        s.Succeed(fromBeta, "summary");
+        s.Succeed(fromBeta, "deploy-prod");
+        s.Succeed(fromBeta, "deploy-beta");
+
+        // Prod now runs the first build: nothing older to go back to.
+        var refused = TestRunDomain.Pick(s.D.Rollbacks.Execute(s.Pipeline.Id, "prod", null, [], "tester", AllSecrets));
+
+        await Assert.That(refused).IsTypeOf<RollbackOutcome.Refused>();
+        await Assert.That(s.D.RollbackBlocks.TryGet(s.Pipeline.Id, out var block)).IsTrue();
+        await Assert.That(block!.Cut.SystemName).IsEqualTo("beta");
+        await Assert.That(block.Refusal).IsNull();
+        await Assert.That(block.RollbackRunId).IsEqualTo(fromBeta.Id);
     }
 
     // Catches: a run held at the cut ending Superseded by the rollback run (newer, and it ran the held step) on unblock.

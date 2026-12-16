@@ -45,6 +45,15 @@ model RunSummary {
 
   /** For a run a push trigger started: the branch head it fired for. */
   pushSha?: string | null;
+
+  /** For a rollback run: where it cut the pipeline and the builds it reverts. */
+  rollback?: RunRollback | null;
+}
+
+/** What makes a run a rollback run. `pl rollback <pipeline>` shows its deploys. */
+model RunRollback {
+  cut: RollbackCut;
+  reverts: int32[];
 }
 
 /** A run: its input, pinned version, links, and the pinned version's stage layout with each step's latest attempt. */

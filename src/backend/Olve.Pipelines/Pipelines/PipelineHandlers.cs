@@ -133,6 +133,7 @@ public static class PipelineViews
         RerunOfNumber = r.RerunOfNumber,
         ConfigSnapshot = r.ConfigSnapshot,
         PushSha = r.PushSha,
+        Rollback = Rollbacks.RollbackViews.ToApi(r.Rollback),
     };
 
     public static Api.RunStatus ToApi(RunStatus s) => s switch

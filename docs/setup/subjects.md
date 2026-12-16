@@ -22,6 +22,7 @@ relative path under `/docs/`, so `GET /docs/<target>` returns that page's raw Ma
 | [first-instance.md](first-instance.md) | Installing a first instance: Dex and its GitHub OAuth app, the allow-list, Ingress and TLS, webhooks or polling, a complete `values.yaml` |
 | [compose-deploy.md](compose-deploy.md) | The compose deployer, its API and rollback, `deployTarget()`, `steps.composeDeploy` |
 | [blocking-steps.md](blocking-steps.md) | Blocking a step, held runs |
+| [rollback.md](rollback.md) | Rolling environments back to older builds (`pl rollback`), the block, refusals, `pl unblock` |
 | [troubleshooting.md](troubleshooting.md) | Symptoms → cause → fix |
 
 ## Subjects A–Z
@@ -79,7 +80,8 @@ relative path under `/docs/`, so `GET /docs/<target>` returns that page's raw Ma
 | Rerun a run / a step | [runs-and-operations.md#operating-runs](runs-and-operations.md#operating-runs) |
 | Reliability of steps, failures for no real reason | [runs-and-operations.md#step-reliability](runs-and-operations.md#step-reliability) |
 | Retention | [runs-and-operations.md#retention](runs-and-operations.md#retention) |
-| Rollback (`pl pipeline switch`) | [binding-and-reconcile.md#switch-and-rollback](binding-and-reconcile.md#switch-and-rollback) |
+| Rollback of environments (`pl rollback --until-stage`, `pl unblock`) | [rollback.md](rollback.md) |
+| Rollback of a pipeline version (`pl pipeline switch`) | [binding-and-reconcile.md#switch-and-rollback](binding-and-reconcile.md#switch-and-rollback) |
 | Run plan (UI preview of `when`) | [pipeline-reference.md#when-blocks](pipeline-reference.md#when-blocks) |
 | SDK on npm (`@olivervea/pipelines`) | [getting-started.md#the-sdk](getting-started.md#the-sdk) |
 | Secrets (declare, set, per-step mounting) | [pipeline-reference.md#secrets](pipeline-reference.md#secrets), [getting-started.md#step-4--set-the-secret-values](getting-started.md#step-4--set-the-secret-values) |

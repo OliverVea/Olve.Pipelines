@@ -760,8 +760,10 @@ Every non-2xx answer but 401/403 (empty) has one body, `ApiProblem`:
 
 ## 9. Open questions
 
-- **Output caching** (reuse a succeeded attempt's output for the same step, code and input),
-  promotion and rollback over environments are not built; see the [roadmap](roadmap.md).
+- **Output caching** (reuse a succeeded attempt's output for the same step, code and input) and
+  promotion over environments are not built; see the [roadmap](roadmap.md). Manual rollback
+  (`pl rollback --until-stage`) is built ([rollback.md](../setup/rollback.md)); automatic rollback
+  from checks, per-step rollback actions and rollback across pipeline versions are not.
 - No warning when a continue or rerun would roll an environment back to an older build.
 - Describe determinism is not enforced: a describe that reads the environment, time or network makes
   versions flap.

@@ -61,7 +61,8 @@ public class RunPersistenceService(
     IPersistenceReadiness readiness,
     ILogger<RunPersistenceService> logger,
     ISnapshotStore? store = null,
-    EntityStore<Deployment>? deployments = null) : IHostedLifecycleService, IStateDurability, IDisposable
+    EntityStore<Deployment>? deployments = null,
+    AttachmentStore<Pipeline, Pipelines.Rollbacks.PipelineRollbackBlock>? rollbackBlocks = null) : IHostedLifecycleService, IStateDurability, IDisposable
 {
     internal const string VersionsIndexKey = "pipeline-versions.json";
     internal const string StateKey = "pipeline-state.json";
@@ -112,6 +113,8 @@ public class RunPersistenceService(
         secretExpiries.OnRemoved.Subscribe(_ => MarkDirty(_stateDirty));
         availability.OnSet.Subscribe(_ => MarkDirty(_stateDirty));
         availability.OnRemoved.Subscribe(_ => MarkDirty(_stateDirty));
+        rollbackBlocks?.OnSet.Subscribe(_ => MarkDirty(_stateDirty));
+        rollbackBlocks?.OnRemoved.Subscribe(_ => MarkDirty(_stateDirty));
         pendingStarts.OnSet.Subscribe(_ => MarkDirty(_stateDirty));
         pendingStarts.OnRemoved.Subscribe(_ => MarkDirty(_stateDirty));
         entityVersions.OnSet.Subscribe(_ => MarkDirty(_stateDirty));
@@ -476,7 +479,8 @@ public class RunPersistenceService(
             BlockedSteps: blocked.GetAll().Select(kv => new PipelineBlockedStepsEntry(kv.Key, kv.Value)).ToArray(),
             PendingVersions: pendingVersions.GetAll().Select(kv => new PendingVersionEntry(kv.Key, kv.Value)).ToArray(),
             SecretExpiries: secretExpiries.GetAll().Select(kv => new PipelineSecretExpiriesEntry(kv.Key, kv.Value)).ToArray(),
-            Availability: availability.GetAll().Select(kv => new PipelineAvailabilityEntry(kv.Key, kv.Value)).ToArray());
+            Availability: availability.GetAll().Select(kv => new PipelineAvailabilityEntry(kv.Key, kv.Value)).ToArray(),
+            RollbackBlocks: rollbackBlocks?.GetAll().Select(kv => new PipelineRollbackBlockEntry(kv.Key, kv.Value)).ToArray());
 
     private ConfigSnapshotIndexSnapshot BuildConfigIndex() =>
         new(configs.List()
@@ -561,6 +565,9 @@ public class RunPersistenceService(
             secretExpiries.Set(entry.PipelineId, entry.Expiries);
         foreach (var entry in state?.Availability ?? [])
             availability.Set(entry.PipelineId, entry.Availability);
+        if (rollbackBlocks is not null)
+            foreach (var entry in state?.RollbackBlocks ?? [])
+                rollbackBlocks.Set(entry.PipelineId, entry.Block);
         foreach (var entry in state?.Gates ?? [])
             blocked.Set(entry.PipelineId, entry.Gates);
         foreach (var entry in state?.PendingStarts ?? [])

@@ -22,7 +22,8 @@ public record RunSummary(
     int? SupersededByNumber,
     int? RerunOfNumber,
     int? ConfigSnapshot = null,
-    string? PushSha = null);
+    string? PushSha = null,
+    Rollbacks.RollbackInfo? Rollback = null);
 
 /// <summary>
 /// One run in full: its input, pinned version, links, and the stage layout of the

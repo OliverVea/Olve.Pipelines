@@ -33,7 +33,8 @@ public class RunService(
         RunTrigger trigger,
         Id<Run>? rerunOf = null,
         int? configSnapshot = null,
-        string? config = null)
+        string? config = null,
+        Rollbacks.RollbackInfo? rollback = null)
     {
         if (!versions.TryGet(versionId, out var version) || version.PipelineId != pipelineId)
             return new ResultProblem("Version '{0}' does not belong to pipeline '{1}'.", versionId, pipelineId);
@@ -59,7 +60,8 @@ public class RunService(
                 now,
                 RerunOf: rerunOf,
                 ConfigSnapshot: configSnapshot,
-                Config: config);
+                Config: config,
+                Rollback: rollback);
             store.Set(run);
             return run;
         }

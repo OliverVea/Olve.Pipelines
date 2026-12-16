@@ -194,6 +194,11 @@ public static class ServiceConfiguration
         services.AddTransient<RunCleanupService>();
         services.AddSingleton<EntityStore<Deployment>>();
         services.AddTransient<DeploymentService>();
+        services.AddSingleton<AttachmentStore<Pipeline, Pipelines.Rollbacks.PipelineRollbackBlock>>();
+        services.AddTransient<Pipelines.Rollbacks.RollbackPlanner>();
+        services.AddTransient<Pipelines.Rollbacks.RollbackScheduler>();
+        services.AddTransient<Pipelines.Rollbacks.RollbackService>();
+        services.AddTransient<Pipelines.Rollbacks.RollbackViews>();
         services.AddTransient<PipelineJobCleanupService>();
         services.AddSingleton<IRunOnStartup, RunEventRegistration>();
 

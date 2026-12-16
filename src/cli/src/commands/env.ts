@@ -12,6 +12,7 @@ import {
   readPaged,
 } from '../paging';
 import type { Command } from '../registry';
+import { blockedCuts, printBlockedCuts } from './rollback';
 
 /** The tags of the registry images the deploy took (its `PushedImage` inputs), or `-`. */
 export function imagesOf(input: unknown): string {
@@ -78,7 +79,7 @@ export const envCommands: readonly Command[] = [
   One row per pipeline, environment and deploy step: the newest succeeded deploy of a step that
   declares \`env\` (a rerun of an older run's deploy counts from when it ran). RUN is
   <run>@<attempt>; STAGE is the stage the step ran in, when the pipeline names it; IMAGE is the
-  tags of the images it deployed.
+  tags of the images it deployed. Rollback redeploys count too.
 
   STATE is ok when the newest deploy attempt succeeded, deploying while one runs, and unknown
   when the newest attempt failed, was cancelled or was lost (a restart found its Job gone, or
@@ -90,6 +91,9 @@ export const envCommands: readonly Command[] = [
 
   --json prints the slice ({ items, offset, limit, totalCount }), each row without its input and
   output (they can be hundreds of kilobytes); --full includes them.
+
+  Below the table: the pipelines a rollback blocked, and at which stage (\`pl unblock\` lifts
+  it). --json leaves them out; \`pl rollback <pipeline> --json\` prints a pipeline's block.
 
 ${pagingHelp('Rows', 100)}`,
     async run(ctx) {
@@ -114,9 +118,11 @@ ${pagingHelp('Rows', 100)}`,
           a.env.localeCompare(b.env) ||
           a.step.localeCompare(b.step),
       );
+      const blocks = ctx.json ? [] : await blockedCuts(ctx, pipelineId);
       ctx.out.emit(slice, () => {
         if (items.length === 0) {
           ctx.out.line('(no deployments: no deploy step that declares env has started)');
+          printBlockedCuts(ctx.out, blocks);
           return;
         }
         ctx.out.lines(
@@ -150,6 +156,7 @@ ${pagingHelp('Rows', 100)}`,
         );
         const footer = pageFooter(slice, 'row(s)');
         if (footer) ctx.out.line(footer);
+        printBlockedCuts(ctx.out, blocks);
       });
     },
   },

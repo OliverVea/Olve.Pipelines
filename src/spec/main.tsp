@@ -12,6 +12,7 @@ import "./events.tsp";
 import "./hooks.tsp";
 import "./instance.tsp";
 import "./pipelines.tsp";
+import "./rollbacks.tsp";
 import "./runs.tsp";
 import "./secrets.tsp";
 import "./steps.tsp";

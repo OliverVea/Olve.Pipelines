@@ -588,6 +588,21 @@ public class RollbackTests
         await Assert.That(plan.Steps.Where(p => !p.Override).All(p => p.Context is null)).IsTrue();
     }
 
+    // Catches: an override step in a stage that stays as it is shown as a rerun.
+    [Test]
+    public async Task AnOverride_IsShownAsOne_InAStageThatStaysAsItIs()
+    {
+        var s = WithOverrides("deploy-prod");
+        Deployed(s);
+        Deployed(s, deployTo: "beta");
+
+        var plan = Plan(s);
+
+        var prod = plan.Stages.SelectMany(st => st.Steps).Single(p => p.Step == "deploy-prod");
+        await Assert.That(prod.Target).IsNull();
+        await Assert.That(prod.Action).IsEqualTo(RollbackActions.Override);
+    }
+
     [Test]
     public async Task AnOverride_RunsTheRollbackMode_WithTheRecordedInputAndBothOutputs()
     {

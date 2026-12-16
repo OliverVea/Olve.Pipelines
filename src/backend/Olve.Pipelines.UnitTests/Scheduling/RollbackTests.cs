@@ -358,6 +358,26 @@ public class RollbackTests
         await Assert.That(Plan(s, build: b.Number).Refusals).Contains($"build #{b.Number} was never healthy in stage 'beta'");
     }
 
+    // Catches: a rerun that never started (cancelled while scheduled, or made obsolete) taking its build off the targets,
+    // although it changed nothing (found testing on beta).
+    [Test]
+    public async Task ARerunThatNeverStarted_LeavesItsBuildHealthy()
+    {
+        var s = Scenario();
+        var a = Deployed(s, deployTo: "beta");
+        var b = Deployed(s, deployTo: "beta");
+        Deployed(s, deployTo: "beta");
+        TestRunDomain.Pick(s.D.Continuations.RerunStep(b.Id, "deploy-beta", continueAfter: false));
+        var rerun = s.Latest(b, "deploy-beta")!;
+        await Assert.That(s.D.AttemptService.Cancel(rerun.Id, "never ran").Succeeded).IsTrue();
+
+        var plan = Plan(s);
+
+        await Assert.That(plan.Candidates.Select(x => x.Run)).IsEquivalentTo(new[] { b.Number, a.Number },
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(plan.Steps.Single(p => p.Step == "deploy-beta").Target).IsEqualTo(b.Number);
+    }
+
     // Catches: the picker listing several builds of one commit (owner decided 2026-12-16: one per commit, the newest).
     [Test]
     public async Task Candidates_AreOnePerCommit_TheNewest()

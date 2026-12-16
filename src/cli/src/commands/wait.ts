@@ -66,7 +66,7 @@ async function getRunFollowing(
   }
 }
 
-/** A rollback run's end: succeeded (the stages run their targets), or failed or cancelled with the cut still blocked. */
+/** A rollback run's end: succeeded (the stages run their targets), or failed or cancelled (its cut stage's steps stay blocked). */
 export function rollbackFinished(
   label: string,
   run: { number: number; status: RunStatus } | null,
@@ -77,7 +77,7 @@ export function rollbackFinished(
   return run.status === 'Succeeded'
     ? done(`${at}  rolled back`, true)
     : done(
-        `${at}  rollback ${run.status}; the cut stays blocked (\`pl rollback ${label} --continue\` or \`pl unblock\`)`,
+        `${at}  rollback ${run.status}; the cut stage's steps stay blocked (\`pl rollback ${label} --continue\`)`,
         false,
       );
 }
@@ -435,7 +435,7 @@ pl wait ci <pipeline> <pr> --queue [--timeout 2h]
 
   Blocks until the pipeline's latest rollback run (\`pl rollback --until-stage\`) ends. Exits 0
   when every step went back to its target, 1 when a rerun failed or the run was cancelled (the
-  cut stays blocked) or no rollback has run.`,
+  cut stage's steps stay blocked) or no rollback has run.`,
     async run(ctx) {
       const { id, label } = await resolvePipeline(ctx.api, ctx.args.operand(0)!);
       let locked: number | undefined;

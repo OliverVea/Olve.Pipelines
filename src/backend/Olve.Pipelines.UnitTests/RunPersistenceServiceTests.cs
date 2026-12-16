@@ -65,7 +65,7 @@ public class RunPersistenceServiceTests
             domain.Versions, domain.Runs, domain.Attempts, domain.Activations, domain.Sequences, domain.BlockedSteps, domain.PendingStarts, domain.EntityVersions, domain.PollTriggers,
             domain.ConfigSnapshotStore, domain.PendingVersions, domain.SecretExpiries, domain.Availability,
             new StorageOptions("test-bucket", Mode: mode), readiness,
-            NullLogger<RunPersistenceService>.Instance, store, domain.RollbackBlocks);
+            NullLogger<RunPersistenceService>.Instance, store, domain.Plans, domain.ConfigSnapshots);
         return new Node(domain, service, readiness);
     }
 
@@ -514,10 +514,9 @@ public class RunPersistenceServiceTests
         await Assert.That(b.Domain.AvailabilityService.History(pipeline.Id).Single().Reason).IsEqualTo("Parked");
     }
 
-    // Catches: a restart lifting a rollback's block (promotion into the cut resumes by itself) or forgetting that a run
-    // is a rollback run (it would walk the plan instead of rerunning the targets).
+    // Catches: a restart forgetting that a run is a rollback run (it would walk the plan instead of rerunning the targets).
     [Test]
-    public async Task Restart_RestoresARollbackRunAndItsBlock()
+    public async Task Restart_RestoresARollbackRun()
     {
         var store = new FakeObjectStore();
         var a = await StartNode(store);
@@ -533,22 +532,59 @@ public class RunPersistenceServiceTests
         ], [2]);
         var rollback = d.CreateRun(version) with { Rollback = info };
         d.Runs.Set(rollback);
-        var block = new Olve.Pipelines.Pipelines.Rollbacks.PipelineRollbackBlock(cut, "oliver", DateTimeOffset.UnixEpoch, rollback.Id, null);
-        d.RollbackBlocks.Set(target.PipelineId, block);
         await a.Service.StoppingAsync(CancellationToken.None);
         a.Service.Dispose();
 
         var b = CreateNode(store);
         await b.Service.StartingAsync(CancellationToken.None);
 
-        await Assert.That(b.Domain.RollbackBlocks.TryGet(target.PipelineId, out var restored)).IsTrue();
-        // Lists come back as other list types, so they are compared by their items.
-        await Assert.That(restored!.Cut.Steps).IsEquivalentTo(cut.Steps);
-        await Assert.That(restored with { Cut = cut }).IsEqualTo(block);
         await Assert.That(b.Domain.Runs.TryGet(rollback.Id, out var run)).IsTrue();
-        await Assert.That(run!.Rollback!.Cut with { Steps = cut.Steps }).IsEqualTo(cut);
+        // Lists come back as other list types, so they are compared by their items.
+        await Assert.That(run!.Rollback!.Cut.Steps).IsEquivalentTo(cut.Steps);
+        await Assert.That(run.Rollback.Cut with { Steps = cut.Steps }).IsEqualTo(cut);
         await Assert.That(run.Rollback.Steps).IsEquivalentTo(info.Steps, TUnit.Assertions.Enums.CollectionOrdering.Matching);
         await Assert.That(run.Rollback.Reverts).IsEquivalentTo(info.Reverts);
+    }
+
+    // Catches: a pipeline-level rollback block from before a rollback blocked its cut stage's steps lifted by the upgrade
+    // (runs deploying into the cut), or read again on every start.
+    [Test]
+    public async Task PipelineStateWithARollbackBlock_LoadsAsBlockedStepsOfTheCutStage_AndIsNotWrittenAgain()
+    {
+        var store = new FakeObjectStore();
+        var a = await StartNode(store);
+        var pipeline = a.Domain.CreatePipeline();
+        var version = a.Domain.AddVersion(pipeline.Id, Scheduling.RollbackTests.Manifest());
+        a.Domain.Activations.Set(pipeline.Id, new Active(version.Id, version.Number, DateTimeOffset.UnixEpoch));
+        a.Domain.BlockedSteps.Set(pipeline.Id, new PipelineBlockedSteps(["summary"]));
+        await a.Service.StoppingAsync(CancellationToken.None);
+        a.Service.Dispose();
+        // An older file: the first block's stage is found in the active version by its systemName (its stored id and
+        // steps are stale); the second pipeline has no active version, so the steps its cut had are blocked.
+        var gone = Guid.NewGuid();
+        var state = System.Text.Json.Nodes.JsonNode.Parse(store.Objects[RunPersistenceService.StateKey])!.AsObject();
+        state["RollbackBlocks"] = System.Text.Json.Nodes.JsonNode.Parse($$$"""
+            [
+              {"PipelineId":"{{{pipeline.Id.Value.Value}}}","Block":{"Cut":{"StageId":"{{{Guid.NewGuid()}}}","VersionId":"{{{version.Id.Value.Value}}}","VersionNumber":1,"SystemName":"beta","DisplayName":null,"Steps":["old-deploy"]},"By":"oliver","Since":"2026-12-01T00:00:00+00:00","RollbackRunId":null,"Refusal":"no healthy build"}},
+              {"PipelineId":"{{{gone}}}","Block":{"Cut":{"StageId":"{{{Guid.NewGuid()}}}","VersionId":"{{{Guid.NewGuid()}}}","VersionNumber":3,"SystemName":"gone","DisplayName":null,"Steps":["removed-step"]},"By":null,"Since":"2026-12-01T00:00:00+00:00"}}
+            ]
+            """);
+        store.Objects[RunPersistenceService.StateKey] = Encoding.UTF8.GetBytes(state.ToJsonString());
+
+        var b = CreateNode(store);
+        await b.Service.StartingAsync(CancellationToken.None);
+        await b.Service.StartedAsync(CancellationToken.None);
+
+        await Assert.That(b.Domain.BlockedSteps.TryGet(pipeline.Id, out var blocked)).IsTrue();
+        await Assert.That(blocked!.BlockedSteps).IsEquivalentTo(["deploy-beta", "summary"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(b.Domain.BlockedSteps.TryGet(new Id<Pipeline>(new Id(gone)), out var fallback)).IsTrue();
+        await Assert.That(fallback!.BlockedSteps).IsEquivalentTo(["removed-step"]);
+
+        await b.Service.StoppingAsync(CancellationToken.None);
+        b.Service.Dispose();
+        var saved = System.Text.Json.Nodes.JsonNode.Parse(store.Objects[RunPersistenceService.StateKey])!;
+        await Assert.That(saved["RollbackBlocks"]).IsNull();
+        await Assert.That(saved["BlockedSteps"]!.AsArray().Count).IsEqualTo(2);
     }
 
     // Catches: step and model versions renumbered after a restart, marking every change wrongly.

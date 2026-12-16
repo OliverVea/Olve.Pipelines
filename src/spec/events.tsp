@@ -165,7 +165,7 @@ model RollbackUnblocked {
   @format("uuid") pipelineId: string;
 }
 
-/** A rollback run succeeded: every step from the cut on reran with its target. The cut stays blocked. */
+/** A rollback run succeeded: every step from the cut on reran with its target. The cut stage's steps stay blocked. */
 model RolledBack {
   type: "rolled-back";
   @format("uuid") pipelineId: string;
@@ -173,7 +173,7 @@ model RolledBack {
   stage: string;
 }
 
-/** A rollback run failed or was cancelled; the cut stays blocked (`pl rollback --continue` resumes it). */
+/** A rollback run failed or was cancelled; the cut stage's steps stay blocked (`pl rollback --continue` resumes it). */
 model RollbackFailed {
   type: "rollback-failed";
   @format("uuid") pipelineId: string;

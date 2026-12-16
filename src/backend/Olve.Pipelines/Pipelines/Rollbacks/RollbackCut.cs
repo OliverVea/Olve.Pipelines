@@ -25,13 +25,6 @@ public static class RollbackCut
     }
 
     /// <summary>
-    /// Where a blocked <paramref name="cut"/> holds a run of <paramref name="plan"/>: the cut's stage, or the run's first
-    /// stage when its version has no such stage (the stage was removed or reshaped): a block is never bypassed by a version
-    /// change, it holds until <c>pl unblock</c>.
-    /// </summary>
-    public static int HoldFrom(RunPlan plan, StageRef cut) => IndexIn(plan, cut) is var index and >= 0 ? index : 0;
-
-    /// <summary>
     /// The stage of <paramref name="plan"/> that <paramref name="name"/> names: a systemName (it wins when a value matches
     /// both) or an <c>Id&lt;Stage&gt;</c>.
     /// </summary>

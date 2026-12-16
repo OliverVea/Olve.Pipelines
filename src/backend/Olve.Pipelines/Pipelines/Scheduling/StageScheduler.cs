@@ -17,7 +17,8 @@ namespace Olve.Pipelines.Pipelines.Scheduling;
 /// <b>excluded</b>: not part of this run, with no attempt (<c>when deployTo ∉ [prod]</c>);</item>
 /// <item><b>inputs</b> — a required input referencing a skipped/unproduced output skips the step with a
 /// chained reason; optional ones are left out;</item>
-/// <item><b>blocked</b> — a blocked step gets no attempt and holds the run (<see cref="Run.HeldAt"/>);</item>
+/// <item><b>blocked</b> — a blocked step gets no attempt and holds the run (<see cref="Run.HeldAt"/>); a rollback run
+/// (<see cref="Rollbacks.RollbackScheduler"/>) ignores step blocks;</item>
 /// <item>otherwise it schedules an attempt carrying the assembled input and its hash.</item>
 /// </list>
 /// A step whose latest attempt already matches the decision is settled: a succeeded (or handler-skipped)
@@ -41,7 +42,6 @@ public class StageScheduler(
     RunCancellationService cancellation,
     RunSchedulingLock schedulingLock,
     Rollbacks.RollbackScheduler rollbacks,
-    AttachmentStore<Pipeline, Rollbacks.PipelineRollbackBlock> rollbackBlocks,
     ILogger<StageScheduler> logger)
 {
     public void Advance(Id<Run> runId) => schedulingLock.Advance(runId, () => AdvanceOnce(runId));
@@ -100,13 +100,9 @@ public class StageScheduler(
         // Runs on any version carry on once a switch is complete; only a cancelling drain stops them.
         var canStartWork = activations.TryGet(run.PipelineId, out var activation) && activation is PipelineActivation.Active;
         var pool = new RunPool(run.Id, input, plan, attempts);
-        var cutIndex = rollbackBlocks.TryGet(run.PipelineId, out var block) ? Rollbacks.RollbackCut.HoldFrom(plan, block.Cut) : -1;
 
         foreach (var stage in plan.Stages)
         {
-            if (cutIndex >= 0 && stage.Index >= cutIndex && HoldAtCut(run, stage, pool, block!))
-                return;
-
             var waiting = false;
             string? heldAt = null;
             // Cells of a matrix step share one decision: the same input.
@@ -133,19 +129,11 @@ public class StageScheduler(
                 if (IsSettled(latest, decision, run) && !RetryDue(run, unit, decision, log: true))
                     continue;
 
-                // A blocked matrix step holds every cell.
-                if (decision is StepDecision.Schedule && blocks.IsBlocked(run.PipelineId, step.Name))
+                // A blocked matrix step holds every cell. A rollback run never comes here (RollbackScheduler drives it): it
+                // ignores step blocks, so the blocks a rollback sets on its cut stage hold normal runs only.
+                if (decision is StepDecision.Schedule && run.Rollback is null && blocks.IsBlocked(run.PipelineId, step.Name))
                 {
                     heldAt ??= step.Name;
-                    waiting = true;
-                    continue;
-                }
-
-                // A run that already started a stage at or after a blocked cut (reopened by a rerun) starts nothing
-                // more there: nothing is promoted into the cut until `pl unblock`.
-                if (decision is StepDecision.Schedule && cutIndex >= 0 && stage.Index >= cutIndex && run.Rollback is null)
-                {
-                    heldAt ??= unit.Name;
                     waiting = true;
                     continue;
                 }
@@ -186,7 +174,7 @@ public class StageScheduler(
     /// <paramref name="run"/>: running the step now would put older work after newer work (e.g. deploy
     /// an older build over a newer one). Attempts from before an explicit resume of <paramref name="run"/>
     /// don't count: the operator asked for this run to go on. A rollback run never overtakes: it deploys an older
-    /// build, and a run held at its cut goes on after <c>pl unblock</c>.
+    /// build, and a run held at its cut stage goes on once its steps are unblocked.
     /// </summary>
     private Run? OvertakenBy(Run run, string stepName) =>
         runs.ListByPipeline(run.PipelineId)
@@ -374,37 +362,6 @@ public class StageScheduler(
         }
 
         return false;
-    }
-
-    /// <summary>
-    /// A blocked cut (<c>pl rollback</c>) holds a run at the first stage at or after it that the run takes and hasn't
-    /// started: nothing is promoted into the cut. Only the newest held run waits: it supersedes older runs held there.
-    /// </summary>
-    /// <returns>True when the run is held.</returns>
-    private bool HoldAtCut(Run run, PlanStage stage, IRunPool pool, Rollbacks.PipelineRollbackBlock block)
-    {
-        var units = stage.Units.Where(u => Decide(stage, u.Step, pool) is not StepDecision.Excluded).ToList();
-        if (units.Count == 0 || units.Any(u => attempts.ListForStep(run.Id, u.Name).Count > 0))
-            return false;
-
-        SetHeldAt(run, units[0].Name);
-        foreach (var older in runs.ListByPipeline(run.PipelineId)
-                     .Where(r => r.Status is RunStatus.Running && r.Rollback is null && r.Number < run.Number && r.HeldAt is not null)
-                     .Where(r => HeldAtCut(r, block.Cut)))
-        {
-            logger.LogInformation("Run #{RunNumber} ('{RunId}') held at the cut is superseded by run #{NewerRunNumber}, held there too",
-                older.Number, older.Id, run.Number);
-            LogIfFailed(runs.Supersede(older.Id, run.Id), older, "supersede");
-        }
-        return true;
-    }
-
-    private bool HeldAtCut(Run run, Rollbacks.StageRef cut)
-    {
-        if (plans.ForRun(run).TryPickProblems(out _, out var plan))
-            return false;
-        var index = Rollbacks.RollbackCut.HoldFrom(plan, cut);
-        return plan.TryGetUnit(run.HeldAt!, out var stage, out _) && stage.Index >= index;
     }
 
     private void SetHeldAt(Run run, string? heldAt)

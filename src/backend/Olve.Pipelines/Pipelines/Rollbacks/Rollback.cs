@@ -6,7 +6,7 @@ namespace Olve.Pipelines.Pipelines.Rollbacks;
 
 /// <summary>
 /// Where a rollback cuts a pipeline: a stage of one version, named by its id and (when it has them) its systemName and
-/// displayName, plus the steps the stage has. A run on another version finds the cut by the systemName, else by those
+/// displayName, plus the steps the stage has (as resolved in the plan the rollback used: the steps it blocks). A run on another version finds the cut by the systemName, else by those
 /// step names (<see cref="RollbackCut.IndexIn"/>).
 /// </summary>
 public sealed record StageRef(
@@ -25,18 +25,6 @@ public sealed record StageRef(
     public static StageRef Of(Stage stage, PipelineVersion version, IEnumerable<string> steps) =>
         new(stage.Id, version.Id, version.Number, stage.SystemName, stage.DisplayName, [.. steps]);
 }
-
-/// <summary>
-/// A blocked cut (<c>pipeline-state.json</c>): no run is promoted into <see cref="Cut"/> or a later stage until someone
-/// runs <c>pl unblock</c>. One per pipeline. Set when a rollback is executed, refused or not; <see cref="Refusal"/> says
-/// why the last one redeployed nothing.
-/// </summary>
-public sealed record PipelineRollbackBlock(
-    StageRef Cut,
-    string? By,
-    DateTimeOffset Since,
-    Id<Run>? RollbackRunId = null,
-    string? Refusal = null);
 
 /// <summary>
 /// What makes a run a rollback run (<see cref="Run.Rollback"/>): the cut, the steps it reruns in order and the builds it

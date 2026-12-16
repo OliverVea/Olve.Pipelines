@@ -7,13 +7,14 @@ newer builds from reaching them until someone says so:
 
 ```sh
 pl rollback my-app --until-stage beta      # plan, confirm, roll back every stage from beta to the last
-pl rollback my-app                         # the block and the newest rollback run
+pl rollback my-app                         # the newest rollback run
 pl rollback my-app --continue              # resume a rollback that failed, from its failed step
-pl unblock my-app                          # lift the block: the newest held run goes on
+pl step blocked my-app                     # the steps the rollback blocked (with any others)
+pl step unblock "my-app/deploy-beta"       # lift one: the runs held there go on
 ```
 
 `--until-stage <stage>` names the **cut**: the stage and every stage after it are rolled back, and
-promotion into the stage is **blocked**. Stages before the cut are untouched. `<stage>` is the
+the stage's steps are **blocked**. Stages before the cut are untouched. `<stage>` is the
 stage's [`systemName`](pipeline-reference.md#stages) (or its id), so name the stages you may want
 to roll back to: `.stage({ systemName: 'beta' }, deployBeta)`.
 
@@ -21,9 +22,11 @@ to roll back to: `.stage({ systemName: 'beta' }, deployBeta)`.
 
 1. **Plan.** The server works out the plan; `pl rollback` prints it and asks before changing
    anything (`--yes` answers for agents and scripts). Planning only reads.
-2. **Block.** Executing blocks promotion into the cut first. Runs that reach the cut are held
-   there, as at a [blocked step](blocking-steps.md); only the newest held run waits, older ones are
-   superseded as usual.
+2. **Block.** Executing blocks every step of the cut stage first, with the ordinary
+   [step block](blocking-steps.md) (a matrix step by its own name; for a stage in a `select`, the
+   steps of the case the plan resolved). Runs that reach the stage are held there, as at any
+   blocked step; the steps of later stages are not blocked, so a run gets past the cut only once
+   its steps are unblocked. The rollback run itself ignores step blocks.
 3. **Preempt.** Attempts running or waiting at or after the cut are cancelled, and so are the other
    runs that had reached it. The rollback run is never superseded by a normal run.
 4. **Roll back each step.** **Every step from the cut on is rolled back**, whatever it does. By
@@ -33,7 +36,8 @@ to roll back to: `.stage({ systemName: 'beta' }, deployBeta)`.
    instead, e.g. a publish step that moves a dist-tag back rather than publishing again. The last
    stage goes first, and within a stage the steps go in the reverse of the order they last ran in.
    Nothing is rebuilt. If a step's rollback fails, the rollback stops there (see below).
-5. **Stay blocked** until `pl unblock`. Nothing re-promotes the reverted build by itself.
+5. **Stay blocked** until you unblock the steps (`pl step unblock "<pipeline>/<step>"`, one per
+   step; `pl rollback` prints each). Nothing re-promotes the reverted build by itself.
 
 ```text
 $ pl rollback my-app --until-stage beta
@@ -44,18 +48,21 @@ beta   #42  #41
 prod   #41  unchanged  already on #41
 
 Rolls back, in this order (rerun: the step again with the input its target build ran it with; override: the step's own rollback action):
-  STEP         ACTION    ENV   NOW  TARGET  COMMIT   PROBLEM
-  publish-sdk  override  -     #42  #41     -
-  smoke-beta   rerun     -     #42  #41     -
-  deploy-beta  rerun     beta  #42  #41     3f2a9c1
+  STEP         ACTION    NOW  TARGET  COMMIT   PROBLEM
+  publish-sdk  override  #42  #41     -
+  smoke-beta   rerun     #42  #41     -
+  deploy-beta  rerun     #42  #41     3f2a9c1
 Reverts #42.
 
-Block stage beta and roll back? [y/N] y
-Started rollback run my-app#43; stage beta is blocked until `pl unblock`.
+Block stage beta's steps (deploy-beta, smoke-beta) and roll back? [y/N] y
+Started rollback run my-app#43.
+Blocked the steps of stage beta: deploy-beta, smoke-beta. Runs wait there (the rollback run does not); lift each when you are done:
+  pl step unblock "my-app/deploy-beta"
+  pl step unblock "my-app/smoke-beta"
 ```
 
 Wait for it with `pl wait rollback my-app`: it exits 0 when every step went back to its target and 1
-when a step's rollback failed or the run was cancelled (the cut stays blocked).
+when a step's rollback failed or the run was cancelled (the cut stage's steps stay blocked).
 
 ## A step's own rollback action
 
@@ -91,7 +98,7 @@ export const publishSdk = implement(
   with `ctx.files.fetch`.
 - It returns the step's output for the rollback run, or nothing to record the target's output. A
   step rolled back by its action then counts as running the target build, like a rerun.
-- **Throwing fails the rollback there**, and the cut stays blocked: that is how an action refuses
+- **Throwing fails the rollback there**, and the cut stage's steps stay blocked: that is how an action refuses
   (a migration that can't run down, a release that can't be undone). There is no way to leave a
   step out of a rollback.
 - The plan's ACTION column and `pl rollback`'s status say which steps rerun and which run their
@@ -136,7 +143,7 @@ export const publishSdk = implement(
 ## Refusals
 
 A plan that can't be carried out safely is **refused**, and nothing is rerun. Executing it still
-blocks the cut (the CLI asks first: "block anyway?") and exits 1. The plan names each step that
+blocks the cut stage's steps (the CLI asks first: "block anyway?") and exits 1. The plan names each step that
 can't be rerun in its PROBLEM column, before anything changes. The reasons:
 
 - no healthy older build in a stage (or `--build` was never healthy there);
@@ -151,7 +158,7 @@ can't be rerun in its PROBLEM column, before anything changes. The reasons:
   with `--build <run>`.
 
 A step's own rollback action can't be asked at planning time (planning runs nothing): an action
-that refuses fails the rollback run at that step, and the cut stays blocked.
+that refuses fails the rollback run at that step, and the cut stage's steps stay blocked.
 
 ## Warnings
 
@@ -166,30 +173,37 @@ nothing is rerun: run `pl rollback` again for a fresh plan.
 
 ## One rollback at a time
 
-A pipeline has one block. A second `pl rollback` with the same cut or a later one **joins** the
-running rollback (unless its plan refuses: it then says why and exits 1); one with an earlier cut
-takes it over (the running one is cancelled). A rollback never moves the block to a later stage:
-once no rollback runs, one with a later cut starts, and the block stays at the earlier cut until
-`pl unblock`.
+A second `pl rollback` with the same cut or a later one **joins** the running rollback and blocks
+nothing more (unless its plan refuses: it then says why, blocks its own cut stage's steps and exits
+1); one with an earlier cut takes it over (the running one is cancelled). Blocks only add up: once no
+rollback runs, one with a later cut starts and blocks its own stage's steps, and the steps an earlier
+rollback blocked stay blocked until you unblock them.
 
-If a step fails, the rollback run fails there, the cut stays blocked and `pl rollback <pipeline>`
-shows each step's status. Fix the cause, then `pl rollback <pipeline> --continue` resumes from the
-failed step.
+If a step fails, the rollback run fails there, the cut stage's steps stay blocked and
+`pl rollback <pipeline>` shows each step's status. Fix the cause, then
+`pl rollback <pipeline> --continue` resumes from the failed step (and blocks the cut stage's steps
+again, should someone have unblocked one meanwhile).
 
-While the cut is blocked, nothing gets into it or a later stage another way either: `pl step rerun`
-of a step there is refused, and a run reopened by a rerun or `pl run continue` is held before it
-starts anything there. A rollback run itself is resumed only with `pl rollback --continue`.
-A run whose pipeline version has no such stage (it was removed or reshaped) is held at its start:
-a version change never lifts the block.
+The blocks are ordinary step blocks, so they hold what any blocked step holds: a run that reaches
+the cut stage waits there (each held run waits; `pl step unblock` lets them go on, see
+[Blocking Steps](blocking-steps.md)), and `pl step rerun` of a blocked step is refused. A step of a
+**later** stage is not blocked: rerunning it, or a run continued past the cut stage, goes ahead. A
+rollback run itself is resumed only with `pl rollback --continue`.
 
 `pl rollback <pipeline> --until-stage <stage> --dry-run` prints the plan (with `--json`, its JSON)
 and changes nothing.
 
 ## Unblocking
 
-`pl unblock <pipeline>` lifts the block. The newest run held at the cut goes on, even if it is the
-build you rolled back from, so push the fix first. Older held runs become obsolete. Unblocking is
-refused while a rollback run is running.
+`pl step unblock "<pipeline>/<step>"` lifts one step's block; `pl rollback` printed the command for
+each step it blocked, and `pl step blocked <pipeline>` lists them. Once the stage's last blocked step
+is unblocked, the newest held run goes on (older held runs are superseded), even if it is the build
+you rolled back from, so push the fix first.
+
+Before rollbacks blocked steps, a rollback set one block on the whole pipeline at its cut
+(`pl unblock`). An instance upgraded from then turns such a block into step blocks on its cut
+stage's steps, found in the pipeline's active version (else the steps the stage had when the
+rollback ran), so nothing it held is released by the upgrade.
 
 ## API
 
@@ -198,16 +212,19 @@ refused while a rollback run is running.
 | `GET /api/pipelines/{pipelineId}/rollback/plan?untilStage=&build=` | The plan; read-only |
 | `POST /api/pipelines/{pipelineId}/rollback` | Execute: `{ untilStage, build, steps }`, `steps` being the plan's `order` |
 | `POST /api/pipelines/{pipelineId}/rollback/continue` | Resume a failed or cancelled rollback run |
-| `GET /api/pipelines/{pipelineId}/rollback` | The block and the newest rollback run |
-| `POST /api/pipelines/{pipelineId}/unblock` | Lift the block |
-| `GET /api/rollback-blocks?pipelineId=&offset=&limit=` | Every blocked pipeline, paged |
+| `GET /api/pipelines/{pipelineId}/rollback` | The newest rollback run |
+| `GET /api/pipelines/{pipelineId}/blocked-steps` | The blocked steps, a rollback's among them |
+| `POST /api/pipelines/{pipelineId}/steps/{step}/unblock` | Lift one step's block |
+| `POST /api/pipelines/{pipelineId}/unblock` | No longer used: answers 409 (a rollback blocks steps) |
+| `GET /api/rollback-blocks?pipelineId=&offset=&limit=` | No longer used: an empty list |
 
-The plan's `warnings` lists its warnings. The event stream (`GET /api/events`) carries
-`rollback-blocked` (a cut was blocked; with the rollback run, or the refusal), `rolled-back` and
-`rollback-failed` (a rollback run ended) and `rollback-unblocked`.
+The plan's `warnings` lists its warnings, and `blocked` and the status's `block` are always null.
+The event stream (`GET /api/events`) carries `blocked` (the blocked steps changed, a rollback's
+blocks too), `rolled-back` and `rollback-failed` (a rollback run ended); `rollback-blocked` and
+`rollback-unblocked` are no longer sent.
 
-A rollback run's `rollback` field (on `GET /api/pipelines/{pipelineId}/runs`) names its cut and the
-builds it reverts.
+A rollback run's `rollback` field (on `GET /api/pipelines/{pipelineId}/runs`) names its cut (with
+the steps it blocked) and the builds it reverts.
 
 ## See also
 

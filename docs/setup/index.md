@@ -70,7 +70,8 @@ continuing, blocking a step, switching versions, setting secret values — go th
 11. **[Blocking Steps](blocking-steps.md)** — hold a pipeline's runs at a step while you work on
    the pipeline or its target (`pl step block`), and let them resume.
 12. **[Rolling Back](rollback.md)** — put older builds back into a pipeline's environments
-   without rebuilding (`pl rollback --until-stage`), and block promotion until `pl unblock`.
+   without rebuilding (`pl rollback --until-stage`), blocking the cut stage's steps until
+   `pl step unblock`.
 13. **[Troubleshooting](troubleshooting.md)** — symptoms → causes → fixes.
 
 **Looking for a specific subject?** The **[Subject Index](subjects.md)** maps topics to pages.

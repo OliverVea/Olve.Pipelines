@@ -18,7 +18,7 @@ public sealed class PlanRollbackHandler(RollbackService rollbacks, PipelineSecre
         var set = await secrets.ListSetAsync(id, cancellationToken);
         return rollbacks.Plan(id, request.UntilStage, request.Build, set).TryPickProblems(out var problems, out var plan)
             ? RunViews.Fail<Contract.RollbacksPlanResponse>(problems, p => new Contract.RollbacksPlanResponse.NotFound(p), p => new Contract.RollbacksPlanResponse.Conflict(p), p => new Contract.RollbacksPlanResponse.BadRequest(p))
-            : new Contract.RollbacksPlanResponse.Ok(views.ToApi(id, plan));
+            : new Contract.RollbacksPlanResponse.Ok(views.ToApi(plan));
     }
 }
 
@@ -44,7 +44,7 @@ public sealed class ExecuteRollbackHandler(
                     RollbackOutcome.NothingToDo => Contract.RollbackOutcome.NothingToDo,
                     _ => Contract.RollbackOutcome.Refused,
                 },
-                Plan = views.ToApi(id, done.Plan),
+                Plan = views.ToApi(done.Plan),
                 Run = done switch
                 {
                     RollbackOutcome.Started s => s.Run.Number,
@@ -76,43 +76,35 @@ public sealed class GetRollbackStatusHandler(RollbackService rollbacks, Rollback
         var id = PipelineViews.PipelineId(request.PipelineId);
         return Task.FromResult<Contract.RollbacksStatusResponse>(rollbacks.State(id).TryPickProblems(out var problems, out var state)
             ? new Contract.RollbacksStatusResponse.NotFound(ApiProblems.Of([.. problems]))
-            : new Contract.RollbacksStatusResponse.Ok(views.ToApi(id, state)));
+            : new Contract.RollbacksStatusResponse.Ok(views.ToApi(state)));
     }
 }
 
+/// <summary>
+/// A rollback no longer sets a pipeline-level block: it blocks the cut stage's steps (<c>pl step unblock</c> lifts
+/// them). Kept until the contract drops the operation; it always answers that the pipeline is not blocked.
+/// </summary>
 [OperationHandler]
-public sealed class UnblockPipelineHandler(RollbackService rollbacks, RollbackViews views, IStateDurability durability, IHttpContextAccessor http) : Contract.IRollbacksUnblockHandler
+public sealed class UnblockPipelineHandler : Contract.IRollbacksUnblockHandler
 {
-    public async Task<Contract.RollbacksUnblockResponse> HandleAsync(Contract.RollbacksUnblockRequest request, CancellationToken cancellationToken)
-    {
-        var id = PipelineViews.PipelineId(request.PipelineId);
-        var state = rollbacks.Unblock(id, SecretViews.Actor(http.HttpContext?.User));
-        return (await durability.SavedAsync(state, cancellationToken)).TryPickProblems(out var problems, out var unblocked)
-            ? RunViews.Fail<Contract.RollbacksUnblockResponse>(problems, p => new Contract.RollbacksUnblockResponse.NotFound(p), p => new Contract.RollbacksUnblockResponse.Conflict(p), p => new Contract.RollbacksUnblockResponse.Conflict(p), p => new Contract.RollbacksUnblockResponse.ServiceUnavailable(p))
-            : new Contract.RollbacksUnblockResponse.Ok(views.ToApi(id, unblocked));
-    }
+    public Task<Contract.RollbacksUnblockResponse> HandleAsync(Contract.RollbacksUnblockRequest request, CancellationToken cancellationToken) =>
+        Task.FromResult<Contract.RollbacksUnblockResponse>(new Contract.RollbacksUnblockResponse.Conflict(ApiProblems.Of(
+            new ConflictProblem("The pipeline is not blocked: a rollback blocks its cut stage's steps; lift them with `pl step unblock <pipeline>/<step>`."))));
 }
 
+/// <summary>A rollback no longer sets a pipeline-level block; kept until the contract drops the operation, it lists none.</summary>
 [OperationHandler]
-public sealed class ListRollbackBlocksHandler(RollbackService rollbacks, RollbackViews views) : Contract.IRollbacksBlocksHandler
+public sealed class ListRollbackBlocksHandler : Contract.IRollbacksBlocksHandler
 {
-    public Task<Contract.RollbacksBlocksResponse> HandleAsync(Contract.RollbacksBlocksRequest request, CancellationToken cancellationToken)
-    {
-        var filter = request.PipelineId is { } id ? PipelineViews.PipelineId(id) : (Id<Pipeline>?)null;
-        return Task.FromResult<Contract.RollbacksBlocksResponse>(new Contract.RollbacksBlocksResponse.Ok(
-            rollbacks.Blocks()
-                .Where(b => filter is null || b.PipelineId == filter)
-                .Select(b => views.ToApi(b.PipelineId, b.Block))
-                .OfType<Contract.RollbackBlock>()
-                .OrderBy(b => b.Pipeline, StringComparer.Ordinal).ThenBy(b => b.PipelineId)
-                .Paginate(request.Pagination)));
-    }
+    public Task<Contract.RollbacksBlocksResponse> HandleAsync(Contract.RollbacksBlocksRequest request, CancellationToken cancellationToken) =>
+        Task.FromResult<Contract.RollbacksBlocksResponse>(new Contract.RollbacksBlocksResponse.Ok(
+            Enumerable.Empty<Contract.RollbackBlock>().Paginate(request.Pagination)));
 }
 
-/// <summary>Maps rollback plans, runs and blocks to the contract. Transient.</summary>
-public sealed class RollbackViews(PipelineService pipelines, RunService runs, AttemptService attempts, AttachmentStore<Pipeline, PipelineRollbackBlock> blocks)
+/// <summary>Maps rollback plans and runs to the contract. Transient.</summary>
+public sealed class RollbackViews(AttemptService attempts)
 {
-    public Contract.RollbackPlan ToApi(Id<Pipeline> pipelineId, RollbackPlan plan) => new()
+    public Contract.RollbackPlan ToApi(RollbackPlan plan) => new()
     {
         Cut = ToApi(plan.Cut),
         Build = plan.Build,
@@ -129,29 +121,14 @@ public sealed class RollbackViews(PipelineService pipelines, RunService runs, At
         Candidates = [.. plan.Candidates.Select(c => new Contract.RollbackCandidate { Run = c.Run, VersionStamp = c.VersionStamp, Commit = c.Commit, DeployedAt = c.DeployedAt })],
         Refusals = [.. plan.Refusals],
         Warnings = [.. plan.Warnings],
-        Blocked = blocks.TryGet(pipelineId, out var block) ? ToApi(pipelineId, block) : null,
+        Blocked = null,
     };
 
-    public Contract.RollbackStatus ToApi(Id<Pipeline> pipelineId, RollbackState state) => new()
+    public Contract.RollbackStatus ToApi(RollbackState state) => new()
     {
-        Block = state.Block is { } b ? ToApi(pipelineId, b) : null,
+        Block = null,
         Latest = state.Latest is { } run ? ToApi(run) : null,
     };
-
-    public Contract.RollbackBlock? ToApi(Id<Pipeline> pipelineId, PipelineRollbackBlock block) =>
-        pipelines.TryGet(pipelineId, out var pipeline)
-            ? new Contract.RollbackBlock
-            {
-                Id = pipelineId.Value.Value,
-                PipelineId = pipelineId.Value.Value,
-                Pipeline = pipeline.Name,
-                Cut = ToApi(block.Cut),
-                By = block.By,
-                Since = block.Since,
-                Refusal = block.Refusal,
-                Run = block.RollbackRunId is { } runId && runs.TryGet(runId, out var run) ? run.Number : null,
-            }
-            : null;
 
     public Contract.RollbackRun ToApi(Run run)
     {

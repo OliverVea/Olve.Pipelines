@@ -14,7 +14,6 @@ namespace Olve.Pipelines.Streaming;
 public class ChangeEventRegistration(
     PipelineEvents pipelineEvents,
     RunEvents runEvents,
-    EntityStore<Run> runs,
     AttemptEvents attemptEvents,
     PipelineVersionEvents versionEvents,
     PipelineConfigBindingEvents bindingEvents,
@@ -24,7 +23,6 @@ public class ChangeEventRegistration(
     AttachmentStore<Pipeline, PendingRunStart> queuedStarts,
     AttachmentStore<Pipeline, PollTriggerStates> pollStates,
     AttachmentStore<Pipeline, PipelineAvailability> availability,
-    AttachmentStore<Pipeline, Pipelines.Rollbacks.PipelineRollbackBlock> rollbackBlocks,
     EntityStore<ConfigSnapshot> configSnapshots,
     PipelineSecretEvents secretEvents,
     PullRequestEvents pullEvents,
@@ -57,13 +55,6 @@ public class ChangeEventRegistration(
 
         blocked.OnSet.Subscribe(id => broadcaster.Publish(ChangeEvent.BlockedSteps(id, blocked.TryGet(id, out var b) ? b.BlockedSteps : [])));
         blocked.OnRemoved.Subscribe(id => broadcaster.Publish(ChangeEvent.BlockedSteps(id, [])));
-
-        rollbackBlocks.OnSet.Subscribe(id =>
-        {
-            if (rollbackBlocks.TryGet(id, out var block))
-                broadcaster.Publish(ChangeEvent.RollbackBlocked(id, block, block.RollbackRunId is { } runId && runs.TryGet(runId, out var run) ? run.Number : null));
-        });
-        rollbackBlocks.OnRemoved.Subscribe(id => broadcaster.Publish(ChangeEvent.RollbackUnblocked(id)));
 
         availability.OnSet.Subscribe(id => broadcaster.Publish(ChangeEvent.Availability(id, availability.TryGet(id, out var a) && a.Disabled is not null)));
 

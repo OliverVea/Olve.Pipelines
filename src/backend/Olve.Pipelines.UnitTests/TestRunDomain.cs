@@ -40,7 +40,6 @@ internal sealed class TestRunDomain
         PendingVersions = new AttachmentStore<Pipeline, PendingVersion>(Pipelines);
         SecretExpiries = new AttachmentStore<Pipeline, PipelineSecretExpiries>(Pipelines);
         Availability = new AttachmentStore<Pipeline, PipelineAvailability>(Pipelines);
-        RollbackBlocks = new AttachmentStore<Pipeline, Olve.Pipelines.Pipelines.Rollbacks.PipelineRollbackBlock>(Pipelines);
 
         var ids = new IdProvider();
         PipelineService = new PipelineService(Pipelines, ids);
@@ -59,7 +58,6 @@ internal sealed class TestRunDomain
     public AttachmentStore<Pipeline, PipelineSecretExpiries> SecretExpiries { get; }
     public PipelineSecretExpiryService SecretExpiryService => new(SecretExpiries, Time);
     public AttachmentStore<Pipeline, PipelineAvailability> Availability { get; }
-    public AttachmentStore<Pipeline, Olve.Pipelines.Pipelines.Rollbacks.PipelineRollbackBlock> RollbackBlocks { get; }
     public Olve.Pipelines.Pipelines.Rollbacks.RollbackService Rollbacks => Services.GetRequiredService<Olve.Pipelines.Pipelines.Rollbacks.RollbackService>();
     public PipelineAvailabilityService AvailabilityService => new(Availability, Pipelines, Time);
     public ConfigSnapshotService ConfigSnapshots { get; }
@@ -143,7 +141,6 @@ internal sealed class TestRunDomain
         services.AddTransient<ConfigActivationService>();
         services.AddTransient<StepBlockService>();
         services.AddTransient<StageScheduler>();
-        services.AddSingleton(RollbackBlocks);
         services.AddTransient<Olve.Pipelines.Pipelines.Rollbacks.RollbackScheduler>();
         services.AddTransient<Olve.Pipelines.Pipelines.Rollbacks.RollbackPlanner>();
         services.AddTransient<Olve.Pipelines.Pipelines.Rollbacks.RollbackService>();
@@ -166,7 +163,7 @@ internal sealed class TestRunDomain
             new JobEventRegistration(AttemptEvents, sp),
         };
         if (scheduler)
-            registrations = [.. registrations, new RunSchedulingEventRegistration(RunEvents, AttemptEvents, BlockedSteps, RollbackBlocks, sp)];
+            registrations = [.. registrations, new RunSchedulingEventRegistration(RunEvents, AttemptEvents, BlockedSteps, sp)];
         foreach (var registration in registrations)
         {
             if (registration.Run().TryPickProblems(out var problems))

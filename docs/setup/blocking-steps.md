@@ -34,6 +34,8 @@ A held step shows as `held` in the run view (`pl run get` shows `held` / `blocke
 - `blocked` is independent of results: a step can have succeeded last time *and* be blocked now.
 - Every run that reaches the step is held, however it started: push, poll, webhook, manual trigger,
   continue or a step rerun that continues the run. An explicit `pl step rerun` of the blocked step itself is refused.
+- **A rollback** (`pl rollback --until-stage <stage>`) blocks every step of its cut stage this way,
+  and lifts nothing; its own rollback run ignores step blocks. See [Rolling Back](rollback.md).
 - Unblock when you're done. A forgotten block silently holds every later deploy; `pl pipeline
   list` shows blocked steps per pipeline.
 
@@ -68,4 +70,5 @@ The `blocked` event on `/api/events` carries the pipeline's full blocked list on
 ## See also
 
 - [Runs & Operations](runs-and-operations.md) — continue, rerun, latest-wins
+- [Rolling Back](rollback.md) — a rollback blocks its cut stage's steps
 - [Binding, Reconcile & Versions](binding-and-reconcile.md) — switches

@@ -68,7 +68,6 @@ public class RunSchedulingEventRegistration(
     RunEvents runEvents,
     AttemptEvents attemptEvents,
     AttachmentStore<Pipeline, PipelineBlockedSteps> blocked,
-    AttachmentStore<Pipeline, Rollbacks.PipelineRollbackBlock> rollbackBlocks,
     IServiceProvider sp) : IRunOnStartup
 {
     public Result Run()
@@ -77,8 +76,6 @@ public class RunSchedulingEventRegistration(
         attemptEvents.OnUpdated.Subscribe(e => { if (e.Before.Status.IsActive() && e.After.Status.IsTerminal()) Handler().HandleAttemptFinished(e.After); });
         blocked.OnSet.Subscribe(id => Handler().HandleBlockedStepsChanged(id));
         blocked.OnRemoved.Subscribe(id => Handler().HandleBlockedStepsChanged(id));
-        rollbackBlocks.OnSet.Subscribe(id => Handler().HandleBlockedStepsChanged(id));
-        rollbackBlocks.OnRemoved.Subscribe(id => Handler().HandleBlockedStepsChanged(id));
 
         return Result.Success();
     }

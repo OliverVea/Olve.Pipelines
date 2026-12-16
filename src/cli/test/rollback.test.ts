@@ -108,36 +108,20 @@ describe('rollback', () => {
     expect(result.stdout).toContain('Started rollback run alpha#14');
   });
 
-  // Catches: the CLI saying a later cut is blocked when the block stayed at an earlier stage.
-  test('names the stage that stays blocked: an earlier block, not a later one', async () => {
-    const block = (stage: { id: string; systemName: string }) => ({
-      id: ID,
-      pipelineId: ID,
-      pipeline: 'alpha',
-      cut: { ...stage, displayName: null, versionNumber: 4, steps: [] },
-      by: null,
-      since: '2026-12-16T00:00:00Z',
-      run: null,
-      refusal: null,
+  // Catches: a rollback that blocked its cut stage's steps without saying which, or how to lift them.
+  test('after executing, names the blocked steps and how to lift each', async () => {
+    const twoSteps = { ...cut, steps: ['deploy-beta', 'smoke-beta'] };
+    const { fetch } = server(plan({ cut: twoSteps }));
+    const result = await pl(['rollback', 'alpha', '--until-stage', 'beta', '--yes'], {
+      fetch,
     });
-    const earlier = block({
-      id: '11111111-1111-1111-1111-111111111111',
-      systemName: 'build',
-    });
-    const later = block({
-      id: '33333333-3333-3333-3333-333333333333',
-      systemName: 'prod',
-    });
-    for (const [blocked, stage] of [
-      [earlier, 'build'],
-      [later, 'beta'],
-    ] as const) {
-      const { fetch } = server(plan({ blocked } as Partial<RollbackPlan>));
-      const result = await pl(['rollback', 'alpha', '--until-stage', 'beta', '--yes'], {
-        fetch,
-      });
-      expect(result.stdout).toContain(`stage ${stage} is blocked until \`pl unblock\``);
-    }
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain(
+      'Blocked the steps of stage beta: deploy-beta, smoke-beta.',
+    );
+    expect(result.stdout).toContain('  pl step unblock "alpha/deploy-beta"\n');
+    expect(result.stdout).toContain('  pl step unblock "alpha/smoke-beta"\n');
+    expect(result.stdout).not.toContain('pl unblock');
   });
 
   test('asks before executing, and a no changes nothing', async () => {
@@ -152,7 +136,7 @@ describe('rollback', () => {
       },
     });
     expect(result.code).not.toBe(0);
-    expect(asked[0]).toContain('Block stage beta and roll back?');
+    expect(asked[0]).toContain("Block stage beta's steps (deploy-beta) and roll back?");
     expect(requests.some((r) => r.method === 'POST')).toBe(false);
   });
 
@@ -183,9 +167,9 @@ describe('rollback', () => {
         return 'y';
       },
     });
-    expect(asked[0]).toContain('Block stage beta anyway');
+    expect(asked[0]).toContain("Block stage beta's steps (deploy-beta) anyway");
     expect(result.stdout).toContain('no healthy build older than #12');
-    expect(result.stdout).toContain('blocked until `pl unblock`');
+    expect(result.stdout).toContain('pl step unblock "alpha/deploy-beta"');
     expect(result.code).toBe(1);
   });
 

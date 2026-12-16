@@ -85,7 +85,7 @@ Not planned; picked up only when a need shows.
   permissions and roles.
 - Rollback, next pieces after manual `pl rollback --until-stage` and steps' own rollback actions
   ([rollback.md](../setup/rollback.md)): a declarative refusal an action can make at planning time
-  (today an action refuses only when it runs, failing the rollback run with the cut blocked);
+  (today an action refuses only when it runs, failing the rollback run with the cut stage's steps blocked);
   rollback across pipeline versions; recording which secrets were set per attempt, so a rollback
   knows whether its target ran with a secret that is now unset.
 - Approval and rollback, rollback monitoring: a deploy step declares what healthy means and for how

@@ -65,7 +65,7 @@ public class RunPersistenceServiceTests
             domain.Versions, domain.Runs, domain.Attempts, domain.Activations, domain.Sequences, domain.BlockedSteps, domain.PendingStarts, domain.EntityVersions, domain.PollTriggers,
             domain.ConfigSnapshotStore, domain.PendingVersions, domain.SecretExpiries, domain.Availability,
             new StorageOptions("test-bucket", Mode: mode), readiness,
-            NullLogger<RunPersistenceService>.Instance, store, domain.Deployments);
+            NullLogger<RunPersistenceService>.Instance, store, domain.Deployments, domain.RollbackBlocks);
         return new Node(domain, service, readiness);
     }
 
@@ -510,6 +510,44 @@ public class RunPersistenceServiceTests
         await Assert.That(disabled.SkippedCount).IsEqualTo(1);
         await Assert.That(disabled.Skipped.Single().Detail).IsEqualTo("abc123");
         await Assert.That(b.Domain.AvailabilityService.History(pipeline.Id).Single().Reason).IsEqualTo("Parked");
+    }
+
+    // Catches: a restart lifting a rollback's block (promotion into the cut resumes by itself) or forgetting that a run
+    // is a rollback run (it would walk the plan instead of rerunning the targets).
+    [Test]
+    public async Task Restart_RestoresARollbackRunAndItsBlock()
+    {
+        var store = new FakeObjectStore();
+        var a = await StartNode(store);
+        var d = a.Domain;
+        var version = d.AddVersion(d.CreatePipeline().Id);
+        var target = d.CreateRun(version);
+        var cut = new Olve.Pipelines.Pipelines.Rollbacks.StageRef(
+            Id.New<Olve.Pipelines.Pipelines.Stages.Stage>(), target.VersionId, target.VersionNumber, "beta", "Beta", ["deploy-beta"]);
+        var info = new Olve.Pipelines.Pipelines.Rollbacks.RollbackInfo(cut,
+        [
+            new(cut.StageId, "beta", "smoke-beta", null, 2, target.Id, target.Number, null, """{"url":"u"}"""),
+            new(cut.StageId, "beta", "deploy-beta", "beta", 2, target.Id, target.Number,
+                Id.New<Olve.Pipelines.Pipelines.Deployments.Deployment>(), """{"image":{"digest":"sha256:1"}}"""),
+        ], [2]);
+        var rollback = d.CreateRun(version) with { Rollback = info };
+        d.Runs.Set(rollback);
+        var block = new Olve.Pipelines.Pipelines.Rollbacks.PipelineRollbackBlock(cut, "oliver", DateTimeOffset.UnixEpoch, rollback.Id, null);
+        d.RollbackBlocks.Set(target.PipelineId, block);
+        await a.Service.StoppingAsync(CancellationToken.None);
+        a.Service.Dispose();
+
+        var b = CreateNode(store);
+        await b.Service.StartingAsync(CancellationToken.None);
+
+        await Assert.That(b.Domain.RollbackBlocks.TryGet(target.PipelineId, out var restored)).IsTrue();
+        // Lists come back as other list types, so they are compared by their items.
+        await Assert.That(restored!.Cut.Steps).IsEquivalentTo(cut.Steps);
+        await Assert.That(restored with { Cut = cut }).IsEqualTo(block);
+        await Assert.That(b.Domain.Runs.TryGet(rollback.Id, out var run)).IsTrue();
+        await Assert.That(run!.Rollback!.Cut with { Steps = cut.Steps }).IsEqualTo(cut);
+        await Assert.That(run.Rollback.Steps).IsEquivalentTo(info.Steps, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(run.Rollback.Reverts).IsEquivalentTo(info.Reverts);
     }
 
     // Catches: step and model versions renumbered after a restart, marking every change wrongly.

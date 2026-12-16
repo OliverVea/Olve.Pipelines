@@ -1,0 +1,196 @@
+import { describe, expect, test } from 'bun:test';
+import type { Pipeline, RollbackPlan } from '@olve/api';
+import { ID, fakeFetch, health, onPath, pl, slice } from './helpers';
+
+const alpha = {
+  id: ID,
+  name: 'alpha',
+  description: null,
+  repo: null,
+  health: health(),
+  stages: [],
+} satisfies Pipeline;
+
+const cut = {
+  id: '22222222-2222-2222-2222-222222222222',
+  systemName: 'beta',
+  displayName: null,
+  versionNumber: 4,
+  steps: ['deploy-beta'],
+};
+
+const plan = (extra: Partial<RollbackPlan> = {}): RollbackPlan => ({
+  cut,
+  build: null,
+  stages: [
+    {
+      stage: { id: cut.id, systemName: 'beta', displayName: null },
+      current: 12,
+      target: 11,
+      reason: null,
+      steps: [],
+    },
+    {
+      stage: {
+        id: '33333333-3333-3333-3333-333333333333',
+        systemName: 'prod',
+        displayName: null,
+      },
+      current: 11,
+      target: null,
+      reason: 'already on #11',
+      steps: [],
+    },
+  ],
+  order: [
+    {
+      step: 'smoke-beta',
+      env: null,
+      current: 12,
+      attempted: null,
+      target: 11,
+      commit: null,
+      problem: null,
+    },
+    {
+      step: 'deploy-beta',
+      env: 'beta',
+      current: 12,
+      attempted: 13,
+      target: 11,
+      commit: 'abcdef0123',
+      problem: null,
+    },
+  ],
+  reverts: [12, 13],
+  candidates: [],
+  refusals: [],
+  blocked: null,
+  ...extra,
+});
+
+function server(p: RollbackPlan, outcome = 'started') {
+  return fakeFetch((req) => {
+    if (onPath(req, '/api/pipelines')) return { body: slice([alpha]) };
+    if (req.path.startsWith(`/api/pipelines/${ID}/rollback/plan`)) return { body: p };
+    if (req.path === `/api/pipelines/${ID}/rollback` && req.method === 'POST')
+      return { body: { outcome, plan: p, run: outcome === 'started' ? 14 : null } };
+    return { status: 404, body: { title: 'not found' } };
+  });
+}
+
+describe('rollback', () => {
+  test('prints the plan, and with --yes executes it with the steps it showed', async () => {
+    const { fetch, requests } = server(plan());
+    const result = await pl(['rollback', 'alpha', '--until-stage', 'beta', '--yes'], {
+      fetch,
+    });
+    expect(result.code).toBe(0);
+    expect(requests.find((r) => r.path.includes('/rollback/plan'))!.path).toBe(
+      `/api/pipelines/${ID}/rollback/plan?untilStage=beta`,
+    );
+    expect(result.stdout).toMatch(/beta\s+#12\s+#11/);
+    expect(result.stdout).toMatch(/prod\s+#11\s+unchanged\s+already on #11/);
+    expect(result.stdout).toMatch(/smoke-beta\s+-\s+#12\s+#11/);
+    expect(result.stdout).toMatch(/deploy-beta\s+beta\s+#12 \(tried #13\)\s+#11\s+abcdef0/);
+    const execute = requests.find((r) => r.method === 'POST')!;
+    expect(execute.body).toEqual({
+      untilStage: 'beta',
+      build: null,
+      steps: [
+        { step: 'smoke-beta', current: 12, target: 11 },
+        { step: 'deploy-beta', current: 12, target: 11 },
+      ],
+    });
+    expect(result.stdout).toContain('Started rollback run alpha#14');
+  });
+
+  test('asks before executing, and a no changes nothing', async () => {
+    const { fetch, requests } = server(plan());
+    const asked: string[] = [];
+    const result = await pl(['rollback', 'alpha', '--until-stage', 'beta'], {
+      fetch,
+      stdinIsTerminal: true,
+      prompt: async (text) => {
+        asked.push(text);
+        return 'n';
+      },
+    });
+    expect(result.code).not.toBe(0);
+    expect(asked[0]).toContain('Block stage beta and roll back?');
+    expect(requests.some((r) => r.method === 'POST')).toBe(false);
+  });
+
+  test('without a terminal or --yes it refuses to execute', async () => {
+    const { fetch, requests } = server(plan());
+    const result = await pl(['rollback', 'alpha', '--until-stage', 'beta'], {
+      fetch,
+      stdinIsTerminal: false,
+    });
+    expect(result.code).not.toBe(0);
+    expect(result.stderr).toContain('--yes');
+    expect(requests.some((r) => r.method === 'POST')).toBe(false);
+  });
+
+  test('a refused plan asks whether to block anyway, and exits 1 after blocking', async () => {
+    const refused = plan({
+      order: [],
+      reverts: [],
+      refusals: ['stage beta has no healthy build older than #12'],
+    });
+    const { fetch } = server(refused, 'refused');
+    const asked: string[] = [];
+    const result = await pl(['rollback', 'alpha', '--until-stage', 'beta'], {
+      fetch,
+      stdinIsTerminal: true,
+      prompt: async (text) => {
+        asked.push(text);
+        return 'y';
+      },
+    });
+    expect(asked[0]).toContain('Block stage beta anyway');
+    expect(result.stdout).toContain('no healthy build older than #12');
+    expect(result.stdout).toContain('blocked until `pl unblock`');
+    expect(result.code).toBe(1);
+  });
+
+  test('the plan names a step that cannot be rerun, and why', async () => {
+    const problem = 'its image \'image\' is a built image tarball, not a registry digest';
+    const refused = plan({
+      order: [
+        {
+          step: 'deploy-beta',
+          env: 'beta',
+          current: 12,
+          attempted: null,
+          target: 11,
+          commit: null,
+          problem,
+        },
+      ],
+      refusals: [`'deploy-beta' can't go back to #11: ${problem}`],
+    });
+    const { fetch, requests } = server(refused, 'refused');
+    const result = await pl(['rollback', 'alpha', '--until-stage', 'beta'], {
+      fetch,
+      stdinIsTerminal: true,
+      prompt: async () => 'n',
+    });
+    expect(result.stdout).toMatch(/deploy-beta\s+beta\s+#12\s+#11\s+-\s+its image 'image' is a built/);
+    expect(result.stdout).toContain('Refused (nothing would be rerun)');
+    expect(requests.some((r) => r.method === 'POST')).toBe(false);
+  });
+
+  test('unblock posts to the pipeline', async () => {
+    const { fetch, requests } = fakeFetch((req) =>
+      onPath(req, '/api/pipelines')
+        ? { body: slice([alpha]) }
+        : { body: { block: null, latest: null } },
+    );
+    const result = await pl(['unblock', 'alpha'], { fetch });
+    expect(result.code).toBe(0);
+    expect(requests.at(-1)!.method).toBe('POST');
+    expect(requests.at(-1)!.path).toBe(`/api/pipelines/${ID}/unblock`);
+    expect(result.stdout).toContain('Unblocked alpha.');
+  });
+});

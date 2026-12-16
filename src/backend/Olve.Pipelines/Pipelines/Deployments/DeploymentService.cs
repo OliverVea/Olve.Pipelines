@@ -77,7 +77,11 @@ public class DeploymentService(
     {
         if (!runs.TryGet(attempt.RunId, out var run))
             return;
-        if (plans.ForRun(run).TryPickProblems(out var problems, out var plan))
+        // A rollback run deploys an older build again: the record is that build's (its plan, commit, stamp and config).
+        var build = run;
+        if (run.Rollback is { } rollback && rollback.TryGetStep(attempt.StepName, out var rollbackStep) && runs.TryGet(rollbackStep.TargetRunId, out var target))
+            build = target;
+        if (plans.ForRun(build).TryPickProblems(out var problems, out var plan))
         {
             logger.LogProblems(LogLevel.Warning, problems,
                 "Could not read the plan of run #{RunNumber} of pipeline '{PipelineName}' ('{PipelineId}') to record a deployment of step '{StepName}'",
@@ -98,13 +102,13 @@ public class DeploymentService(
             attempt.StepName,
             run.Id,
             run.Number,
-            run.VersionStamp,
+            build.VersionStamp,
             attempt.Id,
             attempt.Number,
-            run.VersionId,
-            run.VersionNumber,
-            run.ConfigSnapshot,
-            Deployment.CommitOf(attempt.Input, PushShaOf(run)),
+            build.VersionId,
+            build.VersionNumber,
+            build.ConfigSnapshot,
+            Deployment.CommitOf(attempt.Input, PushShaOf(build)),
             attempt.Input,
             attempt.Output?.Json,
             attempt.Links,
@@ -113,7 +117,9 @@ public class DeploymentService(
             stage.Stage.SystemName,
             stage.Stage.DisplayName,
             outcome,
-            startedAt);
+            startedAt,
+            build.Id == run.Id ? null : build.Id,
+            build.Id == run.Id ? null : build.Number);
         store.Set(deployment);
         if (outcome is DeploymentOutcome.Succeeded)
             logger.LogInformation(

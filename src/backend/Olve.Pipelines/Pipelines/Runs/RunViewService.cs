@@ -44,7 +44,8 @@ public class RunViewService(
         run.SupersededBy is { } s && runs.TryGet(s, out var newer) ? newer.Number : null,
         run.RerunOf is { } r && runs.TryGet(r, out var original) ? original.Number : null,
         run.ConfigSnapshot,
-        run.Trigger.Origin?.PushSha);
+        run.Trigger.Origin?.PushSha,
+        run.Rollback);
 
     public Result<RunDetail> Get(Id<Pipeline> pipelineId, int number)
     {

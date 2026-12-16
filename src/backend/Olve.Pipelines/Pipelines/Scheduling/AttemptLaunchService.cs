@@ -53,7 +53,15 @@ public class AttemptLaunchService(RunService runs, AttemptService attempts, Pipe
             return new NotFoundProblem("Run '{0}' of attempt '{1}' not found.", attempt.RunId, attemptId);
         if (!versions.TryGet(run.VersionId, out var version))
             return new NotFoundProblem("Version {0} of run #{1} not found.", run.VersionNumber, run.Number);
-        if (plans.ForRun(run).TryPickProblems(out var problems, out var plan))
+        // A rollback run's attempt runs the target build's step: its plan (select cases) and config snapshot.
+        var configRun = run;
+        if (run.Rollback is { } rollback && rollback.TryGetStep(attempt.StepName, out var rollbackStep))
+        {
+            if (!runs.TryGet(rollbackStep.TargetRunId, out var target))
+                return new NotFoundProblem("Run #{0}, which rollback run #{1} goes back to, is gone.", rollbackStep.TargetRunNumber, run.Number);
+            configRun = target;
+        }
+        if (plans.ForRun(configRun).TryPickProblems(out var problems, out var plan))
             return problems;
         if (!plan.TryGetUnit(attempt.StepName, out var stage, out var unit))
             return new ResultProblem("Version {0} has no step '{1}'.", run.VersionNumber, attempt.StepName);
@@ -72,7 +80,7 @@ public class AttemptLaunchService(RunService runs, AttemptService attempts, Pipe
         };
 
         return new AttemptLaunchSpec(
-            attempt, run, version, step, ConfigDelivery.WithConfig(input, step, run.Config), attempt.InputHash,
+            attempt, run, version, step, ConfigDelivery.WithConfig(input, step, configRun.Config), attempt.InputHash,
             AttemptFileRefs.Extract(input), environment, version.BinaryKey, StorageLayout.AttemptPrefix(attempt))
         { Cases = stage.Cases, Plan = plan, Cell = unit.Cell };
     }

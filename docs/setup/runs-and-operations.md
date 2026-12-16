@@ -490,5 +490,6 @@ what it would delete. An operator turns it on with `Retention__DryRun=false`; ev
 ## See also
 
 - [Blocking Steps](blocking-steps.md) — hold runs at a step
+- [Rolling Back](rollback.md) — put older builds back into the environments
 - [Binding, Reconcile & Versions](binding-and-reconcile.md) — where versions come from
 - [Troubleshooting](troubleshooting.md)

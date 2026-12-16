@@ -9,7 +9,7 @@ namespace Olve.Pipelines.Jobs;
 /// added, and again when one starts waiting: an attempt that ran its preflight meanwhile was InProgress, not a
 /// contender, when a newer one was added.
 /// </summary>
-public class JobObsoletionService(AttemptService attempts, ILogger<JobObsoletionService> logger)
+public class JobObsoletionService(AttemptService attempts, RunService runs, ILogger<JobObsoletionService> logger)
 {
     public void HandleAttemptAdded(Id<Attempt> attemptId) => Contend(attemptId);
 
@@ -37,8 +37,10 @@ public class JobObsoletionService(AttemptService attempts, ILogger<JobObsoletion
         // each other as superseding (the mutual-supersession cycle that silently wedged the pipeline).
         // The maximum is never obsoleted, so after any burst of concurrent scheduling exactly one
         // runnable attempt survives for the key.
+        // A rollback run's attempt is never superseded: it wins over every other run's (then latest-wins).
         var winner = contenders
-            .OrderByDescending(a => a.RunNumber)
+            .OrderByDescending(a => runs.TryGet(a.RunId, out var r) && r.Rollback is not null)
+            .ThenByDescending(a => a.RunNumber)
             .ThenByDescending(a => a.CreatedAt)
             .ThenByDescending(a => a.Id)
             .First();

@@ -47,7 +47,10 @@ public record PipelineStateSnapshot(
     PipelineBlockedStepsEntry[]? BlockedSteps = null,
     PendingVersionEntry[]? PendingVersions = null,
     PipelineSecretExpiriesEntry[]? SecretExpiries = null,
-    PipelineAvailabilityEntry[]? Availability = null);
+    PipelineAvailabilityEntry[]? Availability = null,
+    PipelineRollbackBlockEntry[]? RollbackBlocks = null);
+
+public record PipelineRollbackBlockEntry(Id<Pipeline> PipelineId, Pipelines.Rollbacks.PipelineRollbackBlock Block);
 
 public record PipelineAvailabilityEntry(Id<Pipeline> PipelineId, PipelineAvailability Availability);
 

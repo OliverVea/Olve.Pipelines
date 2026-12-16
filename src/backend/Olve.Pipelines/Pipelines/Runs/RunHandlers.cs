@@ -200,6 +200,7 @@ public static class RunViews
             SupersededByNumber = r.SupersededByNumber,
             RerunOfNumber = r.RerunOfNumber,
             ConfigSnapshot = r.ConfigSnapshot,
+            Rollback = Rollbacks.RollbackViews.ToApi(r.Rollback),
             VersionId = d.VersionId.Value.Value,
             CommitSha = d.CommitSha,
             Input = JsonFields.ToDictionary(d.Input),

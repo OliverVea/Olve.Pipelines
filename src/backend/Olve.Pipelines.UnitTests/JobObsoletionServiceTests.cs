@@ -86,7 +86,7 @@ public class JobObsoletionServiceTests
             var other = e.After.Id == first.Id ? second.Id : first.Id;
             _ = TestRunDomain.Pick(d.AttemptService.MarkInProgress(other));
         });
-        var service = new JobObsoletionService(d.AttemptService, Microsoft.Extensions.Logging.Abstractions.NullLogger<JobObsoletionService>.Instance);
+        var service = new JobObsoletionService(d.AttemptService, d.RunService, Microsoft.Extensions.Logging.Abstractions.NullLogger<JobObsoletionService>.Instance);
 
         service.HandleAttemptAdded(third.Id);
 

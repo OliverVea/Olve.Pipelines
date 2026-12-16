@@ -60,6 +60,28 @@ public class RunStartService(
     public Result<RunStartOutcome> Start(Id<Pipeline> pipelineId, string inputJson, RunTrigger trigger)
         => StartCore(pipelineId, inputJson, trigger, rerunOf: null);
 
+    /// <summary>
+    /// A rollback run (<see cref="Rollbacks.RollbackService.Execute"/>): pinned to the version, input and config of the
+    /// build the cut stage goes back to. It is explicit (no de-dup), starts on a disabled pipeline or during a drain (an
+    /// incident must still be fixable) and is never superseded.
+    /// </summary>
+    public Result<Run> StartRollback(Id<Pipeline> pipelineId, Rollbacks.RollbackInfo rollback, string? startedBy) => schedulingLock.Run<Result<Run>>(() =>
+    {
+        var first = rollback.Steps.LastOrDefault();
+        if (first is null)
+            return new ResultProblem("A rollback needs at least one step.");
+        if (!runs.TryGet(first.TargetRunId, out var target))
+            return new NotFoundProblem("Run #{0} to roll back to was not found.", first.TargetRunNumber);
+        var trigger = new RunTrigger(RunTriggerKind.Manual, Name: "rollback", StartedBy: startedBy);
+        if (runs.Create(pipelineId, target.VersionId, target.Input, trigger, configSnapshot: target.ConfigSnapshot, config: target.Config, rollback: rollback)
+            .TryPickProblems(out var problems, out var run))
+            return problems;
+        logger.LogInformation("Started rollback run #{RunNumber} ('{RunId}') of pipeline '{PipelineId}' until {Stage}: {Steps}",
+            run.Number, run.Id, pipelineId, rollback.Cut.Name,
+            string.Join(", ", rollback.Steps.Select(s => $"{s.StepName} #{s.CurrentRunNumber} -> #{s.TargetRunNumber}")));
+        return run;
+    });
+
     /// <summary>A new run with the same input as <paramref name="runId"/>, linked via <see cref="Run.RerunOf"/>.
     /// Explicit: bypasses de-dup and supersedes nothing. <paramref name="inputJson"/> replaces the original input
     /// when given (the original re-validated against the version the rerun binds to, defaults filled in).</summary>

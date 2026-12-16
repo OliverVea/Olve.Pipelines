@@ -40,6 +40,8 @@ public class StageScheduler(
     PipelineActivationService activations,
     RunCancellationService cancellation,
     RunSchedulingLock schedulingLock,
+    Rollbacks.RollbackScheduler rollbacks,
+    AttachmentStore<Pipeline, Rollbacks.PipelineRollbackBlock> rollbackBlocks,
     ILogger<StageScheduler> logger)
 {
     public void Advance(Id<Run> runId) => schedulingLock.Advance(runId, () => AdvanceOnce(runId));
@@ -72,6 +74,12 @@ public class StageScheduler(
         if (!runs.TryGet(runId, out var run) || run.Status.IsTerminal())
             return;
 
+        if (run.Rollback is not null)
+        {
+            rollbacks.Advance(run);
+            return;
+        }
+
         if (plans.ForRun(run).TryPickProblems(out var planProblems, out var plan))
         {
             logger.LogProblems(LogLevel.Error, planProblems,
@@ -92,9 +100,13 @@ public class StageScheduler(
         // Runs on any version carry on once a switch is complete; only a cancelling drain stops them.
         var canStartWork = activations.TryGet(run.PipelineId, out var activation) && activation is PipelineActivation.Active;
         var pool = new RunPool(run.Id, input, plan, attempts);
+        var cutIndex = rollbackBlocks.TryGet(run.PipelineId, out var block) ? Rollbacks.RollbackCut.IndexIn(plan, block.Cut) : -1;
 
         foreach (var stage in plan.Stages)
         {
+            if (cutIndex >= 0 && stage.Index >= cutIndex && HoldAtCut(run, stage, pool, block!))
+                return;
+
             var waiting = false;
             string? heldAt = null;
             // Cells of a matrix step share one decision: the same input.
@@ -352,6 +364,37 @@ public class StageScheduler(
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// A blocked cut (<c>pl rollback</c>) holds a run at the first stage at or after it that the run takes and hasn't
+    /// started: nothing is promoted into the cut. Only the newest held run waits: it supersedes older runs held there.
+    /// </summary>
+    /// <returns>True when the run is held.</returns>
+    private bool HoldAtCut(Run run, PlanStage stage, IRunPool pool, Rollbacks.PipelineRollbackBlock block)
+    {
+        var units = stage.Units.Where(u => Decide(stage, u.Step, pool) is not StepDecision.Excluded).ToList();
+        if (units.Count == 0 || units.Any(u => attempts.ListForStep(run.Id, u.Name).Count > 0))
+            return false;
+
+        SetHeldAt(run, units[0].Name);
+        foreach (var older in runs.ListByPipeline(run.PipelineId)
+                     .Where(r => r.Status is RunStatus.Running && r.Rollback is null && r.Number < run.Number && r.HeldAt is not null)
+                     .Where(r => HeldAtCut(r, block.Cut)))
+        {
+            logger.LogInformation("Run #{RunNumber} ('{RunId}') held at the cut is superseded by run #{NewerRunNumber}, held there too",
+                older.Number, older.Id, run.Number);
+            LogIfFailed(runs.Supersede(older.Id, run.Id), older, "supersede");
+        }
+        return true;
+    }
+
+    private bool HeldAtCut(Run run, Rollbacks.StageRef cut)
+    {
+        if (plans.ForRun(run).TryPickProblems(out _, out var plan))
+            return false;
+        var index = Rollbacks.RollbackCut.IndexIn(plan, cut);
+        return index >= 0 && plan.TryGetUnit(run.HeldAt!, out var stage, out _) && stage.Index >= index;
     }
 
     private void SetHeldAt(Run run, string? heldAt)

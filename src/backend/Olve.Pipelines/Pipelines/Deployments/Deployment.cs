@@ -26,6 +26,8 @@ namespace Olve.Pipelines.Pipelines.Deployments;
 /// recorded) is <see cref="DeploymentOutcome.Succeeded"/>.</param>
 /// <param name="StartedAt">When the attempt started deploying; null on records from before attempts were recorded.</param>
 /// <param name="DeployedAt">When the attempt finished; while it is deploying, when it started.</param>
+/// <param name="BuildRunId">On a rollback run's deployment: the run whose build it deployed again (null = its own run's build).</param>
+/// <param name="BuildRunNumber">That run's number.</param>
 public record Deployment(
     Id<Deployment> Id,
     Id<Pipeline> PipelineId,
@@ -48,7 +50,9 @@ public record Deployment(
     string? StageName = null,
     string? StageDisplayName = null,
     DeploymentOutcome? Outcome = null,
-    DateTimeOffset? StartedAt = null) : IHasId<Id<Deployment>>
+    DateTimeOffset? StartedAt = null,
+    Id<Run>? BuildRunId = null,
+    int? BuildRunNumber = null) : IHasId<Id<Deployment>>
 {
     /// <summary><see cref="Outcome"/>, a missing one read as succeeded.</summary>
     [JsonIgnore]
@@ -57,6 +61,17 @@ public record Deployment(
     /// <summary>The environment got this build.</summary>
     [JsonIgnore]
     public bool Succeeded => EffectiveOutcome is DeploymentOutcome.Succeeded;
+
+    /// <summary>The build deployed: the run that built it (for a rollback, the target run, not the rollback run).</summary>
+    [JsonIgnore]
+    public int Build => BuildRunNumber ?? RunNumber;
+
+    [JsonIgnore]
+    public Id<Run> BuildRun => BuildRunId ?? RunId;
+
+    /// <summary>A rollback run redeployed an older build.</summary>
+    [JsonIgnore]
+    public bool IsRollback => BuildRunId is not null;
 
     public static Id<Deployment> IdOf(Id<Attempt> attempt) => new(attempt.Value);
 

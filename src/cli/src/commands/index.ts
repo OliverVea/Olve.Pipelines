@@ -9,6 +9,7 @@ import { envCommands } from './env';
 import { loginCommand } from './login';
 import { pipelineCommands } from './pipeline';
 import { profileCommands } from './profile';
+import { rollbackCommands } from './rollback';
 import { runCommands } from './run';
 import { secretCommands } from './secret';
 import { stepCommands } from './step';
@@ -26,6 +27,7 @@ export const commands: readonly Command[] = [
   ...stepCommands,
   ...attemptCommands,
   ...envCommands,
+  ...rollbackCommands,
   ...ciCommands,
   watchCommand,
   ...secretCommands,

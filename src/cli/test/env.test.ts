@@ -57,7 +57,9 @@ describe('env', () => {
     const { fetch, requests } = fakeFetch((req) =>
       onPath(req, '/api/pipelines')
         ? { body: slice([alpha]) }
-        : {
+        : onPath(req, '/api/rollback-blocks')
+          ? { body: slice([]) }
+          : {
             body: envSlice([
               deployment('beta', 12, { stageName: 'beta', stageDisplayName: 'Beta' }),
               deployment('prod', 11),
@@ -66,7 +68,13 @@ describe('env', () => {
     );
     const result = await pl(['env', 'list', '--pipeline', 'alpha'], { fetch });
     expect(result.code).toBe(0);
-    expect(requests.at(-1)!.path).toBe(`/api/environments?pipelineId=${ID}&view=summary`);
+    expect(requests.map((r) => r.path)).toContain(
+      `/api/environments?pipelineId=${ID}&view=summary`,
+    );
+    expect(requests.map((r) => r.path)).toContain(
+      `/api/rollback-blocks?pipelineId=${ID}&offset=0&limit=500`,
+    );
+    expect(result.stdout).not.toContain('Blocked');
     expect(result.stdout).toContain('PIPELINE');
     expect(result.stdout).toMatch(
       /alpha\s+beta\s+Beta \(beta\)\s+deploy-beta\s+ok\s+#12@1\s+2026\.12\.12\.12\s+0123456\s+2026\.12\.12\.12/,
@@ -120,6 +128,37 @@ describe('env', () => {
     expect(result.stdout).toMatch(/#12@1.*cancelled/);
     // A record from before attempts were recorded succeeded.
     expect(result.stdout).toMatch(/#9@1.*succeeded/);
+  });
+
+  test('list shows the cuts a rollback blocked, below the table', async () => {
+    const { fetch } = fakeFetch((req) =>
+      onPath(req, '/api/rollback-blocks')
+        ? {
+            body: slice([
+              {
+                id: ID,
+                pipelineId: ID,
+                pipeline: 'alpha',
+                cut: {
+                  id: '22222222-2222-2222-2222-222222222222',
+                  systemName: 'beta',
+                  displayName: 'Beta',
+                  versionNumber: 4,
+                  steps: ['deploy-beta'],
+                },
+                by: 'oliver',
+                since: '2026-12-12T11:00:00Z',
+                refusal: null,
+                run: 14,
+              },
+            ]),
+          }
+        : { body: envSlice([deployment('beta', 12)]) },
+    );
+    const result = await pl(['env', 'list'], { fetch });
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain('Blocked');
+    expect(result.stdout).toMatch(/alpha\s+Beta \(beta\)\s+\S+\s+\S+\s+oliver\s+#14/);
   });
 
   test('list says when nothing is deployed', async () => {

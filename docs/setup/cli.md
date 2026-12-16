@@ -102,7 +102,7 @@ pl env history <pipeline> <env> [--limit <n>] [--offset <n>] [--all] [--full]   
                                                        # --json leaves out each record's input and output (they can be hundreds of KB); --full includes them
 
 # rolling back (see rollback.md): <stage> is a stage's systemName
-pl rollback <pipeline> --until-stage <stage> [--build <run>] [--yes]   # prints the plan, asks, then blocks the stage and reruns every step from it to the last with an older build's input
+pl rollback <pipeline> --until-stage <stage> [--build <run>] [--yes|--dry-run]   # prints the plan, asks, then blocks the stage and reruns every step from it to the last with an older build's input
 pl rollback <pipeline> [--continue]                    # the block and the newest rollback run; --continue resumes a failed one
 pl unblock <pipeline>                                  # lift the block: the newest held run goes on
 

@@ -41,6 +41,43 @@ function fakes(result: { exitCode: number; output: string }) {
 describe('publish-sdk', () => {
   process.env.NPM_TOKEN = 'token';
 
+  test('a rollback moves the prerelease dist-tag back to the target, publishing nothing', async () => {
+    const f = fakes({ exitCode: 0, output: '' });
+    const calls: { url: string; method?: string; body?: unknown }[] = [];
+    f.ctx.http = {
+      fetch: async (url: string, init?: RequestInit) => {
+        calls.push({ url, method: init?.method, body: init?.body });
+        return new Response('', { status: 200 });
+      },
+    } as unknown as Ctx['http'];
+    const target = { name: '@olivervea/pipelines', version: '2.0.0-beta.7' };
+    const r = await testHandler(
+      publishSdk,
+      { pkg },
+      {
+        ctx: f.ctx,
+        config: publish({ enabled: true }),
+        rollback: {
+          target: { run: 7, version: '2026.12.16.7', output: target },
+          current: {
+            run: 9,
+            version: '2026.12.16.9',
+            output: { ...target, version: '2.0.0-beta.9' },
+          },
+        },
+      },
+    );
+    expect(r).toMatchObject({ status: 'succeeded', output: target });
+    expect(f.commands).toEqual([]);
+    expect(calls).toEqual([
+      {
+        url: 'https://registry.npmjs.org/-/package/@olivervea%2fpipelines/dist-tags/next',
+        method: 'PUT',
+        body: '"2.0.0-beta.7"',
+      },
+    ]);
+  });
+
   test('publishes the packed tarball under the prerelease tag', async () => {
     const f = fakes({ exitCode: 0, output: '+ @olivervea/pipelines@2.0.0-beta.9\n' });
     const r = await testHandler(

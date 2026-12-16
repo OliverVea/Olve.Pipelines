@@ -103,6 +103,49 @@ export async function githubRelease(
   return release.html_url;
 }
 
+/**
+ * Makes the existing GitHub release `tag` the repository's latest release again (a rollback of a release), without
+ * creating or changing anything else. Fails when the release is gone: a rollback can't bring it back.
+ */
+export async function markLatestRelease(
+  ctx: Pick<Ctx, 'http' | 'log'>,
+  o: { apiUrl: string; repo: string; token: string; tag: string },
+): Promise<string> {
+  const api = `${o.apiUrl.replace(/\/+$/, '')}/repos/${o.repo}/releases`;
+  const headers = {
+    authorization: `Bearer ${o.token}`,
+    accept: 'application/vnd.github+json',
+    'x-github-api-version': '2022-11-28',
+  };
+  const found = await ctx.http.fetch(`${api}/tags/${encodeURIComponent(o.tag)}`, {
+    headers,
+  });
+  if (found.status === 404)
+    throw new Error(
+      `GitHub release ${o.tag} is gone: a rollback can't make it the latest again`,
+    );
+  if (!found.ok)
+    throw new Error(
+      `GitHub release lookup of ${o.tag} failed: HTTP ${found.status} ${(await found.text()).slice(0, 200)}`,
+    );
+  const release = (await found.json()) as Release;
+  const res = await ctx.http.fetch(`${api}/${release.id}`, {
+    method: 'PATCH',
+    headers: { ...headers, 'content-type': 'application/json' },
+    body: JSON.stringify({ make_latest: 'true' }),
+  });
+  if (!res.ok)
+    throw new Error(
+      `making GitHub release ${o.tag} the latest failed: HTTP ${res.status} ${(await res.text()).slice(0, 300)}`,
+    );
+  await res.body?.cancel().catch(() => {});
+  ctx.log('GitHub release is the latest again', {
+    release: o.tag,
+    url: release.html_url,
+  });
+  return release.html_url;
+}
+
 interface Commit {
   sha: string;
   html_url: string;

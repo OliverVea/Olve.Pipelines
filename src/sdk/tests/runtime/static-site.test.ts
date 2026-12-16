@@ -862,13 +862,13 @@ describe('steps.staticSite: environments', () => {
     };
   };
 
-  test("env on deploy and pages is the step's environment in the manifest, so its attempts are recorded", () => {
+  test('env on deploy and pages is accepted, deprecated and ignored: it never reaches the manifest', () => {
     const m = manifest({ deploy: 'beta', pages: 'prod' });
-    expect(m.deploys.map((d: any) => [d.kind, d.env])).toEqual([
-      ['helmDeployOverSsh', 'beta'],
-      ['helmDeployInCluster', 'beta'],
+    expect(m.deploys.map((d: any) => d.kind)).toEqual([
+      'helmDeployOverSsh',
+      'helmDeployInCluster',
     ]);
-    expect([m.pages.kind, m.pages.env]).toEqual(['pagesDeploy', 'prod']);
+    for (const d of [...m.deploys, m.pages]) expect('env' in d).toBe(false);
   });
 
   test('without env the steps declare none', () => {

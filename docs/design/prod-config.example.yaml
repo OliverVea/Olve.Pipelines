@@ -74,6 +74,6 @@ publish:
   npm:
     enabled: true                   # needs NPM_TOKEN
     prereleaseTag: next
-    releaseTag: beta                # the SDK is a 2.0 beta: promote moves `beta`, as publishing did
+    releaseTag: [beta, latest]      # the SDK is a 2.0 beta: promote moves `beta`, and `latest` so a plain install gets it too
   cli:
     enabled: true

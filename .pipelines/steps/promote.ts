@@ -66,12 +66,9 @@ async function promoteTo(
   else {
     const token = process.env.NPM_TOKEN?.trim();
     if (!token) throw new Error('NPM_TOKEN is not set');
-    await npmDistTag(ctx, {
-      name: sdk.name,
-      version: sdk.version,
-      tag: publish.npm.releaseTag,
-      token,
-    });
+    const tags = [publish.npm.releaseTag].flat();
+    for (const tag of tags)
+      await npmDistTag(ctx, { name: sdk.name, version: sdk.version, tag, token });
   }
 
   const github = publish.cli.github;

@@ -234,6 +234,35 @@ public class RollbackTests
         await Assert.That(plan.Refusals).IsEmpty();
     }
 
+    // Catches: a rollback moving a stage forward. Prod was rolled back from #b to #a; a newer deploy then didn't finish;
+    // the next rollback took #b (healthy, older than the attempt) instead of what prod last ran successfully, #a.
+    [Test]
+    public async Task ARollback_NeverMovesAStageForward_AfterADeployThatDidNotFinish()
+    {
+        var s = Scenario();
+        var a = Deployed(s);
+        var b = Deployed(s);
+        var first = ((RollbackOutcome.Started)Execute(s, Plan(s, "prod"), "prod")).Run;
+        s.Succeed(first, "summary");
+        s.Succeed(first, "deploy-prod");
+        TestRunDomain.Pick(s.D.Rollbacks.Unblock(s.Pipeline.Id, "tester"));
+        var c = s.Start(SchedulerScenario.Input("prod", publishCli: false, sha: SchedulerScenario.OtherSha));
+        s.SucceedThroughDeployBeta(c);
+        s.Fail(c, "deploy-prod");
+
+        var plan = Plan(s, "prod");
+
+        var prod = plan.Steps.Single(p => p.Step == "deploy-prod");
+        await Assert.That((prod.Current, prod.Attempted, prod.Target)).IsEqualTo((a.Number, (int?)c.Number, (int?)a.Number));
+        await Assert.That(plan.Steps.Any(p => p.Target == b.Number)).IsFalse();
+        await Assert.That(plan.Refusals).IsEmpty();
+
+        // --build may still pick a newer healthy build.
+        var toB = Plan(s, "prod", build: b.Number);
+        await Assert.That(toB.Refusals).IsEmpty();
+        await Assert.That(toB.Steps.Single(p => p.Step == "deploy-prod").Target).IsEqualTo(b.Number);
+    }
+
     // Catches: a rollback run taken as a build, refused with a false reason instead of named as a rollback run.
     [Test]
     public async Task ARollbackRun_IsNoBuild()

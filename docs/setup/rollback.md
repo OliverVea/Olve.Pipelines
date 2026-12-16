@@ -113,6 +113,8 @@ failed step.
 While the cut is blocked, nothing gets into it or a later stage another way either: `pl step rerun`
 of a step there is refused, and a run reopened by a rerun or `pl run continue` is held before it
 starts anything there. A rollback run itself is resumed only with `pl rollback --continue`.
+A run whose pipeline version has no such stage (it was removed or reshaped) is held at its start:
+a version change never lifts the block.
 
 `pl rollback <pipeline> --until-stage <stage> --dry-run` prints the plan (with `--json`, its JSON)
 and changes nothing.

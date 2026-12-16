@@ -204,6 +204,37 @@ describe('rollback', () => {
     expect(result.stdout).toContain('secret REGISTRY_PASSWORD is not set');
   });
 
+  test('--dry-run prints the plan and changes nothing; a missing --until-stage value is a usage error', async () => {
+    const { fetch, requests } = server(plan());
+    const dry = await pl(
+      ['rollback', 'alpha', '--until-stage', 'beta', '--dry-run', '--json'],
+      {
+        fetch,
+        stdinIsTerminal: false,
+      },
+    );
+    expect(dry.code).toBe(0);
+    expect(JSON.parse(dry.stdout).order).toHaveLength(2);
+    expect(requests.some((r) => r.method === 'POST')).toBe(false);
+    const swallowed = await pl(
+      ['rollback', 'alpha', '--until-stage', '--profile', 'beta'],
+      {
+        fetch,
+      },
+    );
+    expect(swallowed.code).toBe(2);
+    expect(swallowed.stderr).toContain("Option '--until-stage' requires a value.");
+    const empty = await pl(['rollback', 'alpha', '--until-stage', ''], { fetch });
+    expect(empty.code).toBe(2);
+    const decimal = await pl(
+      ['rollback', 'alpha', '--until-stage', 'beta', '--build', '2.0'],
+      {
+        fetch,
+      },
+    );
+    expect(decimal.code).toBe(2);
+  });
+
   test('unblock posts to the pipeline', async () => {
     const { fetch, requests } = fakeFetch((req) =>
       onPath(req, '/api/pipelines')

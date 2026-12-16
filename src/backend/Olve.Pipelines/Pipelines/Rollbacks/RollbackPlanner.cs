@@ -28,9 +28,9 @@ public sealed record RollbackPlan(
     public IReadOnlyList<PlannedStep> Steps =>
         [.. Stages.Where(s => s.Target is not null).Reverse().SelectMany(s => s.Steps.Where(p => p.Target is not null))];
 
-    /// <summary>The builds the rollback reverts: what the changed steps ran last, and any newer attempt.</summary>
+    /// <summary>The builds the rollback reverts: what the changed steps ran last, and any newer attempt (not the target itself).</summary>
     public IReadOnlyList<int> Reverts =>
-        [.. Steps.SelectMany(s => s.Attempted is { } a ? new[] { s.Current, a } : [s.Current]).Where(b => b > 0).Distinct().Order()];
+        [.. Steps.SelectMany(s => (s.Attempted is { } a ? new[] { s.Current, a } : [s.Current]).Where(b => b > 0 && b != s.Target)).Distinct().Order()];
 
     /// <summary>The plan the cut was resolved in, and the cut's index in it.</summary>
     public RunPlan? Reference { get; init; }
@@ -132,8 +132,13 @@ public class RollbackPlanner(
             return ValidationProblem.ForField("untilStage", "Version {0} has no stage '{1}' (a stage's systemName or id).", refVersion.Number, untilStage);
         var cut = StageRef.Of(cutStage.Stage, refVersion, cutStage.Steps.Select(s => s.Name));
 
-        if (build is { } b && !runs.TryGetByNumber(pipelineId, b, out _))
-            return ValidationProblem.ForField("build", "Run #{0} not found.", b);
+        if (build is { } b)
+        {
+            if (!runs.TryGetByNumber(pipelineId, b, out var buildRun))
+                return ValidationProblem.ForField("build", "Run #{0} not found.", b);
+            if (buildRun.Rollback is not null)
+                return ValidationProblem.ForField("build", "Run #{0} is a rollback run, not a build: name the build it went back to.", b);
+        }
 
         var pipelineRuns = runs.ListByPipeline(pipelineId);
         var refusals = new List<string>();

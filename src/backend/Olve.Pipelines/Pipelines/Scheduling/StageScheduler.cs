@@ -141,6 +141,15 @@ public class StageScheduler(
                     continue;
                 }
 
+                // A run that already started a stage at or after a blocked cut (reopened by a rerun) starts nothing
+                // more there: nothing is promoted into the cut until `pl unblock`.
+                if (decision is StepDecision.Schedule && cutIndex >= 0 && stage.Index >= cutIndex && run.Rollback is null)
+                {
+                    heldAt ??= unit.Name;
+                    waiting = true;
+                    continue;
+                }
+
                 if (!canStartWork)
                 {
                     waiting = true;

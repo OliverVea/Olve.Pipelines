@@ -7,7 +7,11 @@ import {
   parseArgs,
   unknownOptions,
 } from './args';
-import { OlveSessionError, sessionPath, sessionToken } from '../../olve/src/session';
+import {
+  OlveSessionError,
+  sessionPath,
+  sessionToken,
+} from '@olivervea/olve-session/session';
 import { createApi, NotAuthenticatedError } from './api';
 import { commands as defaultCommands } from './commands';
 import { CliError, ExitCode, UsageError, describe, isClosedPipe } from './errors';

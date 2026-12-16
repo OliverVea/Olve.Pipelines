@@ -19,8 +19,8 @@ import {
   noteAudience,
   OlveSessionError,
   sessionPath,
-} from '../../../olve/src/session';
-import { signIn } from '../../../olve/src/signin';
+} from '@olivervea/olve-session/session';
+import { signIn } from '@olivervea/olve-session/signin';
 import { renderQr } from '../auth/terminal-qr';
 import { CliError, ExitCode } from '../errors';
 import { saveProfile, type LoginFlow } from '../profiles';

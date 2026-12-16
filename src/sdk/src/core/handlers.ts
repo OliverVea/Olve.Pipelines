@@ -72,7 +72,10 @@ export interface RollbackBuild<S extends AnyStep> {
 export interface RollbackContext<S extends AnyStep> {
   /** The build the rollback goes back to. Its recorded input is the action's `input`. */
   readonly target: RollbackBuild<S>;
-  /** The build the step ran last; undefined when it never succeeded (only an attempt that did not). */
+  /**
+   * The build the step last succeeded with, which is not always the newest it tried: a newer attempt that failed or was
+   * cancelled partway left no output and isn't it. Undefined when the step never succeeded.
+   */
   readonly current: RollbackBuild<S> | undefined;
 }
 

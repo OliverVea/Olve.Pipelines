@@ -185,11 +185,12 @@ public class StageScheduler(
     /// The newest run that already started <paramref name="stepName"/> although it is newer than
     /// <paramref name="run"/>: running the step now would put older work after newer work (e.g. deploy
     /// an older build over a newer one). Attempts from before an explicit resume of <paramref name="run"/>
-    /// don't count: the operator asked for this run to go on.
+    /// don't count: the operator asked for this run to go on. A rollback run never overtakes: it deploys an older
+    /// build, and a run held at its cut goes on after <c>pl unblock</c>.
     /// </summary>
     private Run? OvertakenBy(Run run, string stepName) =>
         runs.ListByPipeline(run.PipelineId)
-            .Where(r => r.Number > run.Number)
+            .Where(r => r.Number > run.Number && r.Rollback is null)
             .Where(r => attempts.ListForStep(r.Id, stepName)
                 .Any(a => TookStep(a) && !(run.ResumedAt is { } resumed && a.CreatedAt < resumed)))
             .MaxBy(r => r.Number);

@@ -110,6 +110,38 @@ describe('rollback', () => {
     expect(result.stdout).toContain('Started rollback run alpha#14');
   });
 
+  // Catches: the CLI saying a later cut is blocked when the block stayed at an earlier stage.
+  test('names the stage that stays blocked: an earlier block, not a later one', async () => {
+    const block = (stage: { id: string; systemName: string }) => ({
+      id: ID,
+      pipelineId: ID,
+      pipeline: 'alpha',
+      cut: { ...stage, displayName: null, versionNumber: 4, steps: [] },
+      by: null,
+      since: '2026-12-16T00:00:00Z',
+      run: null,
+      refusal: null,
+    });
+    const earlier = block({
+      id: '11111111-1111-1111-1111-111111111111',
+      systemName: 'build',
+    });
+    const later = block({
+      id: '33333333-3333-3333-3333-333333333333',
+      systemName: 'prod',
+    });
+    for (const [blocked, stage] of [
+      [earlier, 'build'],
+      [later, 'beta'],
+    ] as const) {
+      const { fetch } = server(plan({ blocked } as Partial<RollbackPlan>));
+      const result = await pl(['rollback', 'alpha', '--until-stage', 'beta', '--yes'], {
+        fetch,
+      });
+      expect(result.stdout).toContain(`stage ${stage} is blocked until \`pl unblock\``);
+    }
+  });
+
   test('asks before executing, and a no changes nothing', async () => {
     const { fetch, requests } = server(plan());
     const asked: string[] = [];

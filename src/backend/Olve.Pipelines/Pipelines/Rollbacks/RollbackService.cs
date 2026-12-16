@@ -69,6 +69,9 @@ public class RollbackService(
             {
                 if (!plan.CutsBefore(running.Rollback!.Cut))
                 {
+                    // A refused plan doesn't join: what it asked for (a --build, say) is not what the running one does.
+                    if (plan.Refusals.Count > 0)
+                        return new RollbackOutcome.Refused(plan);
                     logger.LogInformation("Rollback of pipeline '{PipelineId}' until {Stage} joins running rollback run #{RunNumber}",
                         pipelineId, plan.Cut.Name, running.Number);
                     return new RollbackOutcome.Joined(plan, running);
@@ -79,7 +82,10 @@ public class RollbackService(
                     return cancelProblems;
             }
 
-            var block = new PipelineRollbackBlock(plan.Cut, by, time.GetUtcNow());
+            // A block lifts only by hand: a later cut leaves an earlier block where it is.
+            var block = blocks.TryGet(pipelineId, out var existing) && !MovesBlockEarlier(plan, existing.Cut)
+                ? existing with { Refusal = null }
+                : new PipelineRollbackBlock(plan.Cut, by, time.GetUtcNow());
             if (plan.Refusals.Count > 0)
             {
                 blocks.Set(pipelineId, block with { Refusal = string.Join("; ", plan.Refusals) });
@@ -133,7 +139,8 @@ public class RollbackService(
             return new ConflictProblem("Rollback run #{0} is {1}; only a failed or cancelled rollback continues.", latest.Number, latest.Status);
 
         var cut = latest.Rollback!.Cut;
-        if (!blocks.TryGet(pipelineId, out var block) || block.Cut.StageId != cut.StageId)
+        // A standing block is never later than the newest rollback's cut (a later cut leaves it where it is), so it stays.
+        if (!blocks.TryGet(pipelineId, out var block))
             blocks.Set(pipelineId, new PipelineRollbackBlock(cut, by, time.GetUtcNow(), latest.Id));
         else if (block.RollbackRunId != latest.Id)
             blocks.Set(pipelineId, block with { RollbackRunId = latest.Id, Refusal = null });
@@ -166,6 +173,11 @@ public class RollbackService(
 
     public IReadOnlyList<(Id<Pipeline> PipelineId, PipelineRollbackBlock Block)> Blocks() =>
         [.. blocks.GetAll().Select(kv => (kv.Key, kv.Value))];
+
+    /// <summary>The plan's cut is earlier than <paramref name="blocked"/>; a blocked cut the plan can't place counts as earlier.</summary>
+    private static bool MovesBlockEarlier(RollbackPlan plan, StageRef blocked) =>
+        plan.Cut.StageId != blocked.StageId && plan.Reference is { } reference
+        && RollbackCut.IndexIn(reference, blocked) is var index and >= 0 && plan.CutIndex < index;
 
     private Run? RunningRollback(Id<Pipeline> pipelineId) =>
         runs.ListByPipeline(pipelineId).Where(r => r.Rollback is not null && r.Status is RunStatus.Running).MaxBy(r => r.Number);

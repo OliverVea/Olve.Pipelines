@@ -85,9 +85,11 @@ export const publishSdk = implement(
 - The action gets the **target build's recorded input** (as a rerun would), a `rollback` context
   and the handler's ctx: the step's image, declared secrets and the target build's config snapshot.
 - `rollback.target` is `{ run, version, output }` of the build it goes back to; `rollback.current`
-  is the same for the build the step ran last, or undefined when it never succeeded there. Each
-  `output` is the step's recorded output (typed as its output model), undefined when it had none.
-  File references in them can be fetched with `ctx.files.fetch`.
+  is the same for the build the step last succeeded with, or undefined when it never succeeded. A
+  newer attempt that failed or was cancelled partway isn't it (it left no output), so an action
+  can't tell from it what such an attempt changed. Each `output` is the step's recorded output
+  (typed as its output model), undefined when it had none. File references in them can be fetched
+  with `ctx.files.fetch`.
 - It returns the step's output for the rollback run, or nothing to record the target's output. A
   deploy step rolled back by its action is recorded in `pl env` as the target build, like a rerun.
 - **Throwing fails the rollback there**, and the cut stays blocked: that is how an action refuses
@@ -153,7 +155,10 @@ nothing is rerun: run `pl rollback` again for a fresh plan.
 ## One rollback at a time
 
 A pipeline has one block. A second `pl rollback` with the same cut or a later one **joins** the
-running rollback; one with an earlier cut takes it over (the running one is cancelled).
+running rollback (unless its plan refuses: it then says why and exits 1); one with an earlier cut
+takes it over (the running one is cancelled). A rollback never moves the block to a later stage:
+once no rollback runs, one with a later cut starts, and the block stays at the earlier cut until
+`pl unblock`.
 
 If a step fails, the rollback run fails there, the cut stays blocked and `pl rollback <pipeline>`
 shows each step's status. Fix the cause, then `pl rollback <pipeline> --continue` resumes from the

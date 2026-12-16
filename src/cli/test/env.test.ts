@@ -60,11 +60,11 @@ describe('env', () => {
         : onPath(req, '/api/rollback-blocks')
           ? { body: slice([]) }
           : {
-            body: envSlice([
-              deployment('beta', 12, { stageName: 'beta', stageDisplayName: 'Beta' }),
-              deployment('prod', 11),
-            ]),
-          },
+              body: envSlice([
+                deployment('beta', 12, { stageName: 'beta', stageDisplayName: 'Beta' }),
+                deployment('prod', 11),
+              ]),
+            },
     );
     const result = await pl(['env', 'list', '--pipeline', 'alpha'], { fetch });
     expect(result.code).toBe(0);

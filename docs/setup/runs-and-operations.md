@@ -303,9 +303,8 @@ gives the whole report (`GET …/reliability`).
 Every list the API answers is paged by offset: the request takes `offset` (default 0) and `limit`, and
 the answer is a slice `{ items, offset, limit, totalCount }`. A bad `offset` or `limit` (not an
 integer, negative, a `limit` under 1 or over the list's maximum) is a 400 naming the field and its
-range. In the OpenAPI document each paged operation carries `x-olve-paged` with its limits. Each list
-has a fixed order on fields that never change, ties broken by id, so a page holds the same items until
-the list itself changes; every item has an `id`.
+range. Each list has a fixed order on fields that never change, ties broken by id, so a page holds the
+same items until the list itself changes; every item has an `id`.
 
 | List | Order | Default / max `limit` |
 |---|---|---|

@@ -105,8 +105,10 @@ export const publishSdk = implement(
 
 ## Which build each stage goes back to
 
-- Each stage from the cut on goes to the **newest build healthy there** that is older than the
-  newest build that ran there.
+- A rollback **never moves a stage forward** unless you pick a build with `--build`. Each stage
+  from the cut on goes to the **newest build healthy there** that is older than the build it runs
+  now; when its last deploy did not finish (below), it goes back to the build it last ran
+  successfully instead. With neither, the plan refuses and lists the builds to pick with `--build`.
 - A build is **healthy** in a stage when its run took the stage, every step of the stage succeeded
   (a step a handler skipped did not), and each deploy step there applied: it has a successful
   deployment. What happened later in that run does not count: a build whose tests in a later stage
@@ -115,10 +117,12 @@ export const publishSdk = implement(
   earlier stage's target, or an older build, stays as it is and shows as `unchanged`.
 - A deploy whose newest attempt **did not succeed** (it failed, was cancelled or lost, or is still
   running: the environment's state in `pl env list` is `unknown` or `deploying`) may have left
-  part of that build behind. Its stage counts that build as what it runs (NOW shows
-  `#41 (tried #42)`), and the step is deployed again even when its last good build is the target.
+  part of that build behind. NOW shows `#41 (tried #42)`, the stage goes back to #41 (even when a
+  rollback had put it there and builds between #41 and #42 are healthy), and the step is deployed
+  again.
 - `--build <run>` uses one build for every stage that runs a newer one; it must have been healthy
-  in each. The plan lists the other builds the cut stage could go back to.
+  in each. It may be newer than the default target; a stage that already runs it, or an older
+  build, stays as it is. The plan lists the other builds the cut stage could go back to.
 - Only builds of the **same pipeline version** as the one the stage runs now are targets: a
   rollback never redeploys a build whose pipeline definition differs.
 

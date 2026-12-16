@@ -112,8 +112,8 @@ public sealed record RollbackCandidate(int Run, string VersionStamp, string? Com
 /// with, on that build's pinned version and config snapshot. No step is left out.</item>
 /// <item><b>Target per stage.</b> Each stage goes to the newest build healthy there that is older than what it ran last,
 /// and never newer than the target of an earlier stage. A stage already on that bound, or older, stays as it is, unless a
-/// deploy there did not finish (its environment's state is unknown or deploying). <c>--build</c> uses one build for every
-/// stage that runs a newer one.</item>
+/// deploy there did not finish (its environment's state is unknown or deploying): that stage goes back to the build it last
+/// ran successfully, never forward. <c>--build</c> uses one build for every stage that runs a newer one.</item>
 /// <item><b>Healthy</b> (until checks exist): in that run every step of the stage succeeded, and each deploy step there
 /// applied (a successful deployment record). Whatever happened later in that run does not matter.</item>
 /// <item><b>Refusals</b> (nothing changes): no healthy target; the target's run, version or config snapshot is gone;
@@ -185,6 +185,12 @@ public class RollbackPlanner(
                 target = chosen;
                 if (!runs.TryGetByNumber(pipelineId, chosen, out var chosenRun) || !Healthy(chosenRun, cut, stage))
                     refusals.Add($"build #{chosen} was never healthy in stage {Label(stage.Stage)}");
+            }
+            else if (unsettled && ran.Max(r => r.Current) is var settled and > 0 && (bound is not { } cap || settled <= cap))
+            {
+                // A deploy that didn't finish goes back to what the stage last ran successfully, never forward to a
+                // newer build that happens to be older than the attempt.
+                target = settled;
             }
             else
             {

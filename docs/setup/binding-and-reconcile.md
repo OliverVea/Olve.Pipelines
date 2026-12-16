@@ -143,7 +143,7 @@ warning saying so until a status gets through.
 ### The merge queue
 
 A pull request enters the pipeline's merge queue with `POST /api/pipelines/{id}/ci/queue` (`{pull}`)
-or when GitHub auto-merge is turned on for it; `GET …/ci/queue` lists it, and `DELETE …/ci/queue/{pull}`
+when GitHub auto-merge is turned on for it, or when it gets the label `olve-queue`; `GET …/ci/queue` lists it, and `DELETE …/ci/queue/{pull}`
 takes one out. A draft, a pull request GitHub can't merge, one from a fork, by an author not in `Ci:Authors` or into another branch, and
 any pull request of a pipeline that declares no CI are refused.
 
@@ -158,13 +158,16 @@ tested again on the new head; the branch moving while a batch is tested supersed
 way. When a batch fails, a single pull request leaves the queue with `olve/merge-queue` failure
 naming the failed step ("Removed: test failed"); a larger batch is split in halves, until the one that
 breaks it is found. A push to a queued pull request, closing it, retargeting it, turning it back into a
-draft or turning off the auto-merge that queued it takes it out too, and cancels a run testing it.
-While auto-merge is on, a new head (a fix pushed after a failure, or the push that took it out),
+draft or turning off the auto-merge or removing the label that queued it (with neither left) takes it
+out too, and cancels a run testing it. While auto-merge is on or the label is there, a new head (a fix pushed after a failure, or the push that took it out),
 leaving draft or reopening puts the pull request back in; one removed at the same head stays out.
 
 So that only the queue merges into the branch, require the status check **`olve/merge-queue`** (not
 `olve/ci`) in the branch's protection. With auto-merge turned on, GitHub then waits for the queue,
-which sets that status on the head it tested right before it merges. The queue needs the binding's
+which sets that status on the head it tested right before it merges. Where GitHub refuses auto-merge
+(a private repository on GitHub Free) the label asks for the queue instead; Renovate adds it with
+`automergeType: "label"` and `automergeLabel: "olve-queue"` once a pull request's checks are green,
+and then leaves the merge to the queue. The queue needs the binding's
 token to have **Contents: Read and write** (the batch branch and the merges; a classic token: `repo`),
 and **Workflows: Read and write** too when pull requests change `.github/workflows/` (a classic
 token: `workflow`). Without it, `pl binding status`

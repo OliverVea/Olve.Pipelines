@@ -175,7 +175,12 @@ public class CiRunViewService(
             },
             Position = position is > 0 ? position : null,
             EnqueuedAt = entry.EnqueuedAt,
-            Via = entry.Via == CiQueueVia.AutoMerge ? Contract.QueueEntryVia.AutoMerge : Contract.QueueEntryVia.Api,
+            Via = entry.Via switch
+            {
+                CiQueueVia.AutoMerge => Contract.QueueEntryVia.AutoMerge,
+                CiQueueVia.Label => Contract.QueueEntryVia.Label,
+                _ => Contract.QueueEntryVia.Api,
+            },
             EnqueuedBy = entry.EnqueuedBy,
             Runs = entry.Runs,
             FinishedAt = entry.FinishedAt,

@@ -364,10 +364,10 @@ internal sealed class CiScenario : IAsyncDisposable
     public CiTriggerService Trigger => Get<CiTriggerService>();
 
     /// <summary>A push to pull request <paramref name="number"/>, as the webhook reports it; GitHub then answers with it decided.</summary>
-    public void Push(int number, string head, bool? mergeable = true, bool draft = false, bool autoMerge = false)
+    public void Push(int number, string head, bool? mergeable = true, bool draft = false, bool autoMerge = false, bool queueLabel = false)
     {
         var pull = PullRequestFixtures.Pull(number, headSha: head, draft: draft, mergeable: mergeable, mergeCommitSha: Merge(head),
-            updatedAt: Clock.GetUtcNow(), autoMerge: autoMerge);
+            updatedAt: Clock.GetUtcNow(), autoMerge: autoMerge, labels: queueLabel ? [PullRequest.QueueLabelName] : []);
         GitHub.Answer(pull);
         Get<PullRequestService>().Observe(Pipeline.Id, "main", pull with { Mergeable = null, MergeCommitSha = null }, Clock.GetUtcNow());
     }

@@ -282,6 +282,36 @@ public class CiQueueTests
         await Assert.That((s.Entry(7).State, s.Entry(7).Reason)).IsEqualTo((CiQueueState.Removed, "auto-merge turned off"));
     }
 
+    // The olve-queue label asks for the queue like auto-merge: Renovate adds it once its checks are green.
+    [Test]
+    public async Task The_queue_label_enqueues_each_new_head_until_it_is_removed()
+    {
+        await using var s = new CiScenario();
+
+        s.Push(7, A, queueLabel: true);
+        var entry = s.Entry(7);
+        await Assert.That((entry.State, entry.Via, entry.HeadSha)).IsEqualTo((CiQueueState.Queued, CiQueueVia.Label, A));
+
+        s.Clock.Advance(TimeSpan.FromSeconds(1));
+        s.Push(7, B, queueLabel: true);
+        await Assert.That((s.Entry(7).State, s.Entry(7).HeadSha, s.Entry(7).Via)).IsEqualTo((CiQueueState.Queued, B, CiQueueVia.Label));
+
+        s.Clock.Advance(TimeSpan.FromSeconds(1));
+        s.Push(7, B);
+        await Assert.That((s.Entry(7).State, s.Entry(7).Reason)).IsEqualTo((CiQueueState.Removed, "label removed"));
+    }
+
+    // A pull request with no queue label and no auto-merge stays out of the queue.
+    [Test]
+    public async Task Another_label_does_not_enqueue()
+    {
+        await using var s = new CiScenario();
+        var pull = PullRequestFixtures.Pull(7, headSha: A, mergeable: true, updatedAt: s.Clock.GetUtcNow(), labels: ["dependencies"]);
+        s.Get<PullRequestService>().Observe(s.Pipeline.Id, "main", pull, s.Clock.GetUtcNow());
+
+        await Assert.That(s.Queue.ListByPipeline(s.Pipeline.Id)).IsEmpty();
+    }
+
     // Pushing to a pull request in a batch under test: the push isn't what was tested, so it leaves; the rest is tested again.
     [Test]
     public async Task A_push_to_a_queued_pull_request_removes_it_and_cancels_its_batch()

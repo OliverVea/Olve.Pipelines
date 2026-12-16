@@ -46,7 +46,8 @@ its own runs, scheduling and tab in the UI. What they share is the SDK and the e
   - `ready_for_review`, `converted_to_draft`: the PR's priority;
   - `edited` with a changed base: a PR retargeted away from `main` loses CI and leaves the queue,
     one retargeted to `main` gets a run;
-  - `auto_merge_enabled`, `auto_merge_disabled`: enters or leaves the queue;
+  - `auto_merge_enabled`, `auto_merge_disabled`, `labeled`, `unlabeled` (the `olve-queue` label): enters or
+    leaves the queue;
   - `closed`: cancels the running run and leaves the queue.
 
   The `push` events the binding already receives tell CI that `main` moved.
@@ -72,10 +73,12 @@ its own runs, scheduling and tab in the UI. What they share is the SDK and the e
 
 ## Merge queue
 
-- A PR enters the queue when merge is asked for: `POST …/ci/queue`, or GitHub auto-merge. A PR
-  with auto-merge on enters when it is turned on, and again on each new head and when it leaves
-  draft or reopens, so a fix pushed after a failure goes back in; one removed at the same head stays
-  out.
+- A PR enters the queue when merge is asked for: `POST …/ci/queue`, GitHub auto-merge, or the
+  `olve-queue` label. A PR with auto-merge on or the label enters when it is turned on or added, and
+  again on each new head and when it leaves draft or reopens, so a fix pushed after a failure goes
+  back in; one removed at the same head stays out. The label is for repositories where GitHub refuses
+  auto-merge (private repositories on GitHub Free) and for Renovate (`automergeType: "label"`, which
+  adds it once the PR's checks are green and never merges itself).
 - The queue tests its head entry rebased onto the current `main`, the way the repo merges. On
   success the service merges it through the GitHub API (rebase), naming the head commit it tested.
 - **The service merges, not GitHub.** Branch protection on `main` requires `olve/merge-queue`, not
@@ -91,7 +94,8 @@ its own runs, scheduling and tab in the UI. What they share is the SDK and the e
   halves until the failing PR is found; that PR leaves the queue and its author is told through the
   PR's status. The halved limit holds until each PR of the failed batch has merged or left the queue.
 - A PR leaves the queue when it is pushed to, closed, retargeted, turned back into a draft, dequeued
-  or (when auto-merge queued it) auto-merge is turned off; a run testing it is cancelled and the rest
+  or (when auto-merge or the label queued it) auto-merge is turned off or the label removed, with
+  neither left; a run testing it is cancelled and the rest
   of its batch queued again.
 - `main` can still move outside the queue (Olve.Trains pushes non-game changes straight to main).
   If it moved while an entry was tested, that entry is tested again on the new `main`.
@@ -229,7 +233,7 @@ changes that never went through CI, such as pushes straight to `main`.
 ## Entities
 
 - **PullRequest** (pipeline, number): title, head branch, head commit, draft, state (open, merged,
-  closed), mergeable, last push time. Kept current from the webhook and the poll. `stale` is a query (the latest
+  closed), mergeable, last push time, whether auto-merge is on or the `olve-queue` label is there. Kept current from the webhook and the poll. `stale` is a query (the latest
   run's `main` against `main`'s head), not stored.
 - **CiRun**: numbered per pipeline in CI's own sequence. Kind `pull` (one PR), `queue` (an ordered
   list of PRs) or `close` (removes a PR's preview with the definition and commit of the run that
@@ -239,7 +243,7 @@ changes that never went through CI, such as pushes straight to `main`.
 - **CiAttempt**: one step or matrix cell of a CI run; one Job, built through `AttemptLaunchSpec`.
   Statuses like CD's attempts. A reused attempt has no Job and points at the attempt it reuses.
 - **QueueEntry** (pipeline, PR): the head it was enqueued at, the time, how it got there (`pl`, UI,
-  GitHub auto-merge), state (queued, testing, merged, removed), its runs, and for removed, the
+  GitHub auto-merge, the `olve-queue` label), state (queued, testing, merged, removed), its runs, and for removed, the
   failed step. A push to a queued PR removes it. Finished entries are listed for a day.
 - **CiBuild** (pipeline, tested commit): the build Job and the binary key of a PR or batch whose
   tree touches the cursor's paths.

@@ -3,7 +3,7 @@ import { join, relative } from 'node:path';
 import { implement, type Ctx, step } from '@olivervea/pipelines';
 import { NPM_TOKEN, PUBLISH, REGISTRY_SECRETS } from '../config';
 import * as M from '../models';
-import { npmVersions, prereleaseLine } from '../npm';
+import { npmDistTag, npmVersions, prereleaseLine } from '../npm';
 
 /**
  * The SDK's version is worked out here, so a change to src/sdk needs no bump by hand:
@@ -101,6 +101,26 @@ export const publishSdk = implement(
     process.stderr.write(readFileSync(out, 'utf8'));
     ctx.log('published the SDK', { package: id, tag: npm.prereleaseTag });
     return { name: pkg.name, version };
+  },
+  {
+    // A rerun would publish the old content as a new version: move the prerelease dist-tag back to the target's instead.
+    rollback: async (_input, { target }, ctx) => {
+      const npm = ctx.config.publish.npm;
+      if (!npm.enabled)
+        return ctx.skip(
+          'npm publishing is turned off (publish.npm.enabled): no dist-tag moved',
+        );
+      if (!target.output)
+        return ctx.skip(`build #${target.run} published no SDK: no dist-tag moved`);
+      const token = process.env.NPM_TOKEN?.trim();
+      if (!token) throw new Error('NPM_TOKEN is not set');
+      await npmDistTag(ctx, {
+        name: target.output.name,
+        version: target.output.version,
+        tag: npm.prereleaseTag,
+        token,
+      });
+    },
   },
 );
 

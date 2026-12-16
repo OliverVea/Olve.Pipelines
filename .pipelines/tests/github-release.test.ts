@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { Ctx } from '@olivervea/pipelines';
-import { githubRelease, releaseNotes } from '../github-release';
+import { githubRelease, markLatestRelease, releaseNotes } from '../github-release';
 
 const commit = (sha: string, message: string) => ({
   sha,
@@ -141,5 +141,48 @@ describe('githubRelease', () => {
     });
     await githubRelease(g.ctx, release);
     expect(g.calls.map((c) => c.method)).toEqual(['GET']);
+  });
+});
+
+describe('markLatestRelease', () => {
+  const log = () => {};
+  test('makes the existing release the latest again, changing nothing else', async () => {
+    const calls: { url: string; method?: string; body?: unknown }[] = [];
+    const http = {
+      fetch: async (url: string, init?: RequestInit) => {
+        calls.push({ url, method: init?.method, body: init?.body });
+        return url.endsWith('/tags/v1.2.3')
+          ? Response.json({
+              id: 42,
+              tag_name: 'v1.2.3',
+              html_url: 'https://github.com/o/r/releases/v1.2.3',
+              assets: [],
+            })
+          : new Response('{}', { status: 200 });
+      },
+    } as unknown as Ctx['http'];
+    const url = await markLatestRelease(
+      { http, log },
+      { apiUrl: 'https://api.github.com', repo: 'o/r', token: 't', tag: 'v1.2.3' },
+    );
+    expect(url).toBe('https://github.com/o/r/releases/v1.2.3');
+    expect(calls.map((c) => [c.method ?? 'GET', c.url, c.body])).toEqual([
+      ['GET', 'https://api.github.com/repos/o/r/releases/tags/v1.2.3', undefined],
+      ['PATCH', 'https://api.github.com/repos/o/r/releases/42', '{"make_latest":"true"}'],
+    ]);
+  });
+
+  test('a release that is gone fails the rollback', async () => {
+    const http = {
+      fetch: async () => new Response('', { status: 404 }),
+    } as unknown as Ctx['http'];
+    await expect(
+      markLatestRelease(
+        { http, log },
+        { apiUrl: 'https://api.github.com', repo: 'o/r', token: 't', tag: 'v1.2.3' },
+      ),
+    ).rejects.toThrow(
+      "GitHub release v1.2.3 is gone: a rollback can't make it the latest again",
+    );
   });
 });

@@ -34,9 +34,9 @@ garage:
   bucket: olve-pipelines-v2-beta
   dataStorage: 20Gi
 
+# Signs in through central Dex (https://auth-beta.ovea.pro/dex, the runtime config's `auth`); the bundled Dex is off.
 dex:
-  enabled: true
-  issuer: https://pipelines-beta.ovea.pro/dex
+  enabled: false
 
 # signal-test: a tiny external system for beta-test's fixture run. It answers callback inputs (POST
 # /callback {url, value, delaySeconds}) and serves values for poll inputs (PUT/GET /status/<key>).

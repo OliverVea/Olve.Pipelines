@@ -66,7 +66,6 @@ const plan = (extra: Partial<RollbackPlan> = {}): RollbackPlan => ({
   candidates: [],
   refusals: [],
   warnings: [],
-  blocked: null,
   ...extra,
 });
 
@@ -249,18 +248,5 @@ describe('rollback', () => {
       },
     );
     expect(decimal.code).toBe(2);
-  });
-
-  test('unblock posts to the pipeline', async () => {
-    const { fetch, requests } = fakeFetch((req) =>
-      onPath(req, '/api/pipelines')
-        ? { body: slice([alpha]) }
-        : { body: { block: null, latest: null } },
-    );
-    const result = await pl(['unblock', 'alpha'], { fetch });
-    expect(result.code).toBe(0);
-    expect(requests.at(-1)!.method).toBe('POST');
-    expect(requests.at(-1)!.path).toBe(`/api/pipelines/${ID}/unblock`);
-    expect(result.stdout).toContain('Unblocked alpha.');
   });
 });

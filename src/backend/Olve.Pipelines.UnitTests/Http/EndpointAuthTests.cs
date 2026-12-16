@@ -48,7 +48,6 @@ public class EndpointAuthTests
         "GET /api/pipelines/{pipelineId}/reliability",
         "GET /api/pipelines/{pipelineId}/rollback",
         "GET /api/pipelines/{pipelineId}/rollback/plan",
-        "GET /api/rollback-blocks",
         "GET /api/pipelines/{pipelineId}/runs",
         "GET /api/pipelines/{pipelineId}/runs/critical-path",
         "GET /api/pipelines/{pipelineId}/runs/{number}",

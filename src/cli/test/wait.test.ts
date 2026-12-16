@@ -494,19 +494,19 @@ describe('wait', () => {
         return { status: 404, body: { title: 'not found' } };
       });
     const ok = await pl(['wait', 'rollback', 'alpha'], {
-      fetch: serve({ block: null, latest: latest('Succeeded') }).fetch,
+      fetch: serve({ latest: latest('Succeeded') }).fetch,
     });
     expect(ok.code).toBe(0);
     expect(ok.stdout).toBe('alpha#7  rolled back\n');
     const failed = await pl(['wait', 'rollback', 'alpha'], {
-      fetch: serve({ block: null, latest: latest('Failed') }).fetch,
+      fetch: serve({ latest: latest('Failed') }).fetch,
     });
     expect(failed.code).toBe(1);
     expect(failed.stdout).toContain(
       "alpha#7  rollback Failed; the cut stage's steps stay blocked",
     );
     const none = await pl(['wait', 'rollback', 'alpha'], {
-      fetch: serve({ block: null, latest: null }).fetch,
+      fetch: serve({ latest: null }).fetch,
     });
     expect(none.code).toBe(1);
     expect(none.stdout).toContain('no rollback has run');

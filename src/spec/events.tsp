@@ -147,24 +147,6 @@ model AvailabilityChanged {
   disabled: boolean;
 }
 
-/**
- * A rollback blocked promotion into a stage: it was executed (refused or not) or continued. `stage` is the cut's
- * systemName, else its id; `run` the rollback run, if one started; `refusal` why it reran nothing.
- */
-model RollbackBlocked {
-  type: "rollback-blocked";
-  @format("uuid") pipelineId: string;
-  stage: string;
-  run: int32 | null;
-  refusal: string | null;
-}
-
-/** The pipeline's rollback block was lifted (`pl unblock`). */
-model RollbackUnblocked {
-  type: "rollback-unblocked";
-  @format("uuid") pipelineId: string;
-}
-
 /** A rollback run succeeded: every step from the cut on reran with its target. The cut stage's steps stay blocked. */
 model RolledBack {
   type: "rolled-back";
@@ -214,8 +196,6 @@ union ChangeEvent {
   @TypeSpec.Events.contentType("application/json") `ci-attempt`: CiAttemptChanged,
   @TypeSpec.Events.contentType("application/json") pull: PullChanged,
   @TypeSpec.Events.contentType("application/json") `ci-queue`: CiQueueChanged,
-  @TypeSpec.Events.contentType("application/json") `rollback-blocked`: RollbackBlocked,
-  @TypeSpec.Events.contentType("application/json") `rollback-unblocked`: RollbackUnblocked,
   @TypeSpec.Events.contentType("application/json") `rolled-back`: RolledBack,
   @TypeSpec.Events.contentType("application/json") `rollback-failed`: RollbackFailed,
 }

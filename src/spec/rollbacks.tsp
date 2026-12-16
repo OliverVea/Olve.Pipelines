@@ -88,24 +88,6 @@ model RollbackCandidate {
   deployedAt: utcDateTime;
 }
 
-/** A blocked cut: nothing is promoted into this stage or a later one until `pl unblock`. One per pipeline. */
-model RollbackBlock {
-  /** The block's id: its pipeline's, since a pipeline has at most one block. */
-  @format("uuid") id: string;
-
-  @format("uuid") pipelineId: string;
-  pipeline: string;
-  cut: RollbackCut;
-  by: string | null;
-  since: utcDateTime;
-
-  /** Why the last rollback of this cut redeployed nothing; null when it didn't refuse. */
-  refusal: string | null;
-
-  /** The rollback run that set the block; null when none started. */
-  run: int32 | null;
-}
-
 /**
  * What a rollback would do, worked out by the server (only it picks the default targets). Nothing changes until it is
  * executed. Non-empty `refusals`: it would redeploy nothing.
@@ -135,9 +117,6 @@ model RollbackPlan {
    * secret is optional, so the step reruns without it, as runs do while it is unset).
    */
   warnings: string[];
-
-  /** The pipeline's block now, if any. */
-  blocked: RollbackBlock | null;
 }
 
 /** A step the caller expects the rollback to redeploy, as the plan it showed has it. */
@@ -204,9 +183,8 @@ model RollbackRun {
   finishedAt: utcDateTime | null;
 }
 
-/** A pipeline's rollback state: its block and its newest rollback run. */
+/** A pipeline's rollback state: its newest rollback run (`blocked-steps` lists the steps a rollback blocked). */
 model RollbackStatus {
-  block: RollbackBlock | null;
   latest: RollbackRun | null;
 }
 
@@ -251,15 +229,4 @@ interface Rollbacks {
 
   @summary("Get a pipeline's rollback state")
   @get @route("pipelines/{pipelineId}/rollback") status(@path @format("uuid") pipelineId: string): RollbackStatus | NotFound;
-
-  /** Lifts the pipeline's block: the newest run held at the cut goes on. Refused while a rollback runs. */
-  @summary("Unblock a pipeline")
-  @post @route("pipelines/{pipelineId}/unblock") unblock(
-    @path @format("uuid") pipelineId: string,
-  ): RollbackStatus | NotFound | Conflict | ServiceUnavailable;
-
-  /** Every blocked cut, by pipeline name; `pipelineId` keeps one pipeline's. `limit` items (100 when left out, at most 500) from `offset`. */
-  @summary("List blocked cuts")
-  @paged(#{ defaultLimit: 100, maxLimit: 500 })
-  @get @route("rollback-blocks") blocks(@query @format("uuid") pipelineId?: string): Slice<RollbackBlock> | BadRequest;
 }

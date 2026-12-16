@@ -185,7 +185,7 @@ If a step fails, the rollback run fails there, the cut stage's steps stay blocke
 again, should someone have unblocked one meanwhile).
 
 The blocks are ordinary step blocks, so they hold what any blocked step holds: a run that reaches
-the cut stage waits there (each held run waits; `pl step unblock` lets them go on, see
+the cut stage waits there (each held run waits, and the stage's unblocked steps still run; see
 [Blocking Steps](blocking-steps.md)), and `pl step rerun` of a blocked step is refused. A step of a
 **later** stage is not blocked: rerunning it, or a run continued past the cut stage, goes ahead. A
 rollback run itself is resumed only with `pl rollback --continue`.
@@ -196,9 +196,10 @@ and changes nothing.
 ## Unblocking
 
 `pl step unblock "<pipeline>/<step>"` lifts one step's block; `pl rollback` printed the command for
-each step it blocked, and `pl step blocked <pipeline>` lists them. Once the stage's last blocked step
-is unblocked, the newest held run goes on (older held runs are superseded), even if it is the build
-you rolled back from, so push the fix first.
+each step it blocked, and `pl step blocked <pipeline>` lists them. Each unblock releases that step
+to the held runs at once, while the stage's other blocked steps stay held: the newest held run runs
+it (latest-wins; older held runs are superseded), even if it is the build you rolled back from. So
+push the fix first, and unblock a stage's deploy steps only when you are ready for them to run.
 
 Before rollbacks blocked steps, a rollback set one block on the whole pipeline at its cut
 (`pl unblock`). An instance upgraded from then turns such a block into step blocks on its cut

@@ -14,6 +14,7 @@ import {
   OlveSessionError,
   readSession,
   sessionPath,
+  sessionToken,
 } from './session';
 import { discover, userOf } from './session/oidc';
 import { emptyIssuer, updateSession, type Env, type LoginFlow } from './session/store';
@@ -108,5 +109,11 @@ export async function signIn(
     };
     entry.tokens = {};
   });
+  // Use the new session once now, so a refresh token Dex no longer accepts (the sign-in page was
+  // approved twice, and the second approval replaced this one) fails here, not at the first command.
+  if (accepted.length) {
+    const check = await sessionToken(path, key, accepted[0]!, io);
+    if (!check.ok) throw new OlveSessionError(check.problem);
+  }
   return { issuer: key, user, flow, covers: accepted };
 }

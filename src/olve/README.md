@@ -60,6 +60,13 @@ olve update --all                                  # every Olve CLI on this mach
 - **Refused services.** Before the login, `olve` checks each seen service with Dex (an authorization
   request is refused before the user sees anything when a peer is unknown or doesn't trust `olve-cli`)
   and leaves refused ones out with a warning.
+- **A refused session is kept, not wiped.** Dex keeps one `olve-cli` refresh token per account: signing in
+  again elsewhere, or approving one device sign-in twice (the link and the QR code), deletes the one this
+  session holds. When Dex refuses a refresh, the login stays with `refused` set (Dex's reason and when):
+  tokens minted before still work until they expire, `olve status` and the CLIs say what happened and what
+  to run, and a CLI's own `login` signs in again. A refusal for one service only (`invalid_scope`) drops
+  that service and keeps the rest. Right after a sign-in, `olve` mints one service's token, so a session
+  Dex already refuses fails at login rather than at the first command.
 - **The file.** Owner-only (`0600`, directory `0700`), `$OLVE_HOME` overrides `~/.olve`, versioned by
   `schema`; a CLI refuses a file written by a newer `olve` rather than overwrite it.
 

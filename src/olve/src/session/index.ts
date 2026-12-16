@@ -109,10 +109,23 @@ export function noteAudience(
   });
 }
 
+/** A login covers an audience only while Dex still accepts it: a refused login needs a new sign-in. */
 const covered = (entry: IssuerSession, audience: string) => ({
-  covered: !!entry.login?.audiences.includes(audience),
+  covered:
+    !!entry.login && !entry.login.refused && entry.login.audiences.includes(audience),
   user: entry.login?.user ?? null,
 });
+
+/** What to tell the user about a login Dex refused, and how to put it right. */
+export const refusedProblem = (
+  issuer: string,
+  refused: { at: string; reason: string },
+  login: string,
+): string =>
+  `Dex at ${issuer} refused the Olve session's refresh token at ${refused.at} (${refused.reason}). ` +
+  `Dex keeps one olve-cli sign-in per account, so this happens when the account signs in again ` +
+  `elsewhere, or when one sign-in page is approved twice (e.g. the link and the QR code). ` +
+  `Run \`${login}\` and approve once.`;
 
 /**
  * An access token for `audience` from the shared session: the cached one while it is fresh, else
@@ -132,12 +145,15 @@ export async function sessionToken(
   const entry = readSession(path).issuers[key];
   if (!entry?.login)
     return { ok: false, problem: `Not signed in to ${key}. Run \`${login}\`.` };
-  if (!isCovered)
+  const cached = entry.tokens[audience];
+  // A token minted before a refusal is still good until it expires.
+  if (entry.login.refused && !fresh(cached, io.now()))
+    return { ok: false, problem: refusedProblem(key, entry.login.refused, login) };
+  if (!isCovered && !entry.login.refused)
     return {
       ok: false,
       problem: `The Olve session for ${key} does not cover ${audience} yet. Run \`${login}\` to add it.`,
     };
-  const cached = entry.tokens[audience];
   if (fresh(cached, io.now()))
     return { ok: true, token: cached.accessToken, user: entry.login.user };
 
@@ -150,6 +166,8 @@ export async function sessionToken(
       io.log?.(`olve session: ${audience} token already refreshed by another CLI`);
       return { ok: true, token: again.accessToken, user: current.login.user };
     }
+    if (current.login.refused)
+      return { ok: false, problem: refusedProblem(key, current.login.refused, login) };
     const scope = [
       ...current.login.scope
         .split(' ')
@@ -182,14 +200,24 @@ export async function sessionToken(
       };
       return { ok: true, token: renewed.accessToken, user: current.login.user };
     } catch (error) {
-      if (error instanceof TokenError && error.status >= 400 && error.status < 500) {
-        // Revoked, expired, or no longer allowed upstream: only a new login helps.
-        current.login = null;
-        current.tokens = {};
+      if (error instanceof TokenError && error.error === 'invalid_scope') {
+        // Dex will not mint this one service's token (e.g. it no longer trusts olve-cli): the
+        // login and the other services' tokens stay.
+        current.login = {
+          ...current.login,
+          audiences: current.login.audiences.filter((a) => a !== audience),
+        };
         return {
           ok: false,
-          problem: `The Olve session for ${key} has ended (${error.message}). Run \`${login}\`.`,
+          problem: `Dex at ${key} refused a token for ${audience} (${error.message}); the rest of the Olve session is kept. Check that the central Dex registers ${audience} with trustedPeers: [${current.clientId}], then run \`${login}\`.`,
         };
+      }
+      if (error instanceof TokenError && error.status >= 400 && error.status < 500) {
+        // Revoked, expired, replaced or no longer allowed upstream: only a new login helps. Keep
+        // the record (and tokens still valid) so the user is told what happened, not signed out.
+        const refused = { at: io.now().toISOString(), reason: error.message };
+        current.login = { ...current.login, refused };
+        return { ok: false, problem: refusedProblem(key, refused, login) };
       }
       io.log?.(
         `olve session: refresh failed: ${error instanceof Error ? error.message : error}`,

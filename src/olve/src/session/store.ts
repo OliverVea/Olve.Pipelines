@@ -33,6 +33,12 @@ export type IssuerLogin = {
   flow: LoginFlow;
   /** ISO timestamp. */
   at: string;
+  /**
+   * Set when Dex refused this login's refresh token. The login is kept (who, since when, what it
+   * covered, tokens still valid) so status and errors can say what happened; only a new sign-in
+   * replaces it.
+   */
+  refused?: { at: string; reason: string } | null;
 };
 
 export type AudienceToken = {

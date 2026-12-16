@@ -98,7 +98,8 @@ export const publishSdk = implement(
 - The plan's ACTION column and `pl rollback`'s status say which steps rerun and which run their
   own action. The image-tarball refusal below applies only to reruns: an action decides itself.
 - Library steps ship the action they need: `imageBuild` doesn't rebuild (it checks the target's
-  image is still in its registry, by digest, and keeps it); the deploy steps rerun.
+  image is still in its registry, by digest, and keeps it; SDK 2.0.0-beta.67 or later); the deploy
+  steps rerun.
 - Test it with `testHandler(step, input, { rollback: { target, current } })`, or run it locally with
   `olve-dev rollback <dir> <step> --input-file f` (the input file carries `$rollback`).
 

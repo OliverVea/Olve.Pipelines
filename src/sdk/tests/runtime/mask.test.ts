@@ -202,6 +202,55 @@ process.exit(await runHarness({ pipeline, harness: { bun: 'x', sdk: 'x', sdkHash
     expect(p.exitCode).toBe(1);
   });
 
+  // Catches: the masked child cutting a long result line, which the server reads from the log when the upload fails.
+  test('a rollback action that returns more than 64 KB keeps its output and result block whole', () => {
+    const dir = tmp('mask-rollback-long');
+    writeFileSync(
+      join(dir, 'input.json'),
+      JSON.stringify({ $rollback: { target: { run: 1, version: 'v1' }, current: null } }),
+    );
+    const pipelineFile = join(dir, 'pipeline.ts');
+    writeFileSync(
+      pipelineFile,
+      `import { implement, model, pipeline, secret, step, z } from ${sdk('src/index.ts')};
+const LEAKY = secret('LEAKY', 'Leaked on purpose.');
+const Out = model('Out', z.object({ big: z.string() }));
+const s = implement(
+  step({ name: 's', description: '', image: 'alpine', secrets: [LEAKY], output: Out }),
+  async () => ({ big: '' }),
+  { rollback: async () => ({ big: 'x'.repeat(70000) + 'end' }) },
+);
+export default pipeline({ name: 't', input: model('In', z.object({})) }).stage(s);
+`,
+    );
+    const entry = join(dir, 'entry.ts');
+    writeFileSync(
+      entry,
+      `import { runHarness, supervise } from ${sdk('src/harness/index.ts')};
+const supervised = await supervise(process.argv.slice(2));
+if (supervised !== undefined) process.exit(supervised);
+const { default: pipeline } = await import(${JSON.stringify(pipelineFile)});
+process.exit(await runHarness({ pipeline, harness: { bun: 'x', sdk: 'x', sdkHash: 'x' } } as never, process.argv.slice(2)));
+`,
+    );
+    const p = Bun.spawnSync([process.execPath, entry, 'rollback', 's'], {
+      env: {
+        PATH: process.env.PATH ?? '',
+        OLVE_DIR: dir,
+        LEAKY: SECRET,
+        OLVE_SECRETS: 'LEAKY',
+      },
+    });
+    expect(p.exitCode).toBe(0);
+    const big = 'x'.repeat(70000) + 'end';
+    const envelope = JSON.parse(readFileSync(join(dir, 'work', 'output.json'), 'utf8'));
+    expect(envelope.output).toEqual({ big });
+    const block = /---OLVE-RESULT-BEGIN---\n(.*)\n---OLVE-RESULT-END---/.exec(
+      p.stdout.toString(),
+    );
+    expect(JSON.parse(block![1]!).output).toEqual({ big });
+  });
+
   test('an error nothing caught fails the step', () => {
     const dir = tmp('uncaught');
     writeFileSync(join(dir, 'input.json'), '{}');

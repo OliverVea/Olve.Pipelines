@@ -198,7 +198,8 @@ public class RollbackPlanner(
             {
                 if (target is not { } t || r.Current == t && r.Attempted is null)
                 {
-                    planned.Add(new PlannedStep(r.Unit.Name, r.Unit.Step.Env, r.Current, r.Attempted, null, null, null, null, null, null, r.At));
+                    planned.Add(new PlannedStep(r.Unit.Name, r.Unit.Step.Env, r.Current, r.Attempted, null, null, null, null, null, null, r.At,
+                        Override: r.Unit.Step.RollbackAction));
                     continue;
                 }
                 var step = Rerun(pipelineId, r, t, setSecrets);

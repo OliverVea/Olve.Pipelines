@@ -86,9 +86,11 @@ public class RollbackService(
             var block = blocks.TryGet(pipelineId, out var existing) && !MovesBlockEarlier(plan, existing.Cut)
                 ? existing with { Refusal = null }
                 : new PipelineRollbackBlock(plan.Cut, by, time.GetUtcNow());
+            // A refusal is recorded on the block of its own cut; an earlier block that stays isn't about it.
+            var ownCut = block.Cut.StageId == plan.Cut.StageId;
             if (plan.Refusals.Count > 0)
             {
-                blocks.Set(pipelineId, block with { Refusal = string.Join("; ", plan.Refusals) });
+                blocks.Set(pipelineId, ownCut ? block with { Refusal = string.Join("; ", plan.Refusals) } : block);
                 logger.LogWarning("Rollback of pipeline '{PipelineId}' until {Stage} refused: {Refusals}; the cut is blocked",
                     pipelineId, plan.Cut.Name, string.Join("; ", plan.Refusals));
                 return new RollbackOutcome.Refused(plan);
@@ -119,7 +121,7 @@ public class RollbackService(
                 plan.Reverts);
             if (starts.StartRollback(pipelineId, info, by).TryPickProblems(out var startProblems, out var run))
             {
-                blocks.Set(pipelineId, block with { Refusal = string.Join("; ", startProblems.Select(p => p.FormattedMessage)) });
+                blocks.Set(pipelineId, ownCut ? block with { Refusal = string.Join("; ", startProblems.Select(p => p.FormattedMessage)) } : block);
                 return startProblems;
             }
             blocks.Set(pipelineId, block with { RollbackRunId = run.Id });

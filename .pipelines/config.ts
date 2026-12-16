@@ -207,7 +207,10 @@ export const PUBLISH = config(
       .object({
         enabled: z.boolean().default(false),
         prereleaseTag: z.string().default('next'),
-        releaseTag: z.string().default('latest'),
+        releaseTag: z
+          .union([z.string(), z.array(z.string()).nonempty()])
+          .default('latest')
+          .describe('The dist-tag (or tags) promote moves to the released SDK version.'),
       })
       .prefault({}),
     cli: z

@@ -73,7 +73,7 @@ describe('config documents', () => {
           { repository: 'ghcr.io/olivervea/olve-pipelines-harness-base', auth: ghcr },
         ],
       },
-      npm: { enabled: true, prereleaseTag: 'next', releaseTag: 'beta' },
+      npm: { enabled: true, prereleaseTag: 'next', releaseTag: ['beta', 'latest'] },
       imageTags: { prerelease: 'next', release: 'latest' },
     });
     expect(c.source.apiUrl).toBe('https://api.github.com');

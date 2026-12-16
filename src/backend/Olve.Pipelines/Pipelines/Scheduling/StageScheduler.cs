@@ -100,7 +100,7 @@ public class StageScheduler(
         // Runs on any version carry on once a switch is complete; only a cancelling drain stops them.
         var canStartWork = activations.TryGet(run.PipelineId, out var activation) && activation is PipelineActivation.Active;
         var pool = new RunPool(run.Id, input, plan, attempts);
-        var cutIndex = rollbackBlocks.TryGet(run.PipelineId, out var block) ? Rollbacks.RollbackCut.IndexIn(plan, block.Cut) : -1;
+        var cutIndex = rollbackBlocks.TryGet(run.PipelineId, out var block) ? Rollbacks.RollbackCut.HoldFrom(plan, block.Cut) : -1;
 
         foreach (var stage in plan.Stages)
         {
@@ -402,8 +402,8 @@ public class StageScheduler(
     {
         if (plans.ForRun(run).TryPickProblems(out _, out var plan))
             return false;
-        var index = Rollbacks.RollbackCut.IndexIn(plan, cut);
-        return index >= 0 && plan.TryGetUnit(run.HeldAt!, out var stage, out _) && stage.Index >= index;
+        var index = Rollbacks.RollbackCut.HoldFrom(plan, cut);
+        return plan.TryGetUnit(run.HeldAt!, out var stage, out _) && stage.Index >= index;
     }
 
     private void SetHeldAt(Run run, string? heldAt)

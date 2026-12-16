@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using Olve.Pipelines.Pipelines.Rollbacks;
 using Olve.Pipelines.Pipelines.Runs;
 using Olve.Pipelines.UnitTests.Manifests;
+using Olve.Utilities.Ids;
 using Olve.Utilities.Paginations;
 using static Olve.Pipelines.Pipelines.Runs.AttemptStatus;
 
@@ -383,6 +384,21 @@ public class RollbackTests
         await Assert.That(s.Get(inFlight).HeldAt).IsEqualTo("deploy-prod");
         await Assert.That(s.D.Continuations.ContinueRun(rollback.Id, s.Get(rollback).Input).Succeeded).IsFalse();
         await Assert.That(s.D.Continuations.RerunStep(rollback.Id, "deploy-beta", continueAfter: false).Succeeded).IsFalse();
+    }
+
+    // Catches: a block bypassed by a pipeline version without its cut stage (the stage was removed or reshaped).
+    [Test]
+    public async Task ABlockWhoseStageARunDoesNotHave_HoldsTheRunAtItsStart()
+    {
+        var s = Scenario();
+        var gone = new StageRef(new Id<Olve.Pipelines.Pipelines.Stages.Stage>(new Id(Guid.NewGuid())), s.Version.Id, s.Version.Number, "gone", null, ["removed-step"]);
+        s.D.RollbackBlocks.Set(s.Pipeline.Id, new PipelineRollbackBlock(gone, "tester", DateTimeOffset.UtcNow));
+
+        var run = s.Start(SchedulerScenario.Input("prod", publishCli: false));
+
+        await Assert.That(s.Get(run).HeldAt).IsEqualTo("checkout");
+        await Assert.That(s.Latest(run, "checkout")).IsNull();
+        await Assert.That(s.D.Continuations.RerunStep(run.Id, "checkout", continueAfter: false).Succeeded).IsFalse();
     }
 
     [Test]

@@ -67,7 +67,7 @@ public class RunContinuationService(
             return new ConflictProblem("Step '{0}' is blocked; unblock it first.", step.Name);
         // Nothing is promoted into a cut a rollback blocked, not even by rerunning a step of an older run.
         if (run.Rollback is null && rollbackBlocks.TryGet(run.PipelineId, out var rollbackBlock)
-            && Rollbacks.RollbackCut.IndexIn(plan, rollbackBlock.Cut) is var cutIndex and >= 0 && stage.Index >= cutIndex)
+            && stage.Index >= Rollbacks.RollbackCut.HoldFrom(plan, rollbackBlock.Cut))
             return new ConflictProblem("Step '{0}' is at or after stage '{1}', which a rollback blocked; `pl unblock` first.",
                 step.Name, rollbackBlock.Cut.Name);
 

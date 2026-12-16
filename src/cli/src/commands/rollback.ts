@@ -99,8 +99,28 @@ export function printPlan(out: Output, label: string, plan: RollbackPlan): void 
   }
 }
 
+/**
+ * The stage blocked after executing `plan`: its cut, unless the pipeline was already blocked at an earlier stage (one
+ * the plan, which starts at its cut, doesn't list): a rollback never moves a block to a later stage.
+ */
+export function blockedAfter(plan: RollbackPlan): RollbackCut {
+  const blocked = plan.blocked?.cut;
+  if (!blocked) return plan.cut;
+  const later = plan.stages
+    .slice(1)
+    .some(
+      (s) =>
+        s.stage.id === blocked.id ||
+        (blocked.systemName != null && s.stage.systemName === blocked.systemName),
+    );
+  const same =
+    blocked.id === plan.cut.id ||
+    (blocked.systemName != null && blocked.systemName === plan.cut.systemName);
+  return later || same ? plan.cut : blocked;
+}
+
 function printResult(out: Output, label: string, result: RollbackResult): void {
-  const cut = cutLabel(result.plan.cut);
+  const cut = cutLabel(blockedAfter(result.plan));
   switch (result.outcome) {
     case 'started':
       out.line(
@@ -311,7 +331,7 @@ pl rollback <pipeline>
         printPlan(ctx.out, label, plan);
         ctx.out.line();
       }
-      const cut = cutLabel(plan.cut);
+      const cut = cutLabel(blockedAfter(plan));
       await confirm(
         ctx,
         plan.refusals.length

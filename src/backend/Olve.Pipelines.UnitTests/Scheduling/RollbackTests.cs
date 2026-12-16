@@ -482,6 +482,78 @@ public class RollbackTests
         await Assert.That(block!.Cut.SystemName).IsEqualTo("beta");
     }
 
+    // Catches: a refused plan reported as joining the running rollback (exit 0, its --build silently dropped).
+    [Test]
+    public async Task ARefusedPlan_DoesNotJoinTheRunningRollback()
+    {
+        var s = Scenario();
+        Deployed(s);
+        var betaOnly = Deployed(s, deployTo: "beta");
+        Deployed(s);
+        var running = ((RollbackOutcome.Started)Execute(s, Plan(s, "prod"), "prod")).Run;
+
+        var refused = s.D.Rollbacks.Execute(s.Pipeline.Id, "prod", betaOnly.Number, [], "tester", AllSecrets);
+
+        await Assert.That(TestRunDomain.Pick(refused)).IsTypeOf<RollbackOutcome.Refused>();
+        await Assert.That(s.Get(running).Status).IsEqualTo(RunStatus.Running);
+        await Assert.That(s.D.RollbackBlocks.TryGet(s.Pipeline.Id, out var block)).IsTrue();
+        await Assert.That(block!.RollbackRunId).IsEqualTo(running.Id);
+    }
+
+    // Catches: a rollback with a later cut moving the block there, which let held runs deploy the stages in between.
+    [Test]
+    public async Task ALaterCut_LeavesAnEarlierBlockWhereItIs()
+    {
+        var s = Scenario();
+        Deployed(s);
+        Deployed(s);
+        Deployed(s);
+        var fromBeta = ((RollbackOutcome.Started)Execute(s, Plan(s))).Run;
+        s.Succeed(fromBeta, "summary");
+        s.Succeed(fromBeta, "deploy-prod");
+        s.Succeed(fromBeta, "deploy-beta");
+
+        var fromProd = Execute(s, Plan(s, "prod"), "prod");
+
+        await Assert.That(fromProd).IsTypeOf<RollbackOutcome.Started>();
+        await Assert.That(s.D.RollbackBlocks.TryGet(s.Pipeline.Id, out var block)).IsTrue();
+        await Assert.That(block!.Cut.SystemName).IsEqualTo("beta");
+        await Assert.That(block.RollbackRunId).IsEqualTo(((RollbackOutcome.Started)fromProd).Run.Id);
+        var held = s.Start(SchedulerScenario.Input("prod", publishCli: false, sha: SchedulerScenario.OtherSha));
+        s.Succeed(held, "checkout");
+        s.Succeed(held, "build");
+        s.Succeed(held, "test");
+        await Assert.That(s.Get(held).HeldAt).IsEqualTo("deploy-beta");
+    }
+
+    // Catches: a run held at the cut ending Superseded by the rollback run (newer, and it ran the held step) on unblock.
+    [Test]
+    public async Task ARunHeldBeforeARollback_GoesOnAfterUnblock()
+    {
+        var s = Scenario();
+        Deployed(s);
+        Deployed(s);
+        Deployed(s);
+        var first = ((RollbackOutcome.Started)Execute(s, Plan(s))).Run;
+        s.Succeed(first, "summary");
+        s.Succeed(first, "deploy-prod");
+        s.Succeed(first, "deploy-beta");
+        var held = s.Start(SchedulerScenario.Input("prod", publishCli: false, sha: SchedulerScenario.OtherSha));
+        s.Succeed(held, "checkout");
+        s.Succeed(held, "build");
+        s.Succeed(held, "test");
+        var second = ((RollbackOutcome.Started)Execute(s, Plan(s))).Run;
+        s.Succeed(second, "summary");
+        s.Succeed(second, "deploy-prod");
+        s.Succeed(second, "deploy-beta");
+        await Assert.That(s.Get(held).HeldAt).IsEqualTo("deploy-beta");
+
+        TestRunDomain.Pick(s.D.Rollbacks.Unblock(s.Pipeline.Id, "tester"));
+
+        await Assert.That(s.Get(held).Status).IsEqualTo(RunStatus.Running);
+        await Assert.That(s.Active(held)).IsEquivalentTo(new[] { "deploy-beta" });
+    }
+
     [Test]
     public async Task Unblock_IsRefusedWhileARollbackRuns()
     {

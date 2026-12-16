@@ -64,7 +64,6 @@ public static class ManifestIssueCodes
     public const string CodeHashInvalid = "code-hash-invalid";
     public const string StepTimeoutInvalid = "step-timeout-invalid";
     public const string StepRetriesInvalid = "step-retries-invalid";
-    public const string StepEnvInvalid = "step-env-invalid";
     public const string StageEmpty = "stage-empty";
     public const string StageNameInvalid = "stage-name-invalid";
     public const string StageNameDuplicate = "stage-name-duplicate";

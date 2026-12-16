@@ -164,7 +164,6 @@ public sealed class RollbackViews(PipelineService pipelines, RunService runs, At
             Steps = [.. info.Steps.Select(s => new Contract.RollbackRunStep
             {
                 Step = s.StepName,
-                Env = s.Env,
                 Current = s.CurrentRunNumber,
                 Target = s.TargetRunNumber,
                 Action = s.Override ? Contract.RollbackAction.Override : Contract.RollbackAction.Rerun,
@@ -195,7 +194,6 @@ public sealed class RollbackViews(PipelineService pipelines, RunService runs, At
     private static Contract.PlannedRollbackStep ToApi(PlannedStep s) => new()
     {
         Step = s.Step,
-        Env = s.Env,
         Current = s.Current,
         Target = s.Target,
         Attempted = s.Attempted,

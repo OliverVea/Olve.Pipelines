@@ -497,33 +497,21 @@ The service never executes TypeScript itself.
 
 ### 5.4 Persistence
 
-Runs, pools, attempts, deployments, pipeline versions, activations, blocked steps, queued run starts
+Runs, pools, attempts, pipeline versions, activations, blocked steps, queued run starts
 and disables (with their history) are
 persisted and survive a restart, including the instance redeploying itself mid-run: the executor
 reattaches to its Jobs by name.
 
-### 5.4.1 Environments and deployments
+### 5.4.1 What each stage runs
 
-A step may declare the environment it deploys to (`env: "prod"`, manifest `env`). When an attempt of
-it starts deploying (InProgress past its preflight), `DeploymentService` records a `Deployment` with
-`Outcome` `InProgress`, and updates it when the attempt ends: `Succeeded`, `Failed`, `Cancelled`, or
-`Lost` (failure kind `JobLost`, which a restart that finds the Job gone records, or `Evicted`). An
-attempt that ends before it started deploying records nothing; a handler skip drops the record. A
-record holds environment, step, run, attempt, pinned version and config snapshot, commit (the input's
-`source.sha`, else the push's branch head), the attempt's input and output, links, start and finish
-time and the stage the step ran in; a record without an outcome (from before attempts were recorded)
-succeeded. That is enough to deploy the same build again
-without rebuilding, as long as its run is kept: the input's file references (the `source` tree with
-the chart) point into the run's objects. Deployments live in their run's `run.json` (keyed by
-attempt, so recording is idempotent) and are deleted with the run. What an environment runs now is
-its newest successful deployment by finish time, per deploy step; a step the active version no longer
-has (renamed or removed) is not current. Its state (`EnvironmentView`) comes from its newest record:
-`Ok` (succeeded), `Deploying` (in progress) or `Unknown` (failed, cancelled or lost: it may run the
-last good build, the attempted one, or a mix); only a later success clears `Unknown`. Retention pins
-the run of the current deployment and of that newer attempt, and only successful deployments widen a
-run's window. `pl env list` and `pl env history` read them; history comes in offset slices
-(`Slice<T>`) ordered by when each attempt started, so a record never moves, and both reads have a
-`summary` view without the input and output.
+There are no environments or deployment records (a step's `env` was removed in 2026-12). What a step
+runs now is read from run history (`Rollbacks.StepHistory`): the build of its newest successful
+attempt by finish time, a rollback run's attempt counting as the build it went back to, and a newer
+attempt that started its Job (past any preflight) and did not succeed marks the step unsettled. A
+build is healthy in a stage when its run took the stage and the latest attempt of every step there
+succeeded. Every stage and step is treated alike; nothing knows which steps deploy. An attempt keeps
+its input and output, which is enough to run the same build again without rebuilding while its run is
+kept. Stored manifests may still carry `env`; the parser accepts and ignores it.
 
 **Stages** have an identity (`Pipelines.Stages.Stage`): an `Id<Stage>` derived from the version and
 the stage's place in the manifest (`stages[4].cases.ssh[0]`), so it is fixed when the version is

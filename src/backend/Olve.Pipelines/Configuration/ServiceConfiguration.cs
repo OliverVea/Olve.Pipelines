@@ -10,7 +10,6 @@ using Olve.Pipelines.Pipelines.Configs;
 using Olve.Pipelines.Pipelines.Failures;
 using Olve.Pipelines.Pipelines.Manifests;
 using Olve.Pipelines.Pipelines.Retention;
-using Olve.Pipelines.Pipelines.Deployments;
 using Olve.Pipelines.Pipelines.Runs;
 using Olve.Pipelines.Pipelines.Scheduling;
 using Olve.Pipelines.Pipelines.Sync;
@@ -192,8 +191,6 @@ public static class ServiceConfiguration
         services.AddTransient<ActiveAttemptQuery>();
         services.AddTransient<AttemptFileService>();
         services.AddTransient<RunCleanupService>();
-        services.AddSingleton<EntityStore<Deployment>>();
-        services.AddTransient<DeploymentService>();
         services.AddSingleton<AttachmentStore<Pipeline, Pipelines.Rollbacks.PipelineRollbackBlock>>();
         services.AddTransient<Pipelines.Rollbacks.RollbackPlanner>();
         services.AddTransient<Pipelines.Rollbacks.RollbackScheduler>();

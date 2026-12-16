@@ -35,7 +35,6 @@ public class EndpointAuthTests
     private static readonly string[] Reads =
     [
         "GET /api/attempts",
-        "GET /api/environments",
         "GET /api/events",
         "GET /api/pipelines",
         "GET /api/pipelines/{pipelineId}",
@@ -45,7 +44,6 @@ public class EndpointAuthTests
         "GET /api/pipelines/{pipelineId}/config",
         "GET /api/pipelines/{pipelineId}/config/check",
         "GET /api/pipelines/{pipelineId}/config/history",
-        "GET /api/pipelines/{pipelineId}/environments/{env}/deployments",
         "GET /api/pipelines/{pipelineId}/health",
         "GET /api/pipelines/{pipelineId}/reliability",
         "GET /api/pipelines/{pipelineId}/rollback",

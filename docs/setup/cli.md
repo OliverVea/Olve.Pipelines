@@ -96,11 +96,6 @@ pl step rerun <pipeline>#<run>/<step>                 # a cell reruns alone; a m
 pl step cancel <pipeline>#<run>/<step>                 # the run ends Cancelled once the stage settles; a matrix step's name cancels its cells in flight
 pl step history <pipeline>/<step> [--limit <n>] [--offset <n>] [--all]   # newest first by run, then attempt; 50 a page
 
-# environments: what the deploy steps that declare env put where
-pl env list [--pipeline <pipeline>] [--full] [--limit <n>] [--offset <n>] [--all]   # what each environment runs now: STATE ok | deploying | unknown, ATTEMPTED a newer attempt that did not succeed
-pl env history <pipeline> <env> [--limit <n>] [--offset <n>] [--all] [--full]   # its deploy attempts, newest first by start, with their OUTCOME; 20 a page (at most 500), the footer names the next --offset, --all reads every page
-                                                       # --json leaves out each record's input and output (they can be hundreds of KB); --full includes them
-
 # rolling back (see rollback.md): <stage> is a stage's systemName
 pl rollback <pipeline> --until-stage <stage> [--build <run>] [--yes|--dry-run]   # prints the plan, asks, then blocks the stage and reruns every step from it to the last with an older build's input
 pl rollback <pipeline> [--continue]                    # the block and the newest rollback run; --continue resumes a failed one

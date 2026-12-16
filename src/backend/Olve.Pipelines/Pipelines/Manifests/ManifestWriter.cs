@@ -265,7 +265,6 @@ public static class ManifestWriter
         WriteExternalInputs(w, s, model => model);
         if (s.Preflight) w.WriteBoolean("preflight", true);
         if (s.RollbackAction) w.WriteBoolean("rollback", true);
-        if (s.Env is not null) w.WriteString("env", s.Env);
         if (s.Matrix is { } matrix)
         {
             w.WritePropertyName("matrix");

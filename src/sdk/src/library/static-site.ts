@@ -94,7 +94,7 @@ interface SiteDeployCommon<D extends string> {
   healthPath?: string;
   rolloutTimeoutSeconds?: number;
   timeoutSeconds?: number;
-  /** The environment this step deploys to (`beta`, `prod`): each attempt is recorded as its deployment, for `pl env` and `pl rollback`. */
+  /** @deprecated Ignored: `env` was removed (rollback reads run history alone). Delete it; the next major SDK drops it. */
   env?: string;
 }
 
@@ -156,7 +156,7 @@ export interface SitePagesDef<D extends string, K extends string> {
    */
   branch?: string;
   timeoutSeconds?: number;
-  /** The environment this step deploys to (`beta`, `prod`): each attempt is recorded as its deployment, for `pl env` and `pl rollback`. */
+  /** @deprecated Ignored: `env` was removed (rollback reads run history alone). Delete it; the next major SDK drops it. */
   env?: string;
 }
 
@@ -317,7 +317,6 @@ export function staticSite<const N extends string, const K extends string = neve
           ? { rolloutTimeoutSeconds: d.rolloutTimeoutSeconds }
           : {}),
         ...(d.timeoutSeconds !== undefined ? { timeoutSeconds: d.timeoutSeconds } : {}),
-        ...(d.env !== undefined ? { env: d.env } : {}),
       },
       d.sshKey,
       undefined,
@@ -485,7 +484,6 @@ export function staticSite<const N extends string, const K extends string = neve
       secrets: [p.apiToken],
       timeoutSeconds: p.timeoutSeconds ?? 900,
       retries: DEFAULT_RETRIES,
-      ...(p.env !== undefined ? { env: p.env } : {}),
       settings: {
         accountId: p.accountId,
         project: p.project,

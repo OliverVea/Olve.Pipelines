@@ -87,8 +87,6 @@ public static class ApiHandlerConfiguration
         api.RunStepsFiles.WithTags("Steps").WithSummary("List a step's files");
         api.RunStepsOutput.RequireRead().WithTags("Steps").WithSummary("Get a step's output");
         api.RunStepsLogs.RequireRead().WithTags("Steps").WithSummary("Get a step's log");
-        api.EnvironmentsList.RequireRead().WithTags("Environments").WithSummary("List what each environment runs now");
-        api.EnvironmentsHistory.RequireRead().WithTags("Environments").WithSummary("Get an environment's deployments");
         api.AttemptsList.RequireRead().WithTags("Attempts").WithSummary("List running attempts");
         api.RunStepsLogStream.RequireRead().WithTags("Steps").WithSummary("Stream a step's log");
         api.EventsStream.RequireRead().WithTags("Events").WithSummary("Stream change events");

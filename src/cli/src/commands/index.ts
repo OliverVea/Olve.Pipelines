@@ -5,7 +5,6 @@ import { ciCommands } from './ci';
 import { configCommands } from './config';
 import { clusterCommands } from './cluster';
 import { devCommands } from './dev';
-import { envCommands } from './env';
 import { loginCommand } from './login';
 import { pipelineCommands } from './pipeline';
 import { profileCommands } from './profile';
@@ -26,7 +25,6 @@ export const commands: readonly Command[] = [
   ...runCommands,
   ...stepCommands,
   ...attemptCommands,
-  ...envCommands,
   ...rollbackCommands,
   ...ciCommands,
   watchCommand,

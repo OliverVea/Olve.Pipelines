@@ -46,21 +46,18 @@ model PlannedRollbackStep {
   /** How the step is rolled back. */
   action: RollbackAction;
 
-  /** The environment a deploy step declares; null for other steps. */
-  env: string | null;
-
-  /** The build the step ran last (for a deploy step: its environment's last successful deploy); 0 when none succeeded. */
+  /** The build the step last ran successfully (a rollback run counts as the build it went back to); 0 when none. */
   current: int32;
 
   /**
-   * A deploy step whose newest attempt did not succeed (failed, cancelled, lost or still running): that attempt's build.
-   * The environment may run it, or part of it, so the step reruns even when `current` is the target.
+   * A newer attempt of the step that started running and did not succeed (failed, cancelled, lost or still running):
+   * that attempt's build. It may have applied part of that build, so the step reruns even when `current` is the target.
    */
   attempted: int32 | null;
 
   target: int32 | null;
 
-  /** The commit the target build deployed (deploy steps). */
+  /** The commit the target build ran the step with (its input's `source.sha`, else the commit its run was pushed for). */
   commit: string | null;
 
   /** Why the step can't be rerun with the target's input, such as a missing recorded input; the plan then refuses. */
@@ -86,6 +83,8 @@ model RollbackCandidate {
   run: int32;
   versionStamp: string;
   commit: string | null;
+
+  /** When the build finished the cut stage. */
   deployedAt: utcDateTime;
 }
 
@@ -184,7 +183,6 @@ model RollbackResult {
 /** One step a rollback run reruns. `status` is its latest attempt's (`pending` before it has one). */
 model RollbackRunStep {
   step: string;
-  env: string | null;
   current: int32;
   target: int32;
 
@@ -217,7 +215,7 @@ model RollbackStatus {
 interface Rollbacks {
   /**
    * What `pl rollback --until-stage <stage>` would do: each stage from the cut on goes to the newest build healthy there
-   * (every step of the stage succeeded in that run and its deploys applied) that is older than what it ran last and not
+   * (that run applied the stage and every step there succeeded) that is older than what it ran last and not
    * newer than an earlier stage's target; each of its steps reruns with the input that build ran it with. `build` uses
    * one build instead. Read-only: it changes and blocks nothing.
    */

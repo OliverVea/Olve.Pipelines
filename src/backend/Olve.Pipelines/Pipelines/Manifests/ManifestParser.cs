@@ -426,11 +426,10 @@ public static class ManifestParser
             : new Dictionary<string, ExternalInput>();
         var matrix = e.TryGetProperty("matrix", out var matrixEl) ? ParseMatrix(ctx, matrixEl, Ctx.Child(path, "matrix")) : null;
         var matrixOk = !e.TryGetProperty("matrix", out _) || matrix is not null;
-        var env = ctx.OptionalString(e, "env", path);
-        var envOk = !e.TryGetProperty("env", out _) || env is not null;
+        // "env" (removed 2026-12): versions stored before then still carry it; it is accepted and ignored.
 
         if (!matrixOk || name is null || description is null || kind is null || image is null || inputTypes is null || input is null || !outputOk || secrets is null
-            || !timeoutOk || !retriesOk || !configOk || configEntries is null || !clusterAccessOk || !reuseOk || !preflightOk || !rollbackOk || externalInputs is null || !envOk)
+            || !timeoutOk || !retriesOk || !configOk || configEntries is null || !clusterAccessOk || !reuseOk || !preflightOk || !rollbackOk || externalInputs is null)
             return null;
         return new StepDescriptor(name, description, kind, image, inputTypes!, input!, output, secrets, handlerHash, timeout, retries, config)
         {
@@ -441,7 +440,6 @@ public static class ManifestParser
             Preflight = e.TryGetProperty("preflight", out _),
             RollbackAction = e.TryGetProperty("rollback", out _),
             Matrix = matrix,
-            Env = env,
         };
     }
 

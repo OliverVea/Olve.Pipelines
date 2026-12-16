@@ -301,6 +301,24 @@ public class CiQueueTests
         await Assert.That((s.Entry(7).State, s.Entry(7).Reason)).IsEqualTo((CiQueueState.Removed, "label removed"));
     }
 
+    // Auto-merge and the label both ask: the entry stays while either does, and leaves once neither does.
+    [Test]
+    public async Task With_auto_merge_and_the_label_the_entry_leaves_once_neither_asks()
+    {
+        await using var s = new CiScenario();
+
+        s.Push(7, A, autoMerge: true, queueLabel: true);
+        await Assert.That((s.Entry(7).State, s.Entry(7).Via)).IsEqualTo((CiQueueState.Queued, CiQueueVia.AutoMerge));
+
+        s.Clock.Advance(TimeSpan.FromSeconds(1));
+        s.Push(7, A, queueLabel: true);
+        await Assert.That(s.Entry(7).State).IsEqualTo(CiQueueState.Queued);
+
+        s.Clock.Advance(TimeSpan.FromSeconds(1));
+        s.Push(7, A);
+        await Assert.That((s.Entry(7).State, s.Entry(7).Reason)).IsEqualTo((CiQueueState.Removed, "label removed"));
+    }
+
     // A pull request with no queue label and no auto-merge stays out of the queue.
     [Test]
     public async Task Another_label_does_not_enqueue()

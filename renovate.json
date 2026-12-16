@@ -6,9 +6,8 @@
   "minimumReleaseAge": "3 days",
   "internalChecksFilter": "strict",
   "automerge": true,
-  "platformAutomerge": false,
-  "automergeType": "pr",
-  "automergeStrategy": "rebase",
+  "automergeType": "label",
+  "automergeLabel": "olve-queue",
   "helm-values": {
     "managerFilePatterns": [
       "/(^|/)values-[^/]+\\.ya?ml$/"

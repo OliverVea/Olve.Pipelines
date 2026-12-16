@@ -115,8 +115,10 @@ public class CiQueueActions(
             var reason = after.State == PullRequestState.Closed ? "closed"
                 : after.HeadSha != entry.HeadSha ? "pushed"
                 : after.Draft ? "draft"
-                : before?.AutoMerge == true && !after.AutoMerge && !after.QueueLabel && entry.Via == CiQueueVia.AutoMerge ? "auto-merge turned off"
-                : before?.QueueLabel == true && !after.QueueLabel && !after.AutoMerge && entry.Via == CiQueueVia.Label ? "label removed"
+                : entry.Via != CiQueueVia.Api && !after.AutoMerge && !after.QueueLabel
+                    ? before?.AutoMerge == true ? "auto-merge turned off"
+                    : before?.QueueLabel == true ? "label removed"
+                    : null
                 : null;
             if (reason is null)
                 return;

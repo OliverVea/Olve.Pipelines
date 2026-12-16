@@ -142,9 +142,9 @@ that refuses fails the rollback run at that step, and the cut stays blocked.
 ## Warnings
 
 A plan can carry **warnings**: things the rollback does that may surprise, without refusing. Today
-that is a secret a rerun step declares that isn't set. A declared secret is optional (unset means
-its variable is unset), and what was set when the target ran isn't recorded, so the step reruns
-without it, as any run does while it is unset. The warning names the secret and the steps it
+that is a secret a step after the cut declares that isn't set. A declared secret is optional (unset
+means its variable is unset), and what was set when the target ran isn't recorded, so the step is
+rolled back without it (rerun or its own action), as any run does while it is unset. The warning names the secret and the steps it
 affects; set the secret first (`pl secret set`) if the step needs it.
 
 If what ran changes between the plan and your answer, the server refuses with a conflict and

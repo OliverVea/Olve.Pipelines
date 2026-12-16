@@ -192,7 +192,7 @@ describe('rollback', () => {
   test('the plan shows warnings, and a stage by its display and system name', async () => {
     const warned = plan({
       warnings: [
-        "secret REGISTRY_PASSWORD is not set: 'deploy-beta' rerun without it, as runs do while it is unset",
+        "secret REGISTRY_PASSWORD is not set: 'deploy-beta' roll back without it, as runs do while it is unset",
       ],
     });
     warned.stages[0]!.stage.displayName = 'Beta';

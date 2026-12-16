@@ -18,7 +18,8 @@ public record GitHubPullRequest(
     [property: JsonPropertyName("mergeable")] bool? Mergeable = null,
     [property: JsonPropertyName("merge_commit_sha")] string? MergeCommitSha = null,
     [property: JsonPropertyName("auto_merge")] GitHubAutoMerge? AutoMerge = null,
-    [property: JsonPropertyName("user")] GitHubUser? User = null)
+    [property: JsonPropertyName("user")] GitHubUser? User = null,
+    [property: JsonPropertyName("labels")] GitHubLabel[]? Labels = null)
 {
     /// <summary>From another repository; a fork whose repository was deleted has none.</summary>
     public bool FromFork => !string.Equals(Head.Repo?.FullName, Base.Repo?.FullName, StringComparison.OrdinalIgnoreCase);
@@ -26,6 +27,9 @@ public record GitHubPullRequest(
 
 /// <summary>The account that opened the pull request.</summary>
 public record GitHubUser([property: JsonPropertyName("login")] string Login);
+
+/// <summary>A label on the pull request.</summary>
+public record GitHubLabel([property: JsonPropertyName("name")] string Name);
 
 /// <summary>Set while GitHub auto-merge is turned on for the pull request.</summary>
 public record GitHubAutoMerge([property: JsonPropertyName("merge_method")] string? MergeMethod);

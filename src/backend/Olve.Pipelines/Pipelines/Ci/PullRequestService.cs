@@ -67,7 +67,8 @@ public class PullRequestService(EntityStore<PullRequest> store, IdProvider idPro
                 reported.Mergeable ?? (samePush ? held!.Mergeable : null),
                 reported.UpdatedAt,
                 samePush ? held!.LastPushAt : seenAt,
-                reported.AutoMerge is not null);
+                reported.AutoMerge is not null,
+                reported.Labels?.Any(l => string.Equals(l.Name, PullRequest.QueueLabelName, StringComparison.OrdinalIgnoreCase)) == true);
             if (pull != held)
                 store.Set(pull);
             return PullRequestChange.Tracked;

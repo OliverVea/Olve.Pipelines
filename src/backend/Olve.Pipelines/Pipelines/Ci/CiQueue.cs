@@ -25,6 +25,7 @@ public enum CiQueueVia
 {
     Api,
     AutoMerge,
+    Label,
 }
 
 /// <summary>

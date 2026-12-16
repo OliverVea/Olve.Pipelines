@@ -40,7 +40,8 @@ public class CiQueueStatuses(CiStatusDelivery delivery, CiStatusOptions options)
 }
 
 /// <summary>
-/// Puts pull requests into the merge queue and takes them out: through the API, by GitHub auto-merge, and when a
+/// Puts pull requests into the merge queue and takes them out: through the API, by GitHub auto-merge or the
+/// <c>olve-queue</c> label, and when a
 /// pull request moves on (a push, a close, a retarget, back to draft). Taking out an entry that is being tested
 /// cancels its queue run and queues the rest of its batch again. Transient.
 /// </summary>
@@ -114,24 +115,28 @@ public class CiQueueActions(
             var reason = after.State == PullRequestState.Closed ? "closed"
                 : after.HeadSha != entry.HeadSha ? "pushed"
                 : after.Draft ? "draft"
-                : before?.AutoMerge == true && !after.AutoMerge && entry.Via == CiQueueVia.AutoMerge ? "auto-merge turned off"
+                : before?.AutoMerge == true && !after.AutoMerge && !after.QueueLabel && entry.Via == CiQueueVia.AutoMerge ? "auto-merge turned off"
+                : before?.QueueLabel == true && !after.QueueLabel && !after.AutoMerge && entry.Via == CiQueueVia.Label ? "label removed"
                 : null;
             if (reason is null)
                 return;
             Remove(entry, reason).DiscardResult();
         }
 
-        if (AsksForQueue(before, after) && Enqueue(after, CiQueueVia.AutoMerge, null).TryPickProblems(out var problems))
-            logger.LogProblems(LogLevel.Information, problems, "Pull request #{Pull} has auto-merge on but can't enter the merge queue", after.Number);
+        var via = AsksForQueue(before?.AutoMerge, before, after.AutoMerge, after) ? CiQueueVia.AutoMerge
+            : AsksForQueue(before?.QueueLabel, before, after.QueueLabel, after) ? CiQueueVia.Label
+            : (CiQueueVia?)null;
+        if (via is { } asked && Enqueue(after, asked, null).TryPickProblems(out var problems))
+            logger.LogProblems(LogLevel.Information, problems, "Pull request #{Pull} asks for the merge queue ({Via}) but can't enter it", after.Number, asked);
     }
 
     /// <summary>
-    /// Auto-merge asks for the queue when it is turned on, and again on a new head or out of draft, so a fix pushed
-    /// after a failure goes back in; a pull request removed at the same head stays out.
+    /// Auto-merge or the label asks for the queue when it is turned on, and again on a new head or out of draft, so a
+    /// fix pushed after a failure goes back in; a pull request removed at the same head stays out.
     /// </summary>
-    private static bool AsksForQueue(PullRequest? before, PullRequest after) =>
-        after is { AutoMerge: true, State: PullRequestState.Open, Draft: false }
-        && (before is null || !before.AutoMerge || before.HeadSha != after.HeadSha || before.Draft || before.State != PullRequestState.Open);
+    private static bool AsksForQueue(bool? askedBefore, PullRequest? before, bool asks, PullRequest after) =>
+        asks && after is { State: PullRequestState.Open, Draft: false }
+        && (before is null || askedBefore != true || before.HeadSha != after.HeadSha || before.Draft || before.State != PullRequestState.Open);
 
     /// <summary>A pull request is no longer tracked: it left the binding's branch.</summary>
     public void Forget(PullRequest pull)

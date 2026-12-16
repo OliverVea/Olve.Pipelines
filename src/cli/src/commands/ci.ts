@@ -513,7 +513,7 @@ ${pagingHelp('Pull requests', 20)}
     detail: `pl ci queue <pipeline>
 
   The entries still to merge, in order: queued (with their place) or testing, the queue runs
-  that tested each, and how it entered (api with who asked, or auto-merge). Then the entries
+  that tested each, and how it entered (api with who asked, auto-merge, or the olve-queue label). Then the entries
   merged or removed in the last day, newest first, with why a removed one left.`,
     async run(ctx) {
       const { id } = await resolvePipeline(ctx.api, ctx.args.operand(0)!);

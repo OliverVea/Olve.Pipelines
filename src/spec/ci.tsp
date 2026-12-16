@@ -174,10 +174,11 @@ enum QueueEntryState {
   removed,
 }
 
-/** How a pull request entered the queue: through the API or by GitHub auto-merge being turned on. */
+/** How a pull request entered the queue: through the API, by GitHub auto-merge being turned on, or by the `olve-queue` label. */
 enum QueueEntryVia {
   api,
   `auto-merge`: "auto-merge",
+  label,
 }
 
 /** A pull request's place in the merge queue. */

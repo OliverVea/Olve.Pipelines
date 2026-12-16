@@ -28,13 +28,16 @@ function ownArgv(): string[] {
   return [process.execPath, ...process.argv.slice(1)];
 }
 
+/** The modes that run a step's own code, and so may print its secrets. */
+const SUPERVISED_MODES = new Set(['run', 'preflight', 'rollback']);
+
 /**
  * Runs the step as a masked child and answers its exit code, or undefined when this process should
- * run the step itself: it is the child, the mode isn't `run` or `preflight`, or there is nothing to mask.
+ * run the step itself: it is the child, the mode doesn't run the step's code (`run`, `preflight`, `rollback`),
+ * or there is nothing to mask.
  */
 export async function supervise(argv: readonly string[]): Promise<number | undefined> {
-  if ((argv[0] !== 'run' && argv[0] !== 'preflight') || process.env[SUPERVISED])
-    return undefined;
+  if (!SUPERVISED_MODES.has(argv[0] ?? '') || process.env[SUPERVISED]) return undefined;
   const patterns = secretPatterns();
   if (patterns.length === 0) return undefined;
 

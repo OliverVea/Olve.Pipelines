@@ -201,6 +201,12 @@ to the held runs at once, while the stage's other blocked steps stay held: the n
 it (latest-wins; older held runs are superseded), even if it is the build you rolled back from. So
 push the fix first, and unblock a stage's deploy steps only when you are ready for them to run.
 
+Unblock after the rollback run finished (`pl wait rollback <pipeline>`): while it runs it wins over
+every other run past the cut, so a run you release then is cancelled as soon as it gets there. A
+block also holds only what reaches the step after it is set: an attempt already scheduled there
+when the rollback blocked the stage still runs, and an executed rollback cancels it, but a refused
+or nothing-to-do rollback cancels nothing.
+
 Before rollbacks blocked steps, a rollback set one block on the whole pipeline at its cut
 (`pl unblock`). An instance upgraded from then turns such a block into step blocks on its cut
 stage's steps, found in the pipeline's active version (else the steps the stage had when the

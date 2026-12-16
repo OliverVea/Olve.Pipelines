@@ -108,7 +108,7 @@ function printResult(out: Output, label: string, result: RollbackResult): void {
       break;
     case 'joined':
       out.line(
-        `A rollback was already running at the same or an earlier stage: joined ${label}#${result.run}. The steps of its cut stage stay blocked (\`pl step blocked ${label}\` lists them).`,
+        `A rollback was already running at the same or an earlier stage: joined ${label}#${result.run}. The steps of its cut stage stay blocked (\`pl step blocked "${label}"\` lists them).`,
       );
       break;
     case 'nothingToDo':

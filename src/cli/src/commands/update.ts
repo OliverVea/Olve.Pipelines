@@ -5,7 +5,7 @@ import {
   replaceBinary,
   updateOlveBeside,
   type OlveBeside,
-} from '../../../olve/src/update';
+} from '@olivervea/olve-session/update';
 import { call } from '../api';
 import { VERSION } from '../cli';
 import { CliError, describe } from '../errors';

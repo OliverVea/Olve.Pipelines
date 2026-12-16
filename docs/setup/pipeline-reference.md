@@ -603,6 +603,14 @@ A handler returns a valid output (validated strictly against the output model) o
 
 Test handlers with `testHandler(step, input, { ctx })` from `@olivervea/pipelines/testing` under `bun test`.
 
+**Rollback.** A [rollback](rollback.md) past a step reruns it with the input its target build ran it
+with. When a rerun would do the wrong thing (a publish step would publish again), give the step its
+own action: `implement(step, handler, { rollback: async (input, { target, current }, ctx) => … })`.
+It gets the target's recorded input and both builds' recorded outputs, returns the step's output (or
+nothing for the target's), and refuses by throwing. In a rollback run `ctx.run` is the rollback run
+itself (its number and version stamp), not the build it goes back to: that is `target.run` and
+`target.version`. See [A step's own rollback action](rollback.md#a-steps-own-rollback-action).
+
 ## The pipeline
 
 ```ts

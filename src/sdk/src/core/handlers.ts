@@ -59,13 +59,57 @@ type HasExternalInput<I> = true extends {
   ? true
   : false;
 
+/** A build as a rollback action sees it: its run number, version stamp and the step's recorded output there. */
+export interface RollbackBuild<S extends AnyStep> {
+  readonly run: number;
+  /** The run's version stamp (`yyyy.MM.dd.<run>`). */
+  readonly version: string;
+  /** The step's output in that build; undefined when it had none or none was recorded. */
+  readonly output: OutputValue<S> | undefined;
+}
+
+/** What a rollback action gets besides the target's recorded input. */
+export interface RollbackContext<S extends AnyStep> {
+  /** The build the rollback goes back to. Its recorded input is the action's `input`. */
+  readonly target: RollbackBuild<S>;
+  /** The build the step ran last; undefined when it never succeeded (only an attempt that did not). */
+  readonly current: RollbackBuild<S> | undefined;
+}
+
+/**
+ * A step's own rollback action: what a rollback past the step runs instead of rerunning the step with the target
+ * build's recorded input. It gets that input, the target's and the current build's recorded outputs and the handler's
+ * ctx (the step's image, secrets and config of the target build). It returns the step's output for the rollback run, or
+ * nothing to record the target's output. Throwing fails the rollback there (the cut stays blocked): that is how an
+ * action refuses, e.g. a migration that can't run down.
+ */
+export type RollbackAction<S extends AnyStep> = (
+  input: StepInput<S['input']>,
+  rollback: RollbackContext<S>,
+  ctx: CtxOf<S>,
+) => Awaitable<HandlerResult<S> | void>;
+
 export interface ImplementOptions<S extends AnyStep> {
   /**
    * Runs before the step starts waiting for its external inputs, e.g. to hand work and
    * `ctx.inputUrl(...)` to the system that will answer. Throwing fails the attempt without waiting.
    */
   preflight?: Preflight<S>;
+  /**
+   * The step's own rollback action. Without one, a rollback past the step reruns it with the input the target build
+   * ran it with. Define one when a rerun would not put things back, e.g. a publish step that would publish a new
+   * version: move the channel (an npm dist-tag, a `latest` tag) back to the target's version instead.
+   */
+  rollback?: RollbackAction<S>;
 }
+
+/** The options `implement` takes for `S`: a preflight only for a step with an external input. */
+export type ImplementOptionsFor<S extends AnyStep> =
+  HasExternalInput<S['input']> extends true
+    ? ImplementOptions<S>
+    : Omit<ImplementOptions<S>, 'preflight'> & {
+        preflight?: '❌ a preflight needs a step with an external(...) input';
+      };
 
 /** A step with its handler. It is itself a step: stage it like any value. */
 export type Implementation<S extends AnyStep = AnyStep> = S & {
@@ -75,6 +119,8 @@ export type Implementation<S extends AnyStep = AnyStep> = S & {
   readonly handler: Handler<S>;
   /** Runs before the step waits for its external inputs; absent when none. */
   readonly preflight?: Preflight<S>;
+  /** The step's own rollback action; absent = a rollback reruns the step. */
+  readonly rollback?: RollbackAction<S>;
 };
 
 /** Block-bodied/async returns get no excess-property check; this restores it for handler outputs. */
@@ -99,16 +145,20 @@ export function implement<S extends AnyStep, R extends HandlerResult<S>>(
     input: StepInput<S['input']>,
     ctx: CtxOf<S>,
   ) => Awaitable<R & NoExtraFields<R, OutputValue<S>>>,
-  options?: HasExternalInput<S['input']> extends true
-    ? ImplementOptions<S>
-    : '❌ a preflight needs a step with an external(...) input',
+  options?: ImplementOptionsFor<S>,
 ): Implementation<S> {
   if (isImplementation(step))
     throw new TypeError(
       `step '${(step as AnyStep).name}' already carries its implementation`,
     );
-  const preflight =
-    typeof options === 'object' ? (options as ImplementOptions<S>).preflight : undefined;
+  const opts =
+    typeof options === 'object' && options !== null
+      ? (options as ImplementOptions<S>)
+      : {};
+  const preflight = opts.preflight;
+  const rollback = opts.rollback;
+  if (rollback !== undefined && typeof rollback !== 'function')
+    throw new TypeError(`step '${(step as AnyStep).name}': rollback must be a function`);
   if (
     preflight !== undefined &&
     !Object.values((step as AnyStep).input as Record<string, unknown>).some(isExternal)
@@ -122,6 +172,7 @@ export function implement<S extends AnyStep, R extends HandlerResult<S>>(
     step,
     handler: handler as unknown as Handler<S>,
     ...(preflight !== undefined ? { preflight } : {}),
+    ...(rollback !== undefined ? { rollback } : {}),
   }) as unknown as Implementation<S>;
 }
 

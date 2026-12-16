@@ -45,6 +45,7 @@ const plan = (extra: Partial<RollbackPlan> = {}): RollbackPlan => ({
   order: [
     {
       step: 'smoke-beta',
+      action: 'override',
       env: null,
       current: 12,
       attempted: null,
@@ -54,6 +55,7 @@ const plan = (extra: Partial<RollbackPlan> = {}): RollbackPlan => ({
     },
     {
       step: 'deploy-beta',
+      action: 'rerun',
       env: 'beta',
       current: 12,
       attempted: 13,
@@ -92,9 +94,9 @@ describe('rollback', () => {
     );
     expect(result.stdout).toMatch(/beta\s+#12\s+#11/);
     expect(result.stdout).toMatch(/prod\s+#11\s+unchanged\s+already on #11/);
-    expect(result.stdout).toMatch(/smoke-beta\s+-\s+#12\s+#11/);
+    expect(result.stdout).toMatch(/smoke-beta\s+override\s+-\s+#12\s+#11/);
     expect(result.stdout).toMatch(
-      /deploy-beta\s+beta\s+#12 \(tried #13\)\s+#11\s+abcdef0/,
+      /deploy-beta\s+rerun\s+beta\s+#12 \(tried #13\)\s+#11\s+abcdef0/,
     );
     const execute = requests.find((r) => r.method === 'POST')!;
     expect(execute.body).toEqual({
@@ -163,6 +165,7 @@ describe('rollback', () => {
       order: [
         {
           step: 'deploy-beta',
+          action: 'rerun',
           env: 'beta',
           current: 12,
           attempted: null,
@@ -180,7 +183,7 @@ describe('rollback', () => {
       prompt: async () => 'n',
     });
     expect(result.stdout).toMatch(
-      /deploy-beta\s+beta\s+#12\s+#11\s+-\s+its image 'image' is a built/,
+      /deploy-beta\s+rerun\s+beta\s+#12\s+#11\s+-\s+its image 'image' is a built/,
     );
     expect(result.stdout).toContain('Refused (nothing would be rerun)');
     expect(requests.some((r) => r.method === 'POST')).toBe(false);

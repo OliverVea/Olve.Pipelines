@@ -3,7 +3,11 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { isImplementation, type Implementation } from '../core/handlers.ts';
+import {
+  isImplementation,
+  type Implementation,
+  type RollbackContext,
+} from '../core/handlers.ts';
 import { cellName, parseCell } from '../core/matrix.ts';
 import type { FileRef } from '../core/models.ts';
 import type {
@@ -37,6 +41,11 @@ export interface TestHandlerOptions<S extends AnyStep> {
   callbackUrls?: Record<string, string>;
   /** The cell to run a matrix step in (`ctx.cell`), like `OLVE_CELL`. */
   cell?: CellOf<S>;
+  /**
+   * Run the step's rollback action instead of its handler, with this context (like `$rollback` in a rollback run's
+   * input.json); `input` is then the target build's recorded input. Throws when the step has no rollback action.
+   */
+  rollback?: RollbackContext<S>;
 }
 
 export type TestResult<S extends AnyStep> = {
@@ -68,7 +77,20 @@ export async function testHandler<S extends AnyStep>(
       'testHandler expects implement(…): a step that carries its implementation',
     );
   const step: AnyStep = target.step;
-  const fn = target.handler as unknown as StepFunction;
+  let fn = target.handler as unknown as StepFunction;
+  if (opts.rollback !== undefined) {
+    const action = target.rollback;
+    if (!action)
+      throw new TypeError(
+        `step '${step.name}' has no rollback action (implement(step, fn, { rollback }))`,
+      );
+    const context = opts.rollback;
+    // As the harness does: returning nothing records the target's output.
+    fn = async (i, c) => {
+      const value = await action(i as never, context, c as never);
+      return value === undefined && step.output ? context.target.output : value;
+    };
+  }
 
   const cell = step.matrix
     ? parseCell(

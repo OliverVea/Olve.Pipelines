@@ -16,7 +16,11 @@ public sealed record HarnessLaunch(
     StepDescriptor Step,
     IReadOnlyList<string> Cases,
     MatrixCell? Cell,
-    int? VersionNumber);
+    int? VersionNumber)
+{
+    /// <summary>The Job runs the step's own rollback action (harness <c>rollback &lt;step&gt;</c>).</summary>
+    public bool RollbackAction { get; init; }
+}
 
 /// <summary>
 /// The side of an attempt that its kind owns, as <see cref="KubernetesJobExecutor"/> drives it: where its Job lives,
@@ -83,7 +87,8 @@ public sealed class CdHarnessAttempt(
             return problems;
         _launch = launch;
         return new HarnessLaunch(launch.InputJson, launch.Version.BinaryKey, launch.Run.VersionStamp, launch.Step, launch.Cases,
-            launch.Cell, launch.Version.Number);
+            launch.Cell, launch.Version.Number)
+        { RollbackAction = launch.RollbackAction };
     }
 
     public async Task<IReadOnlyDictionary<string, string>?> CallbackUrlsAsync(CancellationToken ct) =>

@@ -5,6 +5,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { devConfig } from '../../src/dev/cli.ts';
 import { runHarness, type HarnessConfig } from '../../src/harness/main.ts';
+import { describePipeline } from '../../src/describe/describe.ts';
+import { testHandler } from '../../src/testing/index.ts';
 import { pipelineData } from '../../src/builder/pipeline.ts';
 import { paths, runInfoFromEnv } from '../../src/harness/env.ts';
 import { EXIT } from '../../src/harness/exit.ts';
@@ -247,7 +249,7 @@ describe('run', () => {
     });
   });
   const USAGE =
-    'usage: step describe [--sentinels] | step run <step> | step preflight <step> | step map-trigger <trigger>';
+    'usage: step describe [--sentinels] | step run <step> | step preflight <step> | step rollback <step> | step map-trigger <trigger>';
   test.each([
     { args: ['run'], err: USAGE },
     { args: ['map-trigger'], err: USAGE },
@@ -1195,5 +1197,146 @@ describe('map-trigger', () => {
     expect(bad.envelope).toMatchObject({ status: 'failed', error: { kind: 'output' } });
     const threw = await run(['map-trigger', 'push'], { ref: 'x', after: SHA });
     expect(threw.code).toBe(EXIT.handlerFailed);
+  });
+});
+
+describe('rollback', () => {
+  const Pkg = model('RbPkg', z.object({ version: z.string() }));
+  const Published = model(
+    'RbPublished',
+    z.object({ version: z.string(), tag: z.string() }),
+  );
+  const moved: unknown[] = [];
+  const publish = implement(
+    step({
+      name: 'publish',
+      description: '',
+      image: 'alpine',
+      input: { pkg: Pkg },
+      output: Published,
+    }),
+    ({ pkg }) => ({ version: `${pkg.version}-new`, tag: 'latest' }),
+    {
+      rollback: async ({ pkg }, rollback, ctx) => {
+        moved.push({ pkg, rollback });
+        if (pkg.version === 'refuse') throw new Error('this release cannot be undone');
+        ctx.log('moving latest', { to: rollback.target.output?.version });
+        if (pkg.version === 'keep') return;
+        return { version: rollback.target.output!.version, tag: 'latest' };
+      },
+    },
+  );
+  const plain = custom('plain', {}, () => null);
+  const p = [publish, plain].reduce((acc: any, s) => acc.stage(s), bare());
+  const context = (
+    current: unknown = {
+      run: 9,
+      version: '2026.12.16.9',
+      output: { version: '9', tag: 'latest' },
+    },
+  ) => ({
+    target: { run: 7, version: '2026.12.16.7', output: { version: '7', tag: 'latest' } },
+    current,
+  });
+
+  test('runs the action on the recorded input with $rollback, not the handler', async () => {
+    moved.length = 0;
+    const r = await runWith(p, ['rollback', 'publish'], {
+      pkg: { version: '7' },
+      $rollback: context(),
+    });
+    expect(r.code).toBe(EXIT.ok);
+    expect(r.envelope).toEqual({
+      status: 'succeeded',
+      output: { version: '7', tag: 'latest' },
+    });
+    expect(moved).toEqual([
+      {
+        pkg: { version: '7' },
+        rollback: {
+          target: {
+            run: 7,
+            version: '2026.12.16.7',
+            output: { version: '7', tag: 'latest' },
+          },
+          current: {
+            run: 9,
+            version: '2026.12.16.9',
+            output: { version: '9', tag: 'latest' },
+          },
+        },
+      },
+    ]);
+    expect(r.io.err).toContain("step 'publish': rollback action, back to #7 from #9");
+  });
+
+  test("returning nothing records the target's output; a missing current is undefined", async () => {
+    moved.length = 0;
+    const r = await runWith(p, ['rollback', 'publish'], {
+      pkg: { version: 'keep' },
+      $rollback: context(null),
+    });
+    expect(r.code).toBe(EXIT.ok);
+    expect(r.envelope).toEqual({
+      status: 'succeeded',
+      output: { version: '7', tag: 'latest' },
+    });
+    expect(
+      (moved[0] as { rollback: { current: unknown } }).rollback.current,
+    ).toBeUndefined();
+  });
+
+  test('a throw fails it: that is how an action refuses', async () => {
+    const r = await runWith(p, ['rollback', 'publish'], {
+      pkg: { version: 'refuse' },
+      $rollback: context(),
+    });
+    expect(r.code).toBe(EXIT.handlerFailed);
+    expect(r.envelope).toEqual({
+      status: 'failed',
+      error: {
+        kind: 'handler',
+        message: "step 'publish' failed: this release cannot be undone",
+      },
+    });
+  });
+
+  test('without $rollback the input is invalid (exit 65)', async () => {
+    const r = await runWith(p, ['rollback', 'publish'], { pkg: { version: '7' } });
+    expect(r.code).toBe(EXIT.inputInvalid);
+    expect(r.envelope.error.message).toContain('has no $rollback');
+  });
+
+  test('a step without a rollback action exits 78 and says so', async () => {
+    const r = await runWith(p, ['rollback', 'plain'], { $rollback: context() });
+    expect(r.code).toBe(EXIT.configInvalid);
+    expect(r.io.err).toEqual([
+      "step 'plain' has no rollback action (implement(step, fn, { rollback }))",
+    ]);
+  });
+
+  test('describe records rollback: true only on a step that defines one', () => {
+    const tag = implement(
+      step({ name: 'tag', description: '', image: 'alpine' }),
+      () => {},
+      { rollback: () => {} },
+    );
+    const described = [tag, plain].reduce((acc: any, s) => acc.stage(s), bare());
+    const m = describePipeline(described, { harness: cfg.harness }) as {
+      stages: { steps: { name: string; rollback?: true }[] }[];
+    };
+    const steps = m.stages.flatMap((s) => s.steps);
+    expect(steps.find((s) => s.name === 'tag')?.rollback).toBe(true);
+    expect(steps.find((s) => s.name === 'plain')).not.toHaveProperty('rollback');
+  });
+
+  test('testHandler runs the action with opts.rollback', async () => {
+    const r = await testHandler(
+      publish,
+      { pkg: { version: '7' } },
+      { rollback: context() as never },
+    );
+    expect(r.status).toBe('succeeded');
+    expect(r.status === 'succeeded' && r.output).toEqual({ version: '7', tag: 'latest' });
   });
 });

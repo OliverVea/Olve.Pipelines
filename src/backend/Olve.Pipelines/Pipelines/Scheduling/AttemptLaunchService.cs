@@ -1,6 +1,8 @@
 using System.Globalization;
+using System.Text.Json.Nodes;
 using Olve.Pipelines.Pipelines.Configs;
 using Olve.Pipelines.Pipelines.Manifests;
+using Olve.Pipelines.Pipelines.Rollbacks;
 using Olve.Pipelines.Pipelines.Runs;
 using Olve.Pipelines.Pipelines.Versions;
 
@@ -40,6 +42,9 @@ public sealed record AttemptLaunchSpec(
 
     /// <summary>The cell the attempt runs, for a matrix step (<c>OLVE_CELL</c>); <see cref="Step"/> is then the matrix step.</summary>
     public MatrixCell? Cell { get; init; }
+
+    /// <summary>The attempt runs the step's own rollback action (harness <c>rollback &lt;step&gt;</c>), not the step.</summary>
+    public bool RollbackAction { get; init; }
 }
 
 /// <summary>Builds <see cref="AttemptLaunchSpec"/>s. Stateless query (transient).</summary>
@@ -55,8 +60,11 @@ public class AttemptLaunchService(RunService runs, AttemptService attempts, Pipe
             return new NotFoundProblem("Version {0} of run #{1} not found.", run.VersionNumber, run.Number);
         // A rollback run's attempt runs the target build's step: its plan (select cases) and config snapshot.
         var configRun = run;
+        RollbackStep? overridden = null;
         if (run.Rollback is { } rollback && rollback.TryGetStep(attempt.StepName, out var rollbackStep))
         {
+            if (rollbackStep.Override)
+                overridden = rollbackStep;
             if (!runs.TryGet(rollbackStep.TargetRunId, out var target))
                 return new NotFoundProblem("Run #{0}, which rollback run #{1} goes back to, is gone.", rollbackStep.TargetRunNumber, run.Number);
             configRun = target;
@@ -79,9 +87,26 @@ public class AttemptLaunchService(RunService runs, AttemptService attempts, Pipe
             ["OLVE_VERSION_STAMP"] = run.VersionStamp,
         };
 
+        var delivered = ConfigDelivery.WithConfig(input, step, configRun.Config);
+        if (overridden is not null)
+            delivered = WithRollbackContext(delivered, overridden.Context);
         return new AttemptLaunchSpec(
-            attempt, run, version, step, ConfigDelivery.WithConfig(input, step, configRun.Config), attempt.InputHash,
-            AttemptFileRefs.Extract(input), environment, version.BinaryKey, StorageLayout.AttemptPrefix(attempt))
-        { Cases = stage.Cases, Plan = plan, Cell = unit.Cell };
+            attempt, run, version, step, delivered, attempt.InputHash,
+            AttemptFileRefs.Extract(delivered), environment, version.BinaryKey, StorageLayout.AttemptPrefix(attempt))
+        { Cases = stage.Cases, Plan = plan, Cell = unit.Cell, RollbackAction = overridden is not null };
+    }
+
+    /// <summary>The key of a rollback action's context in its <c>input.json</c>, beside <c>$config</c>.</summary>
+    public const string RollbackKey = "$rollback";
+
+    /// <summary>
+    /// A rollback action's <c>input.json</c>: the recorded input plus <c>$rollback</c> (the target and current builds with
+    /// their recorded outputs). The attempt's own input stays the recorded one, so its deployment record matches a rerun's.
+    /// </summary>
+    private static string WithRollbackContext(string inputJson, string? context)
+    {
+        var node = JsonNode.Parse(inputJson) as JsonObject ?? new JsonObject();
+        node[RollbackKey] = context is null ? new JsonObject() : JsonNode.Parse(context);
+        return node.ToJsonString();
     }
 }

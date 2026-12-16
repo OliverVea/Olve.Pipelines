@@ -167,6 +167,7 @@ public sealed class RollbackViews(PipelineService pipelines, RunService runs, At
                 Env = s.Env,
                 Current = s.CurrentRunNumber,
                 Target = s.TargetRunNumber,
+                Action = s.Override ? Contract.RollbackAction.Override : Contract.RollbackAction.Rerun,
                 Status = attempts.ListForStep(run.Id, s.StepName).LastOrDefault() is { } a ? a.Status.Discriminator() : "pending",
             })],
             Reverts = [.. info.Reverts],
@@ -200,5 +201,6 @@ public sealed class RollbackViews(PipelineService pipelines, RunService runs, At
         Attempted = s.Attempted,
         Commit = s.Commit,
         Problem = s.Problem,
+        Action = s.Override ? Contract.RollbackAction.Override : Contract.RollbackAction.Rerun,
     };
 }

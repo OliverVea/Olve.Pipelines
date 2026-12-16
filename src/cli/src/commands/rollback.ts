@@ -62,12 +62,15 @@ export function printPlan(out: Output, label: string, plan: RollbackPlan): void 
     out.line();
   }
   if (plan.order.length) {
-    out.line('Reruns, in this order (each with the input its target build ran it with):');
+    out.line(
+      "Rolls back, in this order (rerun: the step again with the input its target build ran it with; override: the step's own rollback action):",
+    );
     out.lines(
       table(
-        ['  STEP', 'ENV', 'NOW', 'TARGET', 'COMMIT', 'PROBLEM'],
+        ['  STEP', 'ACTION', 'ENV', 'NOW', 'TARGET', 'COMMIT', 'PROBLEM'],
         plan.order.map((s) => [
           `  ${s.step}`,
+          s.action,
           s.env ?? '-',
           now(s),
           build(s.target),
@@ -127,9 +130,10 @@ function printRun(out: Output, label: string, run: RollbackRun): void {
   );
   out.lines(
     table(
-      ['  STEP', 'ENV', 'FROM', 'TO', 'STATUS'],
+      ['  STEP', 'ACTION', 'ENV', 'FROM', 'TO', 'STATUS'],
       run.steps.map((s) => [
         `  ${s.step}`,
+        s.action,
         s.env ?? '-',
         build(s.current || null),
         build(s.target),

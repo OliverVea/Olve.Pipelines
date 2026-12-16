@@ -145,6 +145,7 @@ public static class ManifestVersioning
             if (s.ClusterAccess) w.WriteBoolean("clusterAccess", true);
             if (s.NeverReused) w.WriteBoolean("reuse", false);
             if (s.Preflight) w.WriteBoolean("preflight", true);
+            if (s.RollbackAction) w.WriteBoolean("rollback", true);
             if (s.Matrix is { } matrix)
             {
                 w.WritePropertyName("matrix");

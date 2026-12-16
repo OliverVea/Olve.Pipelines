@@ -57,7 +57,8 @@ public sealed record HarnessJobRequest(
     /// <summary>A matrix cell's values as compact JSON in axis order (<c>OLVE_CELL</c>); null for a plain step.</summary>
     public string? Cell { get; init; }
 
-    /// <summary>The harness mode the step container runs: <c>run</c>, or <c>preflight</c> for an attempt in preflight.</summary>
+    /// <summary>The harness mode the step container runs: <c>run</c>, <c>preflight</c> for an attempt in preflight, or
+    /// <c>rollback</c> for a step's own rollback action.</summary>
     public string Mode { get; init; } = HarnessJobBuilder.RunMode;
 
     /// <summary>
@@ -108,6 +109,9 @@ public static partial class HarnessJobBuilder
 
     /// <summary>The harness mode of an attempt's preflight Job.</summary>
     public const string PreflightMode = "preflight";
+
+    /// <summary>The harness mode of a rollback run's attempt of a step that defines its own rollback action.</summary>
+    public const string RollbackMode = "rollback";
 
     /// <summary><c>olve-role</c> of step attempt Jobs.</summary>
     public const string StepRole = "step";

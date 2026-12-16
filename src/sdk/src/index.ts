@@ -81,9 +81,13 @@ export {
   type Handler,
   type HandlerResult,
   type ImplementOptions,
+  type ImplementOptionsFor,
   type Preflight,
   type PreflightCtxOf,
   type PreflightInput,
+  type RollbackAction,
+  type RollbackBuild,
+  type RollbackContext,
   type Skipped,
 } from './core/handlers.ts';
 export type {

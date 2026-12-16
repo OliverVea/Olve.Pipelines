@@ -2,10 +2,16 @@
 //   describe [--sentinels]   → manifest (canonical JSON) on stdout
 //   run <step>               → $OLVE_DIR/input.json → handler → $OLVE_DIR/work/output.json (+ result upload)
 //   preflight <step>         → the step's non-external inputs → preflight → envelope (links only, no output)
+//   rollback <step>          → input.json (the target build's recorded input + $rollback) → the step's rollback action → output
 //   map-trigger <trigger>    → $OLVE_DIR/input.json (event) → pipeline input → $OLVE_DIR/work/output.json
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { isImplementation } from '../core/handlers.ts';
+import {
+  isImplementation,
+  type RollbackAction,
+  type RollbackBuild,
+  type RollbackContext,
+} from '../core/handlers.ts';
 import { configRefPath, isConfigRef, unionAt } from '../core/config.ts';
 import type { AnyStep } from '../core/steps.ts';
 import { cellName, parseCell } from '../core/matrix.ts';
@@ -61,7 +67,10 @@ export const defaultIO: HarnessIO = {
 };
 
 const USAGE =
-  'usage: step describe [--sentinels] | step run <step> | step preflight <step> | step map-trigger <trigger>';
+  'usage: step describe [--sentinels] | step run <step> | step preflight <step> | step rollback <step> | step map-trigger <trigger>';
+
+/** The key of a rollback action's context in its input.json, beside `$config`. */
+export const ROLLBACK_KEY = '$rollback';
 
 /** Every step with the `select` case conditions (`<ref>.<discriminator>=<value>`) it sits in. */
 export function stepsWithCases(data: PipelineData): { step: AnyStep; cases: string[] }[] {
@@ -138,6 +147,47 @@ export function resolvePreflight(step: AnyStep): StepFunction | string {
   return `step '${step.name}' has no preflight (implement(step, fn, { preflight }))`;
 }
 
+/** The rollback action `step` carries, or what is wrong. */
+export function resolveRollback(step: AnyStep): RollbackAction<AnyStep> | string {
+  if (isImplementation(step) && step.rollback) return step.rollback;
+  return `step '${step.name}' has no rollback action (implement(step, fn, { rollback }))`;
+}
+
+/**
+ * Splits a rollback action's input.json into the recorded input and its `$rollback` context, or says what is wrong.
+ * An output recorded as null is undefined to the action.
+ */
+export function splitRollbackInput(
+  raw: unknown,
+):
+  | { ok: true; input: unknown; context: RollbackContext<AnyStep> }
+  | { ok: false; message: string } {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw))
+    return { ok: false, message: 'input.json must be an object' };
+  const { [ROLLBACK_KEY]: context, ...input } = raw as Record<string, unknown>;
+  const build = (v: unknown, what: string): RollbackBuild<AnyStep> | string => {
+    if (typeof v !== 'object' || v === null) return `${ROLLBACK_KEY}.${what} is missing`;
+    const b = v as { run?: unknown; version?: unknown; output?: unknown };
+    if (typeof b.run !== 'number') return `${ROLLBACK_KEY}.${what}.run must be a number`;
+    return Object.freeze({
+      run: b.run,
+      version: typeof b.version === 'string' ? b.version : '',
+      output: (b.output ?? undefined) as RollbackBuild<AnyStep>['output'],
+    });
+  };
+  if (typeof context !== 'object' || context === null)
+    return {
+      ok: false,
+      message: `input.json has no ${ROLLBACK_KEY} (only a rollback run's attempt runs a rollback action)`,
+    };
+  const c = context as { target?: unknown; current?: unknown };
+  const target = build(c.target, 'target');
+  if (typeof target === 'string') return { ok: false, message: target };
+  const current = c.current == null ? undefined : build(c.current, 'current');
+  if (typeof current === 'string') return { ok: false, message: current };
+  return { ok: true, input, context: Object.freeze({ target, current }) };
+}
+
 /** Writes output.json, prints the sentinel block and uploads result.tar.gz when OLVE_RESULT_URL is set. */
 export async function finish(exec: Execution, io: HarnessIO): Promise<number> {
   const p = paths();
@@ -196,7 +246,7 @@ async function runMode(
   cfg: HarnessConfig,
   name: string | undefined,
   io: HarnessIO,
-  mode: 'run' | 'preflight' = 'run',
+  mode: 'run' | 'preflight' | 'rollback' = 'run',
 ): Promise<number> {
   if (!name) return (io.stderr(USAGE), EXIT.usage);
   const data = pipelineData(cfg.pipeline);
@@ -207,14 +257,36 @@ async function runMode(
     if (typeof ciStep !== 'string') step = ciStep;
   }
   if (typeof step === 'string') return (io.stderr(step), EXIT.usage);
-  const fn = mode === 'run' ? resolveStepFunction(step) : resolvePreflight(step);
+  let fn: StepFunction | string;
+  if (mode === 'rollback') {
+    const action = resolveRollback(step);
+    fn = typeof action === 'string' ? action : (undefined as unknown as StepFunction);
+  } else fn = mode === 'run' ? resolveStepFunction(step) : resolvePreflight(step);
   if (typeof fn === 'string') return (io.stderr(fn), EXIT.configInvalid);
 
   const p = paths();
   removeStale(p.work);
   mkdirSync(p.files, { recursive: true });
   mkdirSync(p.tmp, { recursive: true });
-  const raw = readJson(p.input);
+  let raw = readJson(p.input);
+  if (mode === 'rollback' && raw.ok) {
+    const split = splitRollbackInput(raw.value);
+    const action = resolveRollback(step) as RollbackAction<AnyStep>;
+    if (!split.ok)
+      raw = { ok: false, message: `step '${step.name}' rollback: ${split.message}` };
+    else {
+      raw = { ok: true, value: split.input };
+      const { context } = split;
+      // Returning nothing records the target's output (a step without an output model returns nothing anyway).
+      fn = async (input, ctx) => {
+        const value = await action(input as never, context, ctx as never);
+        return value === undefined && step.output ? context.target.output : value;
+      };
+      io.stderr(
+        `step '${step.name}': rollback action, back to #${context.target.run}${context.current ? ` from #${context.current.run}` : ''}`,
+      );
+    }
+  }
   const cell = step.matrix
     ? parseCell(step.name, step.matrix, process.env[ENV.cell])
     : undefined;
@@ -253,7 +325,7 @@ async function runMode(
         workFiles: p.files,
         log: io.stderr,
       };
-      exec = await (mode === 'run' ? executeStep(args) : executePreflight(args));
+      exec = await (mode === 'preflight' ? executePreflight(args) : executeStep(args));
     }
     if (uncaught !== undefined && exec.envelope.status !== 'failed') {
       const message = `step '${step.name}'${mode === 'preflight' ? ' preflight' : ''} failed: an error nothing caught: ${uncaught instanceof Error ? uncaught.message : String(uncaught)}`;
@@ -388,6 +460,8 @@ export async function runHarness(
       return runMode(cfg, rest[0], io);
     case 'preflight':
       return runMode(cfg, rest[0], io, 'preflight');
+    case 'rollback':
+      return runMode(cfg, rest[0], io, 'rollback');
     case 'map-trigger':
       return mapTriggerMode(cfg, rest[0], io);
     default:

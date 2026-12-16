@@ -27,11 +27,24 @@ model RollbackCut {
 }
 
 /**
- * A step from the cut on: the build it ran last and the one its rollback reruns it with (null: it stays). A rollback
- * reruns the step with the input the target build ran it with.
+ * How a step is rolled back. `rerun`: it runs again with the input the target build ran it with (the default).
+ * `override`: the step defines its own rollback action (e.g. moving an npm dist-tag back), which runs instead, with that
+ * same input plus the target's and the current build's recorded outputs.
+ */
+enum RollbackAction {
+  rerun,
+  `override`: "override",
+}
+
+/**
+ * A step from the cut on: the build it ran last and the one its rollback goes back to (null: it stays). A rollback reruns
+ * the step with the input the target build ran it with, or runs the step's own rollback action (`action`).
  */
 model PlannedRollbackStep {
   step: string;
+
+  /** How the step is rolled back. */
+  action: RollbackAction;
 
   /** The environment a deploy step declares; null for other steps. */
   env: string | null;
@@ -174,6 +187,10 @@ model RollbackRunStep {
   env: string | null;
   current: int32;
   target: int32;
+
+  /** How the step is rolled back. */
+  action: RollbackAction;
+
   status: string;
 }
 

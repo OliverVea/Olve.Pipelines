@@ -71,6 +71,9 @@ export function describeStep(
   ].sort();
   const carried = isImplementation(s);
   const preflight = carried && typeof s.preflight === 'function';
+  const rollback = carried && typeof s.rollback === 'function';
+  if (rollback && failureHandler)
+    problems.push(`${at}: a failure handler cannot define a rollback action`);
   const { settings, settingsProblem } = recordSettings(s, carried);
   const refs = settings ? recordedConfigRefs(settings) : [];
   checkConfigSecrets(ctx, at, configNames, refs, secretNames);
@@ -123,6 +126,7 @@ export function describeStep(
     ...(s.reuse === false ? { reuse: false as const } : {}),
     ...(Object.keys(externalInputs).length ? { externalInputs } : {}),
     ...(preflight ? { preflight: true as const } : {}),
+    ...(rollback && !failureHandler ? { rollback: true as const } : {}),
     ...(typeof s.env === 'string' ? { env: s.env } : {}),
   };
   if (preflight && Object.keys(externalInputs).length === 0)

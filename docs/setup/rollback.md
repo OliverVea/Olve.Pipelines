@@ -27,12 +27,13 @@ to roll back to: `.stage({ systemName: 'beta' }, deployBeta)`.
    superseded as usual.
 3. **Preempt.** Attempts running or waiting at or after the cut are cancelled, and so are the other
    runs that had reached it. The rollback run is never superseded by a normal run.
-4. **Rerun.** **Every step from the cut on is rolled back**, whatever it does: a **rollback run**
-   reruns each step with the input its target build ran it with (for a deploy: image digests, the
-   chart's source tree), on that build's pinned pipeline version and config snapshot. The last
+4. **Roll back each step.** **Every step from the cut on is rolled back**, whatever it does. By
+   default a **rollback run** reruns each step with the input its target build ran it with (for a
+   deploy: image digests, the chart's source tree), on that build's pinned pipeline version and
+   config snapshot. A step may define [its own rollback action](#a-steps-own-rollback-action)
+   instead, e.g. a publish step that moves a dist-tag back rather than publishing again. The last
    stage goes first, and within a stage the steps go in the reverse of the order they last ran in.
-   Nothing is rebuilt. A step that publishes (an npm package, a release) is rerun too; if the old
-   input can't be published again, that step fails and the rollback stops there (see below).
+   Nothing is rebuilt. If a step's rollback fails, the rollback stops there (see below).
 5. **Stay blocked** until `pl unblock`. Nothing re-promotes the reverted build by itself.
 
 ```text
@@ -43,10 +44,11 @@ STAGE  NOW  TARGET     NOTE
 beta   #42  #41
 prod   #41  unchanged  already on #41
 
-Reruns, in this order (each with the input its target build ran it with):
-  STEP         ENV   NOW  TARGET  COMMIT   PROBLEM
-  smoke-beta   -     #42  #41     -
-  deploy-beta  beta  #42  #41     3f2a9c1
+Rolls back, in this order (rerun: the step again with the input its target build ran it with; override: the step's own rollback action):
+  STEP         ACTION    ENV   NOW  TARGET  COMMIT   PROBLEM
+  publish-sdk  override  -     #42  #41     -
+  smoke-beta   rerun     -     #42  #41     -
+  deploy-beta  rerun     beta  #42  #41     3f2a9c1
 Reverts #42.
 
 Block stage beta and roll back? [y/N] y
@@ -54,7 +56,49 @@ Started rollback run my-app#43; stage beta is blocked until `pl unblock`.
 ```
 
 Wait for it with `pl wait rollback my-app`: it exits 0 when every step went back to its target and 1
-when a rerun failed or the run was cancelled (the cut stays blocked).
+when a step's rollback failed or the run was cancelled (the cut stays blocked).
+
+## A step's own rollback action
+
+A rerun puts most steps back: a deploy deploys the old images again, a test tests the old build. A
+step for which a rerun would do the wrong thing defines its own **rollback action**, passed to
+`implement` beside its handler (SDK 2.0.0-beta.66 or later; an instance older than rollback actions
+rejects the step at reconcile):
+
+```ts
+export const publishSdk = implement(
+  step({ name: 'publish-sdk', description: '', image: 'oven/bun:1-slim',
+         input: { pkg: SdkPackage }, output: SdkRelease, secrets: [NPM_TOKEN] }),
+  async ({ pkg }, ctx) => { /* publish the next free version, return { name, version } */ },
+  {
+    // A rerun would publish the old content as a new version: move the dist-tag back instead.
+    rollback: async ({ pkg }, rollback, ctx) => {
+      const target = rollback.target.output;          // what publish-sdk output in the target build
+      if (!target) return ctx.skip('the target build published nothing');
+      await npmDistTag(ctx, { name: target.name, version: target.version, tag: 'next' });
+      // returning nothing records the target's output
+    },
+  },
+);
+```
+
+- The action gets the **target build's recorded input** (as a rerun would), a `rollback` context
+  and the handler's ctx: the step's image, declared secrets and the target build's config snapshot.
+- `rollback.target` is `{ run, version, output }` of the build it goes back to; `rollback.current`
+  is the same for the build the step ran last, or undefined when it never succeeded there. Each
+  `output` is the step's recorded output (typed as its output model), undefined when it had none.
+  File references in them can be fetched with `ctx.files.fetch`.
+- It returns the step's output for the rollback run, or nothing to record the target's output. A
+  deploy step rolled back by its action is recorded in `pl env` as the target build, like a rerun.
+- **Throwing fails the rollback there**, and the cut stays blocked: that is how an action refuses
+  (a migration that can't run down, a release that can't be undone). There is no way to leave a
+  step out of a rollback.
+- The plan's ACTION column and `pl rollback`'s status say which steps rerun and which run their
+  own action. The image-tarball refusal below applies only to reruns: an action decides itself.
+- Library steps ship the action they need: `imageBuild` doesn't rebuild (it checks the target's
+  image is still in its registry, by digest, and keeps it); the deploy steps rerun.
+- Test it with `testHandler(step, input, { rollback: { target, current } })`, or run it locally with
+  `olve-dev rollback <dir> <step> --input-file f` (the input file carries `$rollback`).
 
 ## Which build each stage goes back to
 
@@ -88,7 +132,12 @@ can't be rerun in its PROBLEM column, before anything changes. The reasons:
   within one pipeline version; across versions, use `helm rollback` for now);
 - the step can't be rerun with the target's input: the input is missing, or an image in it is a
   built image tarball rather than a registry digest (the image-tarball form of
-  `helmDeployOverSsh`: the tarball is not kept for a redeploy).
+  `helmDeployOverSsh`: the tarball is not kept for a redeploy). When it is the default target that
+  can't be redeployed, the refusal names the other builds the cut stage could go back to: pick one
+  with `--build <run>`.
+
+A step's own rollback action can't be asked at planning time (planning runs nothing): an action
+that refuses fails the rollback run at that step, and the cut stays blocked.
 
 ## Warnings
 

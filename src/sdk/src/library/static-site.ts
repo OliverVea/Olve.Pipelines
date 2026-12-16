@@ -94,8 +94,6 @@ interface SiteDeployCommon<D extends string> {
   healthPath?: string;
   rolloutTimeoutSeconds?: number;
   timeoutSeconds?: number;
-  /** @deprecated Ignored: `env` was removed (rollback reads run history alone). Delete it; the next major SDK drops it. */
-  env?: string;
 }
 
 /** A deploy to an in-cluster target: helm runs in the step pod. */
@@ -156,8 +154,6 @@ export interface SitePagesDef<D extends string, K extends string> {
    */
   branch?: string;
   timeoutSeconds?: number;
-  /** @deprecated Ignored: `env` was removed (rollback reads run history alone). Delete it; the next major SDK drops it. */
-  env?: string;
 }
 
 type SiteImageInput = { readonly site: typeof Site };

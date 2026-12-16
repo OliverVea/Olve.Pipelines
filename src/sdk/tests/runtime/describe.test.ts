@@ -244,7 +244,6 @@ describe('manifest', () => {
       timeoutSeconds: 600,
       retries: 2,
       secrets: [B, A],
-      env: 'prod',
     });
     const once = s({ name: 'once', input: { req: Req }, retries: 0 });
     const consume = s({ name: 'consume', input: { art: Art } });
@@ -259,8 +258,6 @@ describe('manifest', () => {
       retries: 2,
       secrets: ['A_KEY', 'B_KEY'],
     });
-    // `env` is deprecated and ignored: it never reaches the manifest.
-    expect('env' in t).toBe(false);
     expect(o.retries).toBe(0);
     expect('timeoutSeconds' in o).toBe(false);
     expect(c).toEqual({

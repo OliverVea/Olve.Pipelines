@@ -4,7 +4,6 @@ import * as M from "../models";
 export const deployBeta = implement(step({
   name: "deploy-beta",
   description: "Pretends to deploy to beta.",
-  env: "beta",
   image: "alpine:3.22",
   input: { request: M.TestInput },
   timeoutSeconds: 120,

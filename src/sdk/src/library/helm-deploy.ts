@@ -243,8 +243,6 @@ export interface HelmTargetDeployDef<
   /** After the rollout, GET `http://<release>.<namespace>.svc.cluster.local<healthPath>` until it returns 2xx. */
   healthPath?: string;
   timeoutSeconds?: number;
-  /** @deprecated Ignored: `env` was removed (rollback reads run history alone). Delete it; the next major SDK drops it. */
-  env?: string;
 }
 
 export interface HelmDeployInClusterDef<
@@ -319,8 +317,6 @@ export interface AnyTargetDef {
   atomic?: boolean;
   healthPath?: string;
   timeoutSeconds?: number;
-  /** @deprecated Ignored: `env` was removed (rollback reads run history alone). Delete it; the next major SDK drops it. */
-  env?: string;
 }
 
 /** A chart the step brings itself instead of reading it from `source`: written into a directory at run time. */

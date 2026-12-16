@@ -204,9 +204,9 @@ export const deployBeta = step({
   [CI reuse](binding-and-reconcile.md#how-changes-are-noticed)): a preview deploy, or any step whose
   input reads `input.pull`. A reused CI step may not read `input.pull` or the output of a `reuse:
   false` step; reconcile refuses it. CD ignores the flag.
-- **`env`** is deprecated and ignored: a step no longer says which environment it deploys to, since
-  [rollback](rollback.md) reads run history alone. Delete it from steps and library deploys; the SDK
-  still accepts it, leaves it out of the manifest, and its next major release drops it.
+- A step has no **`env`**: it was removed in 2026-12, since [rollback](rollback.md) reads run history
+  alone. Delete it from steps and library deploys; an older SDK accepted it, and the service ignores it
+  in manifests written before.
 
 ## Matrix steps
 

@@ -153,8 +153,6 @@ export interface StepDef<
   settings?: Readonly<Record<string, unknown>>;
   /** Run the step once per cell of these axes; the handler reads its cell from `ctx.cell`. */
   matrix?: MatrixDef<Ax>;
-  /** @deprecated Ignored: `env` was removed (rollback reads run history alone). Delete it; the next major SDK drops it. */
-  env?: string;
 }
 
 function makeStep(def: Record<string, unknown>): AnyStep {

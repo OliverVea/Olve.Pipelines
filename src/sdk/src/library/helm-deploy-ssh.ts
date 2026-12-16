@@ -128,8 +128,6 @@ export interface HelmDeployOverSshDef<
         'attempts' | 'delaySeconds'
       >);
   timeoutSeconds?: number;
-  /** @deprecated Ignored: `env` was removed (rollback reads run history alone). Delete it; the next major SDK drops it. */
-  env?: string;
 }
 
 export interface HelmImageFlags {

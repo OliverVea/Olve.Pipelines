@@ -81,7 +81,8 @@ export function parseArgs(args: readonly string[], spec: CommandOptions): Args {
     let value: string;
     if (inline !== undefined) value = inline;
     else {
-      if (i + 1 >= args.length)
+      // An option followed by another option has no value: don't swallow the next option.
+      if (i + 1 >= args.length || /^--[a-z]/i.test(args[i + 1]!))
         throw new UsageError(`Option '--${name}' requires a value.`);
       value = args[++i]!;
     }

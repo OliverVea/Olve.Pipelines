@@ -227,9 +227,24 @@ public class RollbackTests
         // Beta may run part of #c: it goes back to its last good build, #b.
         var beta = plan.Steps.Single(p => p.Step == "deploy-beta");
         await Assert.That((beta.Current, beta.Attempted, beta.Target)).IsEqualTo((b.Number, (int?)c.Number, (int?)b.Number));
-        await Assert.That(plan.Reverts).Contains(c.Number);
+        await Assert.That(plan.Reverts).IsEquivalentTo(new[] { c.Number });
         await Assert.That(plan.Stages.Single(st => st.Stage.SystemName == "prod").Target).IsNull();
         await Assert.That(plan.Refusals).IsEmpty();
+    }
+
+    // Catches: a rollback run taken as a build, refused with a false reason instead of named as a rollback run.
+    [Test]
+    public async Task ARollbackRun_IsNoBuild()
+    {
+        var s = Scenario();
+        Deployed(s);
+        Deployed(s);
+        var rollback = ((RollbackOutcome.Started)Execute(s, Plan(s))).Run;
+
+        var result = s.D.Rollbacks.Plan(s.Pipeline.Id, "beta", rollback.Number, AllSecrets);
+
+        await Assert.That(result.Succeeded).IsFalse();
+        await Assert.That(result.Problems!.First().Message).Contains("is a rollback run, not a build");
     }
 
     [Test]
@@ -317,6 +332,57 @@ public class RollbackTests
         await Assert.That(unblocked.Block).IsNull();
         await Assert.That(s.Get(second).HeldAt).IsNull();
         await Assert.That(s.Active(second)).IsEquivalentTo(new[] { "deploy-beta" });
+    }
+
+    // Catches: `pl step rerun` of an older run deploying into a stage a rollback blocked (and its run going on past it).
+    [Test]
+    public async Task AStepRerun_AtOrAfterABlockedCut_IsRefused_UntilUnblocked()
+    {
+        var s = Scenario();
+        Deployed(s);
+        var b = Deployed(s);
+        var rollback = ((RollbackOutcome.Started)Execute(s, Plan(s))).Run;
+        s.Succeed(rollback, "summary");
+        s.Succeed(rollback, "deploy-prod");
+        s.Succeed(rollback, "deploy-beta");
+
+        var intoBeta = s.D.Continuations.RerunStep(b.Id, "deploy-beta", continueAfter: true);
+        var intoProd = s.D.Continuations.RerunStep(b.Id, "deploy-prod", continueAfter: false);
+        var beforeTheCut = s.D.Continuations.RerunStep(b.Id, "test", continueAfter: false);
+
+        await Assert.That(intoBeta.Succeeded).IsFalse();
+        await Assert.That(intoBeta.Problems!.First().Message).Contains("which a rollback blocked");
+        await Assert.That(intoProd.Succeeded).IsFalse();
+        await Assert.That(beforeTheCut.Succeeded).IsTrue();
+        await Assert.That(s.D.AttemptService.ListForStep(b.Id, "deploy-beta")).Count().IsEqualTo(1);
+
+        s.Succeed(b, "test");
+        TestRunDomain.Pick(s.D.Rollbacks.Unblock(s.Pipeline.Id, "tester"));
+        await Assert.That(s.D.Continuations.RerunStep(b.Id, "deploy-beta", continueAfter: false).Succeeded).IsTrue();
+    }
+
+    // Catches: `pl run continue` of a run the rollback cancelled past the cut deploying the reverted build again.
+    [Test]
+    public async Task ARunContinuedPastABlockedCut_IsHeld_AndARollbackRunIsNotContinuedThatWay()
+    {
+        var s = Scenario();
+        Deployed(s);
+        Deployed(s);
+        var inFlight = s.Start(SchedulerScenario.Input("prod", publishCli: false));
+        s.SucceedThroughDeployBeta(inFlight);
+        s.MarkInProgress(inFlight, "deploy-prod");
+        var rollback = ((RollbackOutcome.Started)Execute(s, Plan(s))).Run;
+        s.Succeed(rollback, "deploy-prod");
+        s.Succeed(rollback, "deploy-beta");
+        var prodAttempts = s.D.AttemptService.ListForStep(inFlight.Id, "deploy-prod").Count;
+
+        var continued = s.D.Continuations.ContinueRun(inFlight.Id, s.Get(inFlight).Input);
+
+        await Assert.That(continued.Succeeded).IsTrue();
+        await Assert.That(s.D.AttemptService.ListForStep(inFlight.Id, "deploy-prod")).Count().IsEqualTo(prodAttempts);
+        await Assert.That(s.Get(inFlight).HeldAt).IsEqualTo("deploy-prod");
+        await Assert.That(s.D.Continuations.ContinueRun(rollback.Id, s.Get(rollback).Input).Succeeded).IsFalse();
+        await Assert.That(s.D.Continuations.RerunStep(rollback.Id, "deploy-beta", continueAfter: false).Succeeded).IsFalse();
     }
 
     [Test]

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Olve.Pipelines.Pipelines.Runs;
 using Olve.Pipelines.Pipelines.Versions;
+using Olve.Pipelines.Shared;
 using static Olve.Pipelines.Pipelines.Runs.AttemptStatus;
 
 namespace Olve.Pipelines.Pipelines.Scheduling;
@@ -32,6 +33,7 @@ public class RunContinuationService(
     StageScheduler scheduler,
     RunSchedulingLock schedulingLock,
     PipelineAvailabilityService availability,
+    AttachmentStore<Pipeline, Rollbacks.PipelineRollbackBlock> rollbackBlocks,
     ILogger<RunContinuationService> logger)
 {
     /// <summary>
@@ -42,6 +44,8 @@ public class RunContinuationService(
     {
         if (!runs.TryGet(runId, out var run))
             return new NotFoundProblem("Run '{0}' not found.", runId);
+        if (run.Rollback is not null)
+            return new ConflictProblem("Run #{0} is a rollback run; `pl rollback <pipeline> --continue` resumes a failed or cancelled one.", run.Number);
         if (availability.EnsureEnabled(run.PipelineId).TryPickProblems(out var disabled))
             return disabled;
         if (RequireActiveVersion(run) is { } versionProblem)
@@ -61,6 +65,11 @@ public class RunContinuationService(
         var step = units[0].Step;
         if (blocks.IsBlocked(run.PipelineId, step.Name))
             return new ConflictProblem("Step '{0}' is blocked; unblock it first.", step.Name);
+        // Nothing is promoted into a cut a rollback blocked, not even by rerunning a step of an older run.
+        if (run.Rollback is null && rollbackBlocks.TryGet(run.PipelineId, out var rollbackBlock)
+            && Rollbacks.RollbackCut.IndexIn(plan, rollbackBlock.Cut) is var cutIndex and >= 0 && stage.Index >= cutIndex)
+            return new ConflictProblem("Step '{0}' is at or after stage '{1}', which a rollback blocked; `pl unblock` first.",
+                step.Name, rollbackBlock.Cut.Name);
 
         foreach (var name in units.Select(u => u.Name))
         {
@@ -111,6 +120,8 @@ public class RunContinuationService(
     {
         if (!runs.TryGet(runId, out var run))
             return new NotFoundProblem("Run '{0}' not found.", runId);
+        if (run.Rollback is not null)
+            return new ConflictProblem("Run #{0} is a rollback run; `pl rollback <pipeline> --continue` resumes a failed or cancelled one.", run.Number);
         if (run.Status is RunStatus.Superseded)
             return new ConflictProblem("Run #{0} was superseded by a newer run and cannot be continued.", run.Number);
         if (availability.EnsureEnabled(run.PipelineId).TryPickProblems(out var disabled))

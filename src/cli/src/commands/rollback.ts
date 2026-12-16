@@ -106,7 +106,7 @@ function printResult(out: Output, label: string, result: RollbackResult): void {
       break;
     case 'joined':
       out.line(
-        `A rollback was already running: joined ${label}#${result.run}. Stage ${cut} is blocked.`,
+        `A rollback was already running at the same or an earlier stage: joined ${label}#${result.run}. Its block stays (\`pl rollback ${label}\` shows it).`,
       );
       break;
     case 'nothingToDo':
@@ -228,10 +228,10 @@ export const rollbackCommands: readonly Command[] = [
     noun: 'rollback',
     operands: 1,
     options: ['until-stage', 'build'],
-    flags: ['yes', 'continue'],
+    flags: ['yes', 'continue', 'dry-run'],
     aliases: { y: 'yes' },
     summary: 'Roll a pipeline back until a stage and block promotion into it',
-    detail: `pl rollback <pipeline> --until-stage <stage> [--build <run>] [--yes]
+    detail: `pl rollback <pipeline> --until-stage <stage> [--build <run>] [--yes | --dry-run]
 pl rollback <pipeline> --continue
 pl rollback <pipeline>
 
@@ -248,17 +248,21 @@ pl rollback <pipeline>
   at or after it, and reruns the plan's steps, the last stage first. The block stays until
   \`pl unblock\`. A refused plan reruns nothing; you are asked whether to block anyway. If what
   ran changed since the plan, nothing is rerun: plan again. <stage> is the stage's systemName
-  (or its id).
+  (or its id). --dry-run prints the plan (with --json, the plan's JSON) and changes nothing.
 
   --continue: resumes the newest failed or cancelled rollback run from its failed step.
 
   With neither, prints the pipeline's block and newest rollback run.
 
-  Wait for it with \`pl wait run <pipeline>#<run>\`.`,
+  Wait for it with \`pl wait rollback <pipeline>\`.`,
     async run(ctx) {
       const { id, label } = await resolvePipeline(ctx.api, ctx.args.operand(0)!);
       const stage = ctx.args.option('until-stage');
       const buildText = ctx.args.option('build');
+      if (stage !== undefined && !stage.trim())
+        throw new UsageError('--until-stage needs a stage (its systemName or id).');
+      if (ctx.args.flag('dry-run') && (ctx.args.flag('yes') || !stage))
+        throw new UsageError('--dry-run needs --until-stage and takes no --yes.');
       if (ctx.args.flag('continue')) {
         if (stage || buildText)
           throw new UsageError('--continue takes no --until-stage or --build.');
@@ -281,7 +285,9 @@ pl rollback <pipeline>
       }
       let buildNumber: number | undefined;
       if (buildText !== undefined) {
-        buildNumber = Number(buildText.replace(/^#/, ''));
+        buildNumber = /^#?\d{1,9}$/.test(buildText)
+          ? Number(buildText.replace(/^#/, ''))
+          : NaN;
         if (!Number.isInteger(buildNumber) || buildNumber < 1)
           throw new UsageError('--build must be a run number.');
       }
@@ -292,6 +298,10 @@ pl rollback <pipeline>
           query: { untilStage: stage, build: buildNumber },
         }),
       );
+      if (ctx.args.flag('dry-run')) {
+        ctx.out.emit(plan, () => printPlan(ctx.out, label, plan));
+        return;
+      }
       // With --json the plan is in the result; without, it is shown before the question.
       if (!ctx.json) {
         printPlan(ctx.out, label, plan);

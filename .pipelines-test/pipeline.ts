@@ -33,20 +33,20 @@ export default pipeline({
   description: "End-to-end fixture: file refs between steps, a parallel stage, nested and multi-field when blocks, and a config select.",
   input: M.TestInput,
 })
-  .stage(hello)
-  .stage(count, echo)
-  .stage(sendSignals)
-  .stage(calledBack, polled)
+  .stage({ systemName: "hello" }, hello)
+  .stage({ systemName: "count" }, count, echo)
+  .stage({ systemName: "signals" }, sendSignals)
+  .stage({ systemName: "receive" }, calledBack, polled)
   .when({ mode: "normal" }, p => p
-    .stage(last)
+    .stage({ systemName: "last" }, last)
     .when({ target: ["beta", "prod"] }, q => q
-      .stage(deployBeta)
+      .stage({ systemName: "beta" }, deployBeta)
       .when({ target: "prod" }, r => r
-        .stage(deployProd)
-        .when({ smoke: true, mode: "normal" }, t => t.stage(smoke)))))
+        .stage({ systemName: "prod" }, deployProd)
+        .when({ smoke: true, mode: "normal" }, t => t.stage({ systemName: "smoke" }, smoke)))))
   .select(NOTIFY, {
     none: p => p,
-    log: p => p.stage([notifyLog, from => ({ request: from.input })]),
-    webhook: p => p.stage([notifyWebhook, from => ({ request: from.input })]),
+    log: p => p.stage({ systemName: "notify" }, [notifyLog, from => ({ request: from.input })]),
+    webhook: p => p.stage({ systemName: "notify" }, [notifyWebhook, from => ({ request: from.input })]),
   })
   .onFailure(logFailure);

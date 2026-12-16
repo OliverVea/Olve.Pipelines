@@ -2230,31 +2230,6 @@ describe('helm deploys: bad image config', () => {
       expect(() => make[k]!({})).not.toThrow();
     },
   );
-
-  test.each(['ssh', 'sshTarget', 'inCluster'] as const)(
-    '%s: accepts env and ignores it',
-    (k) => {
-      expect('env' in (make[k]!({ env: 'prod' }) as object)).toBe(false);
-    },
-  );
-
-  test('composeDeploy accepts env and ignores it', () => {
-    const token = secret('DEPLOYER_TOKEN', 'deployer');
-    const target = {
-      kind: 'compose',
-      deployerUrl: 'http://d',
-      service: 's',
-      token: { secret: 'DEPLOYER_TOKEN' },
-    };
-    const d = steps.composeDeploy({
-      name: 'c',
-      description: '',
-      target: target as never,
-      token,
-      env: 'beta',
-    });
-    expect('env' in d).toBe(false);
-  });
 });
 
 describe('serviceUrl and checkSpa', () => {

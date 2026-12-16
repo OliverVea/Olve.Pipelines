@@ -42,8 +42,6 @@ export interface ComposeDeployDef<N extends string, K extends string> {
   /** The secret the target's `token` names (declared by the step). */
   token: Secret<K>;
   timeoutSeconds?: number;
-  /** @deprecated Ignored: `env` was removed (rollback reads run history alone). Delete it; the next major SDK drops it. */
-  env?: string;
 }
 
 const input = { image: PushedImage };

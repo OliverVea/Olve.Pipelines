@@ -488,6 +488,9 @@ The service never executes TypeScript itself.
   step; unblocking resumes held runs. A block is an operator hold, operational state rather than
   config, so it survives version switches and reconcile. It is not an approval mechanism; *gate*
   means a step in the pipeline that decides whether a run goes on (tests, approval, visual review).
+  A rollback (`pl rollback --until-stage`) blocks every step of its cut stage, as resolved in the
+  plan it used, with this same block; a rollback run ignores step blocks, and nothing else marks a
+  cut (no pipeline-level rollback block).
 - **Disabled pipelines** (`PipelineAvailabilityService`) start no new runs: run starts, run reruns,
   step reruns and continues are refused, and automatic trigger events are skipped before their
   `map-trigger` Job and recorded, answered like an ignored event so the push and poll cursors move on

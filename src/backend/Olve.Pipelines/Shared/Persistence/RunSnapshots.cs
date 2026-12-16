@@ -34,7 +34,8 @@ public record PipelineVersionMetadata(
 /// <c>pipeline-state.json</c>: per-pipeline operational state (active version/switch, number sequences,
 /// blocked steps, the run start queued during a drain, entity-version history, poll-trigger last values, secret expiries, disables and their history).
 /// Optional members may be missing from older files (null on load); <see cref="Gates"/> is the former name
-/// of <see cref="BlockedSteps"/>, read but no longer written.
+/// of <see cref="BlockedSteps"/>, read but no longer written. <see cref="RollbackBlocks"/> are the pipeline-level blocks a
+/// rollback set before it blocked its cut stage's steps instead: read once, converted to blocked steps, no longer written.
 /// </summary>
 public record PipelineStateSnapshot(
     PipelineActivationEntry[] Activations,
@@ -47,9 +48,13 @@ public record PipelineStateSnapshot(
     PendingVersionEntry[]? PendingVersions = null,
     PipelineSecretExpiriesEntry[]? SecretExpiries = null,
     PipelineAvailabilityEntry[]? Availability = null,
-    PipelineRollbackBlockEntry[]? RollbackBlocks = null);
+    LegacyRollbackBlockEntry[]? RollbackBlocks = null);
 
-public record PipelineRollbackBlockEntry(Id<Pipeline> PipelineId, Pipelines.Rollbacks.PipelineRollbackBlock Block);
+/// <summary>A pipeline-level rollback block from an older <c>pipeline-state.json</c>; only its cut is read (see <see cref="PipelineStateSnapshot.RollbackBlocks"/>).</summary>
+public record LegacyRollbackBlockEntry(Id<Pipeline> PipelineId, LegacyRollbackBlock Block);
+
+/// <summary>The cut a former rollback block held runs at.</summary>
+public record LegacyRollbackBlock(Pipelines.Rollbacks.StageRef Cut);
 
 public record PipelineAvailabilityEntry(Id<Pipeline> PipelineId, PipelineAvailability Availability);
 

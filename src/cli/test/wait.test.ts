@@ -502,7 +502,9 @@ describe('wait', () => {
       fetch: serve({ block: null, latest: latest('Failed') }).fetch,
     });
     expect(failed.code).toBe(1);
-    expect(failed.stdout).toContain('alpha#7  rollback Failed; the cut stays blocked');
+    expect(failed.stdout).toContain(
+      "alpha#7  rollback Failed; the cut stage's steps stay blocked",
+    );
     const none = await pl(['wait', 'rollback', 'alpha'], {
       fetch: serve({ block: null, latest: null }).fetch,
     });

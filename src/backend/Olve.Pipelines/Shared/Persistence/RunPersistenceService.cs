@@ -6,6 +6,7 @@ using Olve.Pipelines.Configuration;
 using Olve.Pipelines.Pipelines;
 using Olve.Pipelines.Pipelines.Configs;
 using Olve.Pipelines.Pipelines.Manifests;
+using Olve.Pipelines.Pipelines.Rollbacks;
 using Olve.Pipelines.Pipelines.Runs;
 using Olve.Pipelines.Pipelines.Scheduling;
 using Olve.Pipelines.Pipelines.Triggers;
@@ -60,7 +61,8 @@ public class RunPersistenceService(
     IPersistenceReadiness readiness,
     ILogger<RunPersistenceService> logger,
     ISnapshotStore? store = null,
-    AttachmentStore<Pipeline, Pipelines.Rollbacks.PipelineRollbackBlock>? rollbackBlocks = null) : IHostedLifecycleService, IStateDurability, IDisposable
+    RunPlanCache? plans = null,
+    ConfigSnapshotService? snapshots = null) : IHostedLifecycleService, IStateDurability, IDisposable
 {
     internal const string VersionsIndexKey = "pipeline-versions.json";
     internal const string StateKey = "pipeline-state.json";
@@ -86,6 +88,7 @@ public class RunPersistenceService(
 
     private volatile bool _loaded;
     private volatile bool _writeFailed;
+    private bool _migratedRollbackBlocks;
     private FlushTimer? _timer;
     private CoalescingFlush? _saves;
 
@@ -111,8 +114,6 @@ public class RunPersistenceService(
         secretExpiries.OnRemoved.Subscribe(_ => MarkDirty(_stateDirty));
         availability.OnSet.Subscribe(_ => MarkDirty(_stateDirty));
         availability.OnRemoved.Subscribe(_ => MarkDirty(_stateDirty));
-        rollbackBlocks?.OnSet.Subscribe(_ => MarkDirty(_stateDirty));
-        rollbackBlocks?.OnRemoved.Subscribe(_ => MarkDirty(_stateDirty));
         pendingStarts.OnSet.Subscribe(_ => MarkDirty(_stateDirty));
         pendingStarts.OnRemoved.Subscribe(_ => MarkDirty(_stateDirty));
         entityVersions.OnSet.Subscribe(_ => MarkDirty(_stateDirty));
@@ -155,6 +156,10 @@ public class RunPersistenceService(
         var anyIndexMissing = await LoadAsync(store, cancellationToken);
 
         _loaded = true;
+
+        // Converted rollback blocks are saved by the next flush, so an older file's blocks are read only once.
+        if (_migratedRollbackBlocks)
+            _stateDirty.Set();
 
         if (anyIndexMissing)
         {
@@ -467,8 +472,7 @@ public class RunPersistenceService(
             BlockedSteps: blocked.GetAll().Select(kv => new PipelineBlockedStepsEntry(kv.Key, kv.Value)).ToArray(),
             PendingVersions: pendingVersions.GetAll().Select(kv => new PendingVersionEntry(kv.Key, kv.Value)).ToArray(),
             SecretExpiries: secretExpiries.GetAll().Select(kv => new PipelineSecretExpiriesEntry(kv.Key, kv.Value)).ToArray(),
-            Availability: availability.GetAll().Select(kv => new PipelineAvailabilityEntry(kv.Key, kv.Value)).ToArray(),
-            RollbackBlocks: rollbackBlocks?.GetAll().Select(kv => new PipelineRollbackBlockEntry(kv.Key, kv.Value)).ToArray());
+            Availability: availability.GetAll().Select(kv => new PipelineAvailabilityEntry(kv.Key, kv.Value)).ToArray());
 
     private ConfigSnapshotIndexSnapshot BuildConfigIndex() =>
         new(configs.List()
@@ -553,9 +557,6 @@ public class RunPersistenceService(
             secretExpiries.Set(entry.PipelineId, entry.Expiries);
         foreach (var entry in state?.Availability ?? [])
             availability.Set(entry.PipelineId, entry.Availability);
-        if (rollbackBlocks is not null)
-            foreach (var entry in state?.RollbackBlocks ?? [])
-                rollbackBlocks.Set(entry.PipelineId, entry.Block);
         foreach (var entry in state?.Gates ?? [])
             blocked.Set(entry.PipelineId, entry.Gates);
         foreach (var entry in state?.PendingStarts ?? [])
@@ -590,7 +591,59 @@ public class RunPersistenceService(
             "Loaded run state: {Versions} versions, {Activations} activations, {Runs} runs, {Attempts} attempts, {ConfigSnapshots} config snapshots",
             versionEntries.Length, state?.Activations.Length ?? 0, documents.Length, attemptCount, configEntries.Length);
 
+        _migratedRollbackBlocks = MigrateRollbackBlocks(state?.RollbackBlocks);
+
         return versionsIndex is null || state is null || runsIndex is null || configIndex is null;
+    }
+
+    /// <summary>
+    /// Converts the pipeline-level rollback blocks of an older <c>pipeline-state.json</c> into the step blocks a rollback
+    /// sets now: every step of the cut stage, found in the pipeline's active version (its plan under the current config)
+    /// by the cut's stage id, else its systemName, else its steps (<see cref="RollbackCut.IndexIn"/>). When the active
+    /// version has no such stage, the steps the cut stage had when the rollback ran are blocked, so nothing the block held
+    /// is silently released. Added to the steps already blocked; a later save no longer writes the old blocks.
+    /// </summary>
+    /// <returns>True when there was anything to convert (the state is written again).</returns>
+    private bool MigrateRollbackBlocks(LegacyRollbackBlockEntry[]? entries)
+    {
+        if (entries is not { Length: > 0 })
+            return false;
+        foreach (var entry in entries)
+        {
+            var cut = entry.Block.Cut;
+            var steps = CutStageSteps(entry.PipelineId, cut);
+            if (steps.Count == 0)
+            {
+                logger.LogWarning("Pipeline '{PipelineId}' had a rollback block at stage {Stage}, whose steps can't be found; it is lifted and blocks nothing",
+                    entry.PipelineId, cut.Name);
+                continue;
+            }
+            var current = blocked.TryGet(entry.PipelineId, out var existing) ? existing.BlockedSteps : [];
+            blocked.Set(entry.PipelineId, new PipelineBlockedSteps([.. current.Union(steps, StringComparer.Ordinal).Order(StringComparer.Ordinal)]));
+            logger.LogInformation("Pipeline '{PipelineId}': its rollback block at stage {Stage} is now blocked steps {Steps}",
+                entry.PipelineId, cut.Name, string.Join(", ", steps));
+        }
+        return true;
+    }
+
+    private IReadOnlyList<string> CutStageSteps(Id<Pipeline> pipelineId, StageRef cut)
+    {
+        Id<PipelineVersion>? versionId = activations.TryGet(pipelineId, out var activation)
+            ? activation switch
+            {
+                PipelineActivation.Active a => a.VersionId,
+                PipelineActivation.Draining d => d.ToVersionId,
+                _ => null,
+            }
+            : null;
+        if (versionId is { } id && plans is not null && snapshots is not null
+            && !plans.ForCurrentConfig(id, snapshots).TryPickProblems(out _, out var plan)
+            && RollbackCut.IndexIn(plan, cut) is var index and >= 0)
+            return [.. plan.Stages.First(s => s.Index == index).Steps.Select(s => s.Name)];
+
+        logger.LogWarning("Pipeline '{PipelineId}': the stage {Stage} of its rollback block is not in its active version; blocking the steps it had then: {Steps}",
+            pipelineId, cut.Name, string.Join(", ", cut.Steps));
+        return [.. cut.Steps.Where(s => !MatrixCells.TryParseName(s, out _))];
     }
 
     private async Task<T?> ReadAsync<T>(ISnapshotStore snapshotStore, string key, JsonTypeInfo<T> typeInfo, CancellationToken ct)

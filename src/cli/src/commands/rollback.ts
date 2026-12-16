@@ -5,7 +5,6 @@ import {
   rollbacksPlan,
   rollbacksStatus,
   rollbacksUnblock,
-  type RollbackBlock,
   type RollbackCut,
   type PlannedRollbackStep,
   type RollbackPlan,
@@ -98,47 +97,34 @@ export function printPlan(out: Output, label: string, plan: RollbackPlan): void 
   }
 }
 
-/**
- * The stage blocked after executing `plan`: its cut, unless the pipeline was already blocked at an earlier stage (one
- * the plan, which starts at its cut, doesn't list): a rollback never moves a block to a later stage.
- */
-export function blockedAfter(plan: RollbackPlan): RollbackCut {
-  const blocked = plan.blocked?.cut;
-  if (!blocked) return plan.cut;
-  const later = plan.stages
-    .slice(1)
-    .some(
-      (s) =>
-        s.stage.id === blocked.id ||
-        (blocked.systemName != null && s.stage.systemName === blocked.systemName),
-    );
-  const same =
-    blocked.id === plan.cut.id ||
-    (blocked.systemName != null && blocked.systemName === plan.cut.systemName);
-  return later || same ? plan.cut : blocked;
+/** The steps the rollback blocked (its cut stage's), and how to lift them. */
+function printBlockedSteps(out: Output, label: string, cut: RollbackCut): void {
+  if (!cut.steps.length) return;
+  out.line(
+    `Blocked the steps of stage ${cutLabel(cut)}: ${cut.steps.join(', ')}. Runs wait there (the rollback run does not); lift each when you are done:`,
+  );
+  for (const step of cut.steps) out.line(`  pl step unblock "${label}/${step}"`);
 }
 
 function printResult(out: Output, label: string, result: RollbackResult): void {
-  const cut = cutLabel(blockedAfter(result.plan));
   switch (result.outcome) {
     case 'started':
-      out.line(
-        `Started rollback run ${label}#${result.run}; stage ${cut} is blocked until \`pl unblock\`.`,
-      );
+      out.line(`Started rollback run ${label}#${result.run}.`);
+      printBlockedSteps(out, label, result.plan.cut);
       break;
     case 'joined':
       out.line(
-        `A rollback was already running at the same or an earlier stage: joined ${label}#${result.run}. Its block stays (\`pl rollback ${label}\` shows it).`,
+        `A rollback was already running at the same or an earlier stage: joined ${label}#${result.run}. The steps of its cut stage stay blocked (\`pl step blocked ${label}\` lists them).`,
       );
       break;
     case 'nothingToDo':
-      out.line(`Nothing to rerun. Stage ${cut} is blocked until \`pl unblock\`.`);
+      out.line('Nothing to rerun.');
+      printBlockedSteps(out, label, result.plan.cut);
       break;
     case 'refused':
-      out.line(
-        `Refused: nothing was rerun. Stage ${cut} is blocked until \`pl unblock\`.`,
-      );
+      out.line('Refused: nothing was rerun.');
       for (const r of result.plan.refusals) out.line(`  ${r}`);
+      printBlockedSteps(out, label, result.plan.cut);
       break;
   }
 }
@@ -163,23 +149,12 @@ function printRun(out: Output, label: string, run: RollbackRun): void {
     out.line(`Reverts ${run.reverts.map((r) => `#${r}`).join(', ')}.`);
 }
 
-function printBlock(out: Output, block: RollbackBlock | null): void {
-  if (!block) {
-    out.line('Not blocked.');
+function printStatus(out: Output, label: string, status: RollbackStatus): void {
+  if (!status.latest) {
+    out.line('No rollback has run.');
     return;
   }
-  out.line(
-    `Blocked at stage ${cutLabel(block.cut)} since ${time(block.since)}${block.by ? ` by ${block.by}` : ''}${block.run != null ? ` (rollback #${block.run})` : ''}.`,
-  );
-  if (block.refusal) out.line(`  The rollback refused: ${block.refusal}`);
-}
-
-function printStatus(out: Output, label: string, status: RollbackStatus): void {
-  printBlock(out, status.block);
-  if (status.latest) {
-    out.line();
-    printRun(out, label, status.latest);
-  }
+  printRun(out, label, status.latest);
 }
 
 async function confirm(ctx: CommandContext, question: string): Promise<void> {
@@ -198,7 +173,7 @@ export const rollbackCommands: readonly Command[] = [
     options: ['until-stage', 'build'],
     flags: ['yes', 'continue', 'dry-run'],
     aliases: { y: 'yes' },
-    summary: 'Roll a pipeline back until a stage and block promotion into it',
+    summary: "Roll a pipeline back until a stage and block that stage's steps",
     detail: `pl rollback <pipeline> --until-stage <stage> [--build <run>] [--yes | --dry-run]
 pl rollback <pipeline> --continue
 pl rollback <pipeline>
@@ -212,15 +187,19 @@ pl rollback <pipeline>
   succeed is rerun even when its last good build is the target. The plan names each step that
   can't be rerun (its recorded input is missing, or an image is a built tarball) and refuses.
 
-  After you confirm (--yes for agents), it blocks promotion into <stage>, cancels every attempt
-  at or after it, and reruns the plan's steps, the last stage first. The block stays until
-  \`pl unblock\`. A refused plan reruns nothing; you are asked whether to block anyway. If what
-  ran changed since the plan, nothing is rerun: plan again. <stage> is the stage's systemName
-  (or its id). --dry-run prints the plan (with --json, the plan's JSON) and changes nothing.
+  After you confirm (--yes for agents), it blocks every step of <stage> (the ordinary step
+  block: runs wait there, the rollback run does not), cancels every attempt at or after the
+  cut, and reruns the plan's steps, the last stage first. The blocks stay until you lift them,
+  step by step: \`pl step unblock "<pipeline>/<step>"\` (it prints each). A refused plan reruns
+  nothing; you are asked whether to block anyway. If what ran changed since the plan, nothing
+  is rerun or blocked: plan again. <stage> is the stage's systemName (or its id). --dry-run
+  prints the plan (with --json, the plan's JSON) and changes nothing.
 
-  --continue: resumes the newest failed or cancelled rollback run from its failed step.
+  --continue: resumes the newest failed or cancelled rollback run from its failed step, and
+  blocks its cut stage's steps again.
 
-  With neither, prints the pipeline's block and newest rollback run.
+  With neither, prints the pipeline's newest rollback run (\`pl step blocked <pipeline>\` lists the
+  blocked steps).
 
   Wait for it with \`pl wait rollback <pipeline>\`.`,
     async run(ctx) {
@@ -275,14 +254,14 @@ pl rollback <pipeline>
         printPlan(ctx.out, label, plan);
         ctx.out.line();
       }
-      const cut = cutLabel(blockedAfter(plan));
+      const cut = `stage ${cutLabel(plan.cut)}'s steps (${plan.cut.steps.join(', ')})`;
       await confirm(
         ctx,
         plan.refusals.length
-          ? `The plan is refused. Block stage ${cut} anyway (nothing is rerun)?`
+          ? `The plan is refused. Block ${cut} anyway (nothing is rerun)?`
           : plan.order.length
-            ? `Block stage ${cut} and roll back?`
-            : `Nothing to rerun. Block stage ${cut}?`,
+            ? `Block ${cut} and roll back?`
+            : `Nothing to rerun. Block ${cut}?`,
       );
       const result = await call(
         rollbacksExecute({
@@ -304,11 +283,12 @@ pl rollback <pipeline>
   {
     noun: 'unblock',
     operands: 1,
-    summary: "Lift a pipeline's rollback block: the newest held run goes on",
+    summary: "No longer used: a rollback blocks its cut stage's steps (pl step unblock)",
     detail: `pl unblock <pipeline>
 
-  Lifts the block a rollback set (one per pipeline). The newest run held at the cut goes on;
-  older held runs become obsolete. Refused while a rollback runs.`,
+  A rollback no longer sets a pipeline-level block: it blocks its cut stage's steps, which
+  \`pl step unblock "<pipeline>/<step>"\` lifts (\`pl step blocked <pipeline>\` lists them). Kept
+  for older servers.`,
     async run(ctx) {
       const { id, label } = await resolvePipeline(ctx.api, ctx.args.operand(0)!);
       const status = await call(

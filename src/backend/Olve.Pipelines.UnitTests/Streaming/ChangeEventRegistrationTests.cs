@@ -38,8 +38,8 @@ public class ChangeEventRegistrationTests
         queueStore.OnDeleted.Subscribe(queueEvents.OnDeleted.Invoke);
         var broadcaster = new ChangeBroadcaster(d.Time, NullLogger<ChangeBroadcaster>.Instance);
         var registration = new ChangeEventRegistration(
-            d.PipelineEvents, d.RunEvents, d.Runs, d.AttemptEvents, d.VersionEvents, new PipelineConfigBindingEvents(),
-            d.Activations, d.BlockedSteps, d.PendingVersions, d.PendingStarts, d.PollTriggers, d.Availability, d.RollbackBlocks, d.ConfigSnapshotStore,
+            d.PipelineEvents, d.RunEvents, d.AttemptEvents, d.VersionEvents, new PipelineConfigBindingEvents(),
+            d.Activations, d.BlockedSteps, d.PendingVersions, d.PendingStarts, d.PollTriggers, d.Availability, d.ConfigSnapshotStore,
             secrets, pullEvents, new CiRunEvents(), new CiAttemptEvents(), queueEvents, broadcaster);
         if (registration.Run().TryPickProblems(out var problems))
             throw new InvalidOperationException(string.Join("; ", problems));
@@ -94,9 +94,9 @@ public class ChangeEventRegistrationTests
             ["blocked", "blocked", "queued", "queued", "poll", "availability", "availability", "secrets", "version", "pull", "pull", "ci-queue", "pull"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
 
-    // Catches: the UI not hearing that a block was lifted.
+    // Catches: the UI not hearing that a step a rollback blocked was unblocked.
     [Test]
-    public async Task Unblocking_NotifiesTheUnblock()
+    public async Task UnblockingACutStep_NotifiesTheBlockedSteps()
     {
         var w = Wire(RollbackTests.Manifest());
         var s = w.S;
@@ -107,14 +107,13 @@ public class ChangeEventRegistrationTests
         s.Succeed(rollback, "deploy-prod");
         s.Succeed(rollback, "deploy-beta");
         Drain(w.Subscription);
-        TestRunDomain.Pick(s.D.Rollbacks.Unblock(s.Pipeline.Id, "tester"));
+        await Assert.That(s.D.GateService.Unblock(s.Pipeline.Id, "deploy-beta").Succeeded).IsTrue();
         var afterUnblock = Drain(w.Subscription);
 
-        await Assert.That(afterUnblock).Contains("rollback-unblocked");
-        await Assert.That(afterUnblock).DoesNotContain("rollback-blocked");
+        await Assert.That(afterUnblock).IsEquivalentTo(["blocked"]);
     }
 
-    // Catches: `pl wait rollback` and the UI not hearing that a rollback blocked a stage, failed or finished.
+    // Catches: `pl wait rollback` and the UI not hearing that a rollback blocked its cut stage's steps, failed or finished.
     [Test]
     public async Task ARollbackRun_NotifiesBlocked_ThenFailed_ThenRolledBack()
     {
@@ -134,7 +133,7 @@ public class ChangeEventRegistrationTests
         s.Succeed(rollback, "deploy-beta");
         var succeeded = Drain(w.Subscription);
 
-        await Assert.That(started).Contains("rollback-blocked");
+        await Assert.That(started).Contains("blocked");
         await Assert.That(failed.Count(t => t == "rollback-failed")).IsEqualTo(1);
         await Assert.That(failed).DoesNotContain("rolled-back");
         await Assert.That(succeeded.Count(t => t == "rolled-back")).IsEqualTo(1);

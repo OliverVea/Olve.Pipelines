@@ -33,7 +33,6 @@ public class RunContinuationService(
     StageScheduler scheduler,
     RunSchedulingLock schedulingLock,
     PipelineAvailabilityService availability,
-    AttachmentStore<Pipeline, Rollbacks.PipelineRollbackBlock> rollbackBlocks,
     ILogger<RunContinuationService> logger)
 {
     /// <summary>
@@ -63,13 +62,9 @@ public class RunContinuationService(
             return new NotFoundProblem("Run #{0} has no step '{1}'.", run.Number, stepName);
 
         var step = units[0].Step;
-        if (blocks.IsBlocked(run.PipelineId, step.Name))
+        // A rollback run ignores step blocks (it is refused above anyway: `pl rollback --continue` resumes it).
+        if (run.Rollback is null && blocks.IsBlocked(run.PipelineId, step.Name))
             return new ConflictProblem("Step '{0}' is blocked; unblock it first.", step.Name);
-        // Nothing is promoted into a cut a rollback blocked, not even by rerunning a step of an older run.
-        if (run.Rollback is null && rollbackBlocks.TryGet(run.PipelineId, out var rollbackBlock)
-            && stage.Index >= Rollbacks.RollbackCut.HoldFrom(plan, rollbackBlock.Cut))
-            return new ConflictProblem("Step '{0}' is at or after stage '{1}', which a rollback blocked; `pl unblock` first.",
-                step.Name, rollbackBlock.Cut.Name);
 
         foreach (var name in units.Select(u => u.Name))
         {

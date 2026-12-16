@@ -19,7 +19,7 @@ model StageView {
   displayName: string | null;
 }
 
-/** Where a rollback cuts the pipeline: the stage and the version it was named in, and the steps that stage has. */
+/** Where a rollback cuts the pipeline: the stage and the version it was named in, and the steps that stage has (the steps executing the rollback blocks). */
 model RollbackCut {
   ...StageView;
   versionNumber: int32;
@@ -154,7 +154,7 @@ model RollbackRequest {
 
   build?: int32 | null;
 
-  /** The plan's `order`: if what ran changed since, the request is refused with 409 and nothing changes but the block. */
+  /** The plan's `order`: if what ran changed since, the request is refused with 409 and nothing changes (nothing is blocked either). */
   steps: RollbackExpectedStep[];
 }
 
@@ -165,10 +165,10 @@ enum RollbackOutcome {
   /** A rollback of this cut or an earlier one was running; the request joined it. */
   joined,
 
-  /** Every stage already runs its target: only the block was set. */
+  /** Every stage already runs its target: only the blocks were set (on the cut stage's steps). */
   nothingToDo,
 
-  /** The plan refused: nothing was redeployed, and the cut is blocked. */
+  /** The plan refused: nothing was redeployed, and the cut stage's steps are blocked. */
   refused,
 }
 
@@ -210,6 +210,10 @@ model RollbackStatus {
   latest: RollbackRun | null;
 }
 
+/**
+ * Rolling a pipeline back until a stage. Executing a rollback blocks the cut stage's steps with the ordinary step block (the
+ * `Steps` operations list and lift them): normal runs are held there, the rollback run is not.
+ */
 @tag("Rollbacks")
 @route("/api")
 interface Rollbacks {
@@ -227,8 +231,10 @@ interface Rollbacks {
   ): RollbackPlan | NotFound | BadRequest | Conflict;
 
   /**
-   * Blocks promotion into the cut, then rolls back: a rollback run cancels every attempt at or after the cut and reruns
-   * each step there with its target build's recorded input, the last stage first. A refused plan leaves the cut blocked.
+   * Blocks the cut stage's steps (ordinary step blocks: runs are held there, the rollback run is not; lift each with
+   * `POST …/steps/{step}/unblock`), then rolls back: a rollback run cancels every attempt at or after the cut and reruns
+   * each step there with its target build's recorded input, the last stage first. A refused plan reruns nothing and still
+   * blocks the cut stage's steps.
    * 409 when what ran changed since the caller's plan.
    */
   @summary("Roll back")
@@ -237,7 +243,7 @@ interface Rollbacks {
     @body body: RollbackRequest,
   ): RollbackResult | NotFound | BadRequest | Conflict | ServiceUnavailable;
 
-  /** Continues the newest rollback run that failed or was cancelled, from its failed step. */
+  /** Continues the newest rollback run that failed or was cancelled, from its failed step; blocks its cut stage's steps again. */
   @summary("Continue a failed rollback")
   @post @route("pipelines/{pipelineId}/rollback/continue") continueRollback(
     @path @format("uuid") pipelineId: string,

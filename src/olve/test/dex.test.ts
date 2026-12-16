@@ -31,6 +31,18 @@ async function followInBrowser(url: string): Promise<void> {
   }
 }
 
+/** Plays the person on the device page: enters the code and signs in (the mock connector approves). */
+async function approveDevice(userCode: string): Promise<void> {
+  const response = await fetch(`${issuer}/device/auth/verify_code`, {
+    method: 'POST',
+    body: new URLSearchParams({ user_code: userCode }),
+    redirect: 'manual',
+  });
+  await response.body?.cancel();
+  const location = response.headers.get('location');
+  if (location) await followInBrowser(new URL(location, issuer).toString());
+}
+
 function io(lines: string[]): Io {
   return {
     env: { OLVE_HOME: home, OLVE_ISSUER: issuer },
@@ -74,7 +86,8 @@ describe.skipIf(!issuer)('olve against Dex', () => {
     const session = readSession(path).issuers[issuer!]!;
     expect(session.login?.audiences).toEqual(['svc-a', 'svc-b']);
     expect(session.seen).toEqual(['svc-a', 'svc-b']);
-    expect(session.tokens).toEqual({});
+    // The login is used once right away (one token minted), so a dead refresh token fails here.
+    expect(Object.keys(session.tokens)).toEqual(['svc-a']);
 
     // Alternating audiences: every refresh rotates the one refresh token, narrowed each time.
     for (const aud of ['svc-a', 'svc-b']) {
@@ -105,5 +118,48 @@ describe.skipIf(!issuer)('olve against Dex', () => {
     expect(await run(['logout'], io([]))).toBe(0);
     const after = await sessionToken(path, issuer!, 'svc-a', io([]));
     expect(after.ok).toBe(false);
+  }, 30_000);
+
+  test('a device sign-in approved twice fails at login with what to do, and one more login fixes it', async () => {
+    const path = sessionPath({ OLVE_HOME: home });
+    // Dex keeps one olve-cli refresh token per account: the second approval's code exchange deletes
+    // the first one, which is the one the CLI picks up. Before the fix, login said "signed in" and the
+    // first command's refresh wiped the session.
+    const approvals: Promise<void>[] = [];
+    const lines: string[] = [];
+    const twice = {
+      ...io(lines),
+      stderr: (l: string) => {
+        lines.push(l);
+        const code = l.match(/^  Code: (\S+)/)?.[1];
+        if (code) approvals.push(approveDevice(code).then(() => approveDevice(code)));
+      },
+      sleep: async () => {
+        await Promise.all(approvals);
+      },
+    };
+    expect(await run(['login', '--device'], twice)).not.toBe(0);
+    expect(lines.join('\n')).toContain('approved twice');
+    const status: string[] = [];
+    await run(['status'], io(status));
+    expect(status.join('\n')).toContain('but Dex refused the session');
+
+    const again: string[] = [];
+    const once = {
+      ...io(again),
+      stderr: (l: string) => {
+        again.push(l);
+        const code = l.match(/^  Code: (\S+)/)?.[1];
+        if (code) approvals.push(approveDevice(code));
+      },
+      sleep: async () => {
+        await Promise.all(approvals);
+      },
+    };
+    expect(await run(['login', '--device'], once)).toBe(0);
+    for (const aud of ['svc-a', 'svc-b']) {
+      const result = await sessionToken(path, issuer!, aud, io([]));
+      if (!result.ok) throw new Error(result.problem);
+    }
   }, 30_000);
 });

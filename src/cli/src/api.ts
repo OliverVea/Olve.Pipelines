@@ -59,6 +59,9 @@ export function streamError(error: unknown, what: string): CliError {
   return new CliError(`${what} failed: ${describe(error)}`, true);
 }
 
+/** A 401: the instance did not accept the request's token (or it had none). */
+export class NotAuthenticatedError extends CliError {}
+
 /** The problems of a non-2xx answer; a 401 says why when the server's challenge does. */
 export function apiError(
   status: number,
@@ -68,7 +71,7 @@ export function apiError(
 ): CliError {
   if (status === 401) {
     const why = challenge?.match(/error_description="([^"]*)"/)?.[1]?.replace(/\.$/, '');
-    return new CliError(
+    return new NotAuthenticatedError(
       `Not authenticated (${status})${why ? `: ${why}` : ''}. Run \`pl login\`.`,
     );
   }

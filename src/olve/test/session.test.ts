@@ -184,18 +184,85 @@ describe('sessionToken', () => {
     expect(a).toEqual(b);
   });
 
-  test('a refused refresh ends the session', async () => {
-    signIn(['olve-webkvm']);
-    const { io } = fakeDex(() =>
+  test('a refused refresh keeps the login, says why, and needs a new sign-in', async () => {
+    signIn(['olve-pipelines', 'olve-webkvm']);
+    updateSession(path, (s) => {
+      s.issuers[ISSUER]!.tokens['olve-webkvm'] = {
+        accessToken: 'still-good',
+        expiresAt: new Date(now.getTime() + 3_600_000).toISOString(),
+      };
+    });
+    const { io, calls } = fakeDex(() =>
       Response.json(
-        { error: 'invalid_grant', error_description: 'expired' },
+        {
+          error: 'invalid_request',
+          error_description:
+            'Refresh token is invalid or has already been claimed by another client.',
+        },
         { status: 400 },
       ),
     );
-    const result = await sessionToken(path, ISSUER, 'olve-webkvm', io);
-    expect(!result.ok && result.problem).toContain('has ended');
-    expect(readSession(path).issuers[ISSUER]?.login).toBeNull();
-    expect(readSession(path).issuers[ISSUER]?.seen).toEqual(['olve-webkvm']);
+    const result = await sessionToken(path, ISSUER, 'olve-pipelines', io);
+    expect(result.ok).toBe(false);
+    expect(!result.ok && result.problem).toContain('refused the Olve session');
+    expect(!result.ok && result.problem).toContain('already been claimed');
+    expect(!result.ok && result.problem).toContain('Run `olve login`');
+    const entry = readSession(path).issuers[ISSUER]!;
+    expect(entry.login?.user).toBe('OliverVea');
+    expect(entry.login?.refused?.reason).toContain('already been claimed');
+    expect(entry.seen).toEqual(['olve-pipelines', 'olve-webkvm']);
+    // The next login is needed (pl login signs in again), but a token minted before still works.
+    expect(noteAudience(path, ISSUER, 'olve-pipelines').covered).toBe(false);
+    expect(await sessionToken(path, ISSUER, 'olve-webkvm', io)).toEqual({
+      ok: true,
+      token: 'still-good',
+      user: 'OliverVea',
+    });
+    // Asking again does not hit Dex with the dead refresh token.
+    const again = await sessionToken(path, ISSUER, 'olve-pipelines', io);
+    expect(!again.ok && again.problem).toContain('refused the Olve session');
+    expect(calls).toHaveLength(1);
+  });
+
+  test('a service Dex will not mint a token for is dropped; the login stays', async () => {
+    signIn(['olve-pipelines', 'olve-webkvm']);
+    const { io } = fakeDex((body, n) =>
+      body.get('scope')?.includes('olve-webkvm')
+        ? Response.json(
+            {
+              error: 'invalid_scope',
+              error_description: 'Client olve-cli is not a trusted peer',
+            },
+            { status: 400 },
+          )
+        : ok(n, 'olve-pipelines'),
+    );
+    const refused = await sessionToken(path, ISSUER, 'olve-webkvm', io);
+    expect(!refused.ok && refused.problem).toContain('rest of the Olve session is kept');
+    const entry = readSession(path).issuers[ISSUER]!;
+    expect(entry.login?.refused ?? null).toBeNull();
+    expect(entry.login?.audiences).toEqual(['olve-pipelines']);
+    expect((await sessionToken(path, ISSUER, 'olve-pipelines', io)).ok).toBe(true);
+  });
+
+  test('olve status shows a refused session and what to run', async () => {
+    signIn(['olve-pipelines']);
+    updateSession(path, (s) => {
+      s.issuers[ISSUER]!.login!.refused = { at: now.toISOString(), reason: 'gone' };
+    });
+    const lines: string[] = [];
+    const code = await run(['status'], {
+      env: { OLVE_HOME: home },
+      fetch,
+      now: () => now,
+      sleep: async () => {},
+      signal: new AbortController().signal,
+      stdout: (l: string) => lines.push(l),
+      stderr: (l: string) => lines.push(l),
+    } as unknown as Io);
+    expect(code).toBe(1);
+    expect(lines.join('\n')).toContain('but Dex refused the session');
+    expect(lines.join('\n')).toContain('run `olve login`');
   });
 
   test('an unreachable Dex keeps the session and the last token', async () => {

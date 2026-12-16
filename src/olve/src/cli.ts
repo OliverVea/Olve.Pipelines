@@ -165,7 +165,8 @@ function describeIssuer(issuer: string, entry: IssuerSession, now: Date) {
   const missing = entry.seen.filter((a) => !entry.login?.audiences.includes(a));
   return {
     issuer,
-    signedIn: !!entry.login,
+    signedIn: !!entry.login && !entry.login.refused,
+    refused: entry.login?.refused ?? null,
     user: entry.login?.user ?? null,
     since: entry.login?.at ?? null,
     flow: entry.login?.flow ?? null,
@@ -200,7 +201,9 @@ function status(args: Parsed, io: Io): number {
     io.stdout(
       e.signedIn
         ? `${e.issuer}: signed in${e.user ? ` as ${e.user}` : ''} since ${e.since} (${e.flow})`
-        : `${e.issuer}: not signed in`,
+        : e.refused
+          ? `${e.issuer}: signed in${e.user ? ` as ${e.user}` : ''} since ${e.since} (${e.flow}), but Dex refused the session at ${e.refused.at} (${e.refused.reason}) - run \`${loginCommandFor(e.issuer, io.env)}\``
+          : `${e.issuer}: not signed in`,
     );
     if (e.covers.length) io.stdout(`  covers:      ${e.covers.join(', ')}`);
     if (e.notCovered.length)

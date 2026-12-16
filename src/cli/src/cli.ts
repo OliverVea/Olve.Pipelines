@@ -8,7 +8,7 @@ import {
   unknownOptions,
 } from './args';
 import { OlveSessionError, sessionPath, sessionToken } from '../../olve/src/session';
-import { createApi } from './api';
+import { createApi, NotAuthenticatedError } from './api';
 import { commands as defaultCommands } from './commands';
 import { CliError, ExitCode, UsageError, describe, isClosedPipe } from './errors';
 import { commandHelp, nounHelp, usage } from './help';
@@ -158,6 +158,9 @@ export async function run(
   const path = configPath(io.env);
   const signal = io.signal ?? new AbortController().signal;
 
+  // Why the shared session gave no token, for the 401 that follows: the session's own reason
+  // (e.g. Dex refused it) says more than "not authenticated".
+  let sessionProblem: string | undefined;
   let ctx: CommandContext;
   try {
     const profile = loadProfile(path, resolveProfileName(parsed, io.env));
@@ -193,6 +196,7 @@ export async function run(
             // config, the downloads) still work, so `login` and `update` can put it right; the rest
             // answer 401, which says to log in.
             log(`olve session: ${result.problem}`);
+            sessionProblem = result.problem;
             return undefined;
           }
           return result.token;
@@ -256,6 +260,8 @@ export async function run(
     if (signal.aborted) return ExitCode.Cancelled;
     if (isClosedPipe(error)) return ExitCode.Ok;
     if (error instanceof UsageError) return fail([error.message], ExitCode.Usage);
+    if (error instanceof NotAuthenticatedError && sessionProblem)
+      return fail([...error.problems, sessionProblem]);
     if (error instanceof CliError) return fail(error.problems);
     if (verbose)
       io.stderr(error instanceof Error && error.stack ? error.stack : String(error));

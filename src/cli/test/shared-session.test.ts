@@ -188,4 +188,49 @@ describe('an instance on the central Dex', () => {
     const after = await pl(['pipeline', 'list'], { fetch, home });
     expect(after.code).toBe(0);
   });
+
+  test('a session Dex refuses is kept, the 401 says why, and one pl login fixes it', async () => {
+    const home = emptyHome();
+    let refuse = true;
+    const dex = central();
+    const fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const body = await request.clone().text();
+      // The first refresh: Dex no longer has the login's refresh token (another approval replaced it).
+      if (
+        request.url === `${CENTRAL}/token` &&
+        refuse &&
+        body.includes('refresh_token')
+      ) {
+        refuse = false;
+        return Response.json(
+          {
+            error: 'invalid_request',
+            error_description:
+              'Refresh token is invalid or has already been claimed by another client.',
+          },
+          { status: 400 },
+        );
+      }
+      return dex.fetch(request);
+    }) as typeof globalThis.fetch;
+    signIn(home, ['olve-pipelines']);
+    await pl(['login', '--api-url', API], { fetch, home });
+
+    const list = await pl(['pipeline', 'list'], { fetch, home });
+    expect(list.code).toBe(1);
+    expect(list.stderr).toContain('Not authenticated (401)');
+    expect(list.stderr).toContain('refused the Olve session');
+    expect(list.stderr).toContain('already been claimed');
+    const kept = session(home).issuers[CENTRAL].login;
+    expect(kept.user).toBe('OliverVea');
+    expect(kept.refused.reason).toContain('already been claimed');
+
+    const login = await pl(['login', '--device'], { fetch, home });
+    expect(login.code).toBe(0);
+    expect(login.stdout).toContain('signed in as OliverVea');
+    expect(session(home).issuers[CENTRAL].login.refused ?? null).toBeNull();
+    const after = await pl(['pipeline', 'list'], { fetch, home });
+    expect(after.code).toBe(0);
+  });
 });

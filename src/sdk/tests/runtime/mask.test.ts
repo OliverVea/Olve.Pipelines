@@ -155,6 +155,53 @@ process.exit(await runHarness({ pipeline, harness: { bun: 'x', sdk: 'x', sdkHash
     expect(p.exitCode).toBe(1);
   });
 
+  // Catches: a rollback action's log showing a secret its failure message masks (the mode ran unsupervised).
+  test('masks a rollback action too', () => {
+    const dir = tmp('mask-rollback');
+    writeFileSync(
+      join(dir, 'input.json'),
+      JSON.stringify({ $rollback: { target: { run: 1, version: 'v1' }, current: null } }),
+    );
+    const pipelineFile = join(dir, 'pipeline.ts');
+    writeFileSync(
+      pipelineFile,
+      `import { implement, model, pipeline, secret, step, z } from ${sdk('src/index.ts')};
+const LEAKY = secret('LEAKY', 'Leaked on purpose.');
+const s = implement(step({ name: 's', description: '', image: 'alpine', secrets: [LEAKY] }), async () => {}, {
+  rollback: async (_input, _rollback, ctx) => {
+    console.log('console.log ' + ctx.secrets.LEAKY);
+    throw new Error('refused with ' + ctx.secrets.LEAKY);
+  },
+});
+export default pipeline({ name: 't', input: model('In', z.object({})) }).stage(s);
+`,
+    );
+    const entry = join(dir, 'entry.ts');
+    writeFileSync(
+      entry,
+      `import { runHarness, supervise } from ${sdk('src/harness/index.ts')};
+const supervised = await supervise(process.argv.slice(2));
+if (supervised !== undefined) process.exit(supervised);
+const { default: pipeline } = await import(${JSON.stringify(pipelineFile)});
+process.exit(await runHarness({ pipeline, harness: { bun: 'x', sdk: 'x', sdkHash: 'x' } } as never, process.argv.slice(2)));
+`,
+    );
+    const p = Bun.spawnSync([process.execPath, entry, 'rollback', 's'], {
+      env: {
+        PATH: process.env.PATH ?? '',
+        OLVE_DIR: dir,
+        LEAKY: SECRET,
+        OLVE_SECRETS: 'LEAKY',
+      },
+    });
+    const log = p.stdout.toString() + p.stderr.toString();
+    expect(log).not.toContain(SECRET);
+    expect(log).toContain('console.log ***');
+    expect(log).toContain('refused with ***');
+    expect(readFileSync(join(dir, 'work', 'output.json'), 'utf8')).not.toContain(SECRET);
+    expect(p.exitCode).toBe(1);
+  });
+
   test('an error nothing caught fails the step', () => {
     const dir = tmp('uncaught');
     writeFileSync(join(dir, 'input.json'), '{}');

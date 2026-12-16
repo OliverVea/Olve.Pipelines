@@ -110,6 +110,13 @@ If a step fails, the rollback run fails there, the cut stays blocked and `pl rol
 shows each step's status. Fix the cause, then `pl rollback <pipeline> --continue` resumes from the
 failed step.
 
+While the cut is blocked, nothing gets into it or a later stage another way either: `pl step rerun`
+of a step there is refused, and a run reopened by a rerun or `pl run continue` is held before it
+starts anything there. A rollback run itself is resumed only with `pl rollback --continue`.
+
+`pl rollback <pipeline> --until-stage <stage> --dry-run` prints the plan (with `--json`, its JSON)
+and changes nothing.
+
 ## Unblocking
 
 `pl unblock <pipeline>` lifts the block. The newest run held at the cut goes on, even if it is the

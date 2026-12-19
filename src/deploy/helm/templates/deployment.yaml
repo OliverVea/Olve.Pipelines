@@ -60,6 +60,13 @@ spec:
                   key: {{ $key }}
             {{- end }}
             {{- end }}
+          # The server listens only once persisted state is loaded, which takes longer as state grows.
+          startupProbe:
+            httpGet:
+              path: /api/health
+              port: {{ .Values.container.port }}
+            periodSeconds: 5
+            failureThreshold: 120
           livenessProbe:
             httpGet:
               path: /api/health

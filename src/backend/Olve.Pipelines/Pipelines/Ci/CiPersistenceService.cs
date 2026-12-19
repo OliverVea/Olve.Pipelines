@@ -52,6 +52,7 @@ public class CiPersistenceService(
     private const string ReadinessKey = "ci";
 
     internal TimeSpan SaveTimeout { get; init; } = TimeSpan.FromSeconds(15);
+    private const int LoadParallelism = 16;
 
     private volatile bool _dirty;
     private volatile bool _loading;
@@ -104,22 +105,17 @@ public class CiPersistenceService(
         }
 
         CiStateSnapshot? snapshot;
-        var documents = new List<CiRunDocument>();
-        var storedBuilds = new List<CiBuild>();
+        CiRunDocument[] documents;
+        CiBuild[] storedBuilds;
         try
         {
             snapshot = await ReadAsync(Key, CiPersistenceJsonContext.Default.CiStateSnapshot, cancellationToken);
-            foreach (var key in snapshot?.BuildKeys ?? [])
-            {
-                storedBuilds.Add(await ReadAsync(StorageLayout.CiBuildStateKey(key.PipelineId, key.CommitSha), CiPersistenceJsonContext.Default.CiBuild, cancellationToken)
-                                 ?? throw new InvalidOperationException($"The CI build of '{key.CommitSha}' in pipeline '{key.PipelineId}' is in the index, but its object is missing."));
-            }
-            foreach (var key in snapshot?.Runs ?? [])
-            {
-                var document = await ReadAsync(StorageLayout.CiRunStateKey(key.PipelineId, key.Number), CiPersistenceJsonContext.Default.CiRunDocument, cancellationToken)
-                               ?? throw new InvalidOperationException($"CI run #{key.Number} of pipeline '{key.PipelineId}' is in the index, but its run.json is missing.");
-                documents.Add(document);
-            }
+            storedBuilds = await ReadAllAsync(snapshot?.BuildKeys ?? [], key => StorageLayout.CiBuildStateKey(key.PipelineId, key.CommitSha),
+                CiPersistenceJsonContext.Default.CiBuild,
+                key => $"The CI build of '{key.CommitSha}' in pipeline '{key.PipelineId}' is in the index, but its object is missing.", cancellationToken);
+            documents = await ReadAllAsync(snapshot?.Runs ?? [], key => StorageLayout.CiRunStateKey(key.PipelineId, key.Number),
+                CiPersistenceJsonContext.Default.CiRunDocument,
+                key => $"CI run #{key.Number} of pipeline '{key.PipelineId}' is in the index, but its run.json is missing.", cancellationToken);
         }
         catch (Exception ex)
         {
@@ -161,7 +157,7 @@ public class CiPersistenceService(
         if (snapshot is null || snapshot.Builds is { Length: > 0 })
             await SaveAsync(cancellationToken);
         readiness.MarkReady(ReadinessKey);
-        logger.LogInformation("Loaded CI state: {Pulls} pull requests, {Runs} CI runs", snapshot?.Pulls.Length ?? 0, documents.Count);
+        logger.LogInformation("Loaded CI state: {Pulls} pull requests, {Runs} CI runs", snapshot?.Pulls.Length ?? 0, documents.Length);
     }
 
     public Task StartedAsync(CancellationToken cancellationToken)
@@ -320,6 +316,15 @@ public class CiPersistenceService(
         {
             _saveGate.Release();
         }
+    }
+
+    private async Task<T[]> ReadAllAsync<TKey, T>(TKey[] keys, Func<TKey, string> objectKey, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type,
+        Func<TKey, string> missing, CancellationToken ct)
+    {
+        var read = new T[keys.Length];
+        await Parallel.ForEachAsync(Enumerable.Range(0, keys.Length), new ParallelOptions { MaxDegreeOfParallelism = LoadParallelism, CancellationToken = ct },
+            async (i, token) => read[i] = await ReadAsync(objectKey(keys[i]), type, token) ?? throw new InvalidOperationException(missing(keys[i])));
+        return read;
     }
 
     private async Task<T?> ReadAsync<T>(string key, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type, CancellationToken ct)

@@ -132,6 +132,9 @@ public sealed record CiAttempt(
     [JsonIgnore]
     public string UrlSecretName => $"{KubernetesJobName}-urls";
 
+    /// <summary>The image its Job ran in, recorded when the Job is created (null for a reused attempt).</summary>
+    public string? Image { get; init; }
+
     /// <summary>Skipped by the scheduler without running (no input), as opposed to a handler skip.</summary>
     [JsonIgnore]
     public bool IsSchedulerSkip => Status is AttemptStatus.Skipped && Input is null;

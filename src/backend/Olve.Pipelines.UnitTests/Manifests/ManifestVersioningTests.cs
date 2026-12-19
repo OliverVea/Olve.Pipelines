@@ -121,6 +121,7 @@ public class ManifestVersioningTests
 
     [Test]
     [Arguments("image")]
+    [Arguments("imageFrom")]
     [Arguments("secrets")]
     [Arguments("timeout")]
     [Arguments("retries")]
@@ -133,6 +134,7 @@ public class ManifestVersioningTests
         Action<JsonObject> mutate = field switch
         {
             "image" => r => Step(r, "test")["image"] = "mcr.microsoft.com/dotnet/sdk:11.0",
+            "imageFrom" => r => Step(r, "test").ReplaceImageWith("source"),
             "secrets" => r => Step(r, "test")["secrets"] = new JsonArray("GITHUB_TOKEN"),
             "timeout" => r => Step(r, "test")["timeoutSeconds"] = 60,
             "retries" => r => Step(r, "test")["retries"] = 2,

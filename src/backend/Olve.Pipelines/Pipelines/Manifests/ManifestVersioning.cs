@@ -74,7 +74,7 @@ public static class ManifestVersioning
     public static string ModelContentHash(ModelSchemas schemas) => CanonicalJson.Hash(ManifestWriter.ToElement(schemas));
 
     /// <summary>
-    /// Step content = kind, image, input types (models as <c>Name.Version</c>), mappings, output model version,
+    /// Step content = kind, image or imageFrom (the input key, not the image it names), input types (models as <c>Name.Version</c>), mappings, output model version,
     /// secrets (as a set), handler hash, config, timeout, retries, matrix.
     /// </summary>
     public static string StepContentHash(StepDescriptor s, IReadOnlyDictionary<string, int> modelVersions, IReadOnlyList<ManifestConfigEntry>? config = null)
@@ -84,7 +84,8 @@ public static class ManifestVersioning
         {
             w.WriteStartObject();
             w.WriteString("kind", s.Kind);
-            w.WriteString("image", s.Image);
+            if (s.Image is not null) w.WriteString("image", s.Image);
+            if (s.ImageFrom is not null) w.WriteString("imageFrom", s.ImageFrom);
             w.WriteStartObject("inputTypes");
             foreach (var (key, type) in s.InputTypes)
             {

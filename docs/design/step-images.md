@@ -1,8 +1,7 @@
 # Step images: a step runs in an image built earlier in the run
 
-Status: designed, not built (issue #205). The parts it builds on are there: `imageBuild` pushes a
-`PushedImage` with its digest, rollbacks rerun a step with its recorded input, and the step Job is
-built from the attempt's assembled input. The API change in [§8](#8-showing-the-image) needs
+Status: the server runs a step with `imageFrom` (§3–§6) and records each attempt's image (issue #205).
+Pull credentials (§7), showing the image (§8), the SDK's `fromInput` and `pl dev` (§9) are not built. The API change in [§8](#8-showing-the-image) needs
 Oliver's approval of the spec diff alone before any code is built.
 
 Paths below are relative to `src/backend/Olve.Pipelines/` when they are C#, to `src/sdk/src/` when

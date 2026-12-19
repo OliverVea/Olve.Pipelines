@@ -35,12 +35,17 @@ public sealed class CiHarnessAttempt(CiAttempt attempt, CiAttemptService attempt
         if (!plans.BinaryKey(run, out var binaryKey))
             return new NotFoundProblem("The binary of CI run #{0} is not found.", run.Number);
 
-        return new HarnessLaunch(ConfigDelivery.WithConfig(input, unit.Step, run.Config), binaryKey, run.VersionStamp, unit.Step, stage.Cases,
+        if (StepImages.Resolve(unit.Step, input).TryPickProblems(out problems, out var image))
+            return problems;
+
+        return new HarnessLaunch(ConfigDelivery.WithConfig(input, unit.Step, run.Config), image, binaryKey, run.VersionStamp, unit.Step, stage.Cases,
             unit.Cell, run.VersionNumber);
     }
 
     public Task<IReadOnlyDictionary<string, string>?> CallbackUrlsAsync(CancellationToken ct) =>
         Task.FromResult<IReadOnlyDictionary<string, string>?>(null);
+
+    public Result RecordImage(string image) => attempts.Update(attempt.Id, a => a with { Image = image });
 
     public Result MarkInProgress() => attempts.MarkInProgress(attempt.Id);
     public Result RecordSubmissionFailure() => attempts.RecordSubmissionFailure(attempt.Id);

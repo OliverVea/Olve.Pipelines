@@ -60,6 +60,12 @@ public static class ManifestIssueCodes
     // ── steps ──
     public const string StepKindEmpty = "step-kind-empty";
     public const string StepImageEmpty = "step-image-empty";
+    public const string StepImageMissing = "step-image-missing";
+    public const string StepImageBoth = "step-image-both";
+    public const string StepImageFromExternal = "step-image-from-external";
+    public const string StepImageFromUnknown = "step-image-from-unknown";
+    public const string StepImageFromType = "step-image-from-type";
+    public const string StepImageFromHandler = "step-image-from-handler";
     public const string StepHashInvalid = "step-handler-hash-invalid";
     public const string CodeHashInvalid = "code-hash-invalid";
     public const string StepTimeoutInvalid = "step-timeout-invalid";

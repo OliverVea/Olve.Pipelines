@@ -37,7 +37,7 @@ public class HarnessJobFactoryTests
     {
         var input = JsonDocument.Parse(Files).RootElement;
 
-        var spec = TestRunDomain.Pick(await Factory().CreateStepJobAsync(HarnessAttemptIdentity.Of(Attempt), "versions/p/builds/x/step.tar.gz", "2026.11.01.7", Step(), input,
+        var spec = TestRunDomain.Pick(await Factory().CreateStepJobAsync(HarnessAttemptIdentity.Of(Attempt), "versions/p/builds/x/step.tar.gz", "2026.11.01.7", Step(), "alpine:3.22", input,
             ["target.kind=ssh"], new Dictionary<string, string> { ["decision"] = "https://p.example/cb" }));
 
         var urls = spec.UrlSecretData;
@@ -63,7 +63,7 @@ public class HarnessJobFactoryTests
         var prefix = $"runs/{pipelineHex}/7/hello/2";
 
         var identity = HarnessAttemptIdentity.Of(attempt);
-        var spec = TestRunDomain.Pick(await Factory().CreateStepJobAsync(identity, "versions/p/builds/x/step.tar.gz", "2026.11.01.7", Step(), input: null));
+        var spec = TestRunDomain.Pick(await Factory().CreateStepJobAsync(identity, "versions/p/builds/x/step.tar.gz", "2026.11.01.7", Step(), "alpine:3.22", input: null));
 
         await Assert.That(spec.Job.Metadata.Name).IsEqualTo(job);
         await Assert.That(spec.UrlSecretName).IsEqualTo("olve-urls-" + job["olve-".Length..]);
@@ -95,7 +95,7 @@ public class HarnessJobFactoryTests
         var prefix = $"ci/{pipelineHex}/7/hello/2";
 
         var identity = HarnessAttemptIdentity.Of(attempt);
-        var spec = TestRunDomain.Pick(await Factory().CreateStepJobAsync(identity, "versions/p/builds/x/step.tar.gz", "ci.7", Step(), JsonDocument.Parse(Files).RootElement));
+        var spec = TestRunDomain.Pick(await Factory().CreateStepJobAsync(identity, "versions/p/builds/x/step.tar.gz", "ci.7", Step(), "alpine:3.22", JsonDocument.Parse(Files).RootElement));
 
         await Assert.That(spec.Job.Metadata.Name).IsEqualTo($"olve-ci-{hex}");
         await Assert.That(spec.UrlSecretName).IsEqualTo($"olve-ci-{hex}-urls");
@@ -110,7 +110,7 @@ public class HarnessJobFactoryTests
     [Test]
     public async Task AStepWithoutInput_HasNoInputOrFileUrls_NorCases()
     {
-        var spec = TestRunDomain.Pick(await Factory().CreateStepJobAsync(HarnessAttemptIdentity.Of(Attempt), "versions/p/builds/x/step.tar.gz", "2026.11.01.7", Step(), input: null));
+        var spec = TestRunDomain.Pick(await Factory().CreateStepJobAsync(HarnessAttemptIdentity.Of(Attempt), "versions/p/builds/x/step.tar.gz", "2026.11.01.7", Step(), "alpine:3.22", input: null));
 
         await Assert.That(spec.UrlSecretData.Keys).IsEquivalentTo([HarnessJobBuilder.StepUrlKey, HarnessJobBuilder.ResultUrlKey]);
         await Assert.That(spec.Job.Spec.Template.Spec.Containers[0].Env!.Select(e => e.Name)).DoesNotContain(HarnessJobBuilder.CasesKey);
@@ -119,8 +119,8 @@ public class HarnessJobFactoryTests
     [Test]
     public async Task ARollbackAction_RunsTheRollbackMode_ButNeverInPreflight()
     {
-        var rollback = TestRunDomain.Pick(await Factory().CreateStepJobAsync(HarnessAttemptIdentity.Of(Attempt), "k", "s", Step(), input: null, rollbackAction: true));
-        var preflight = TestRunDomain.Pick(await Factory().CreateStepJobAsync(HarnessAttemptIdentity.Of(Attempt) with { InPreflight = true }, "k", "s", Step(), input: null, rollbackAction: true));
+        var rollback = TestRunDomain.Pick(await Factory().CreateStepJobAsync(HarnessAttemptIdentity.Of(Attempt), "k", "s", Step(), "alpine:3.22", input: null, rollbackAction: true));
+        var preflight = TestRunDomain.Pick(await Factory().CreateStepJobAsync(HarnessAttemptIdentity.Of(Attempt) with { InPreflight = true }, "k", "s", Step(), "alpine:3.22", input: null, rollbackAction: true));
 
         await Assert.That(rollback.Job.Spec.Template.Spec.Containers[0].Command![^2]).IsEqualTo(HarnessJobBuilder.RollbackMode);
         await Assert.That(preflight.Job.Spec.Template.Spec.Containers[0].Command![^2]).IsEqualTo(HarnessJobBuilder.PreflightMode);
@@ -133,7 +133,7 @@ public class HarnessJobFactoryTests
         var input = JsonDocument.Parse(Files).RootElement;
         const string Expiry = "X-Amz-Expires=1320&"; // 600 s timeout + 120 s startup + 600 s grace
 
-        var urls = TestRunDomain.Pick(await Factory().CreateStepJobAsync(HarnessAttemptIdentity.Of(Attempt), "k", "s", Step(), input)).UrlSecretData;
+        var urls = TestRunDomain.Pick(await Factory().CreateStepJobAsync(HarnessAttemptIdentity.Of(Attempt), "k", "s", Step(), "alpine:3.22", input)).UrlSecretData;
 
         await Assert.That(urls[HarnessJobBuilder.ResultUrlKey]).Contains(Expiry);
         await Assert.That(urls[HarnessJobBuilder.FileUrlsKey]).Contains(Expiry);

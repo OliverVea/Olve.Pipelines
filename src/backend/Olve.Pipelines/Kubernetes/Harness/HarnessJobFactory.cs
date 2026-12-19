@@ -17,10 +17,11 @@ namespace Olve.Pipelines.Kubernetes.Harness;
 public sealed class HarnessJobFactory(S3UrlPresigner presigner, HarnessOptions options)
 {
     /// <param name="binaryKey">The pinned version's <c>step.tar.gz</c> (<see cref="PipelineVersion.BinaryKey"/>).</param>
-    /// <param name="step">The step from that version's manifest (image, timeout, secrets).</param>
+    /// <param name="step">The step from that version's manifest (timeout, secrets).</param>
+    /// <param name="image">The image the step runs in (<see cref="Jobs.StepImages"/>).</param>
     /// <param name="input">The attempt's assembled <c>input.json</c>, scanned for file refs (→ <c>OLVE_FILE_URLS</c>); null = no input file.</param>
     public async Task<Result<HarnessJobSpec>> CreateStepJobAsync(
-        HarnessAttemptIdentity attempt, string binaryKey, string versionStamp, StepDescriptor step, JsonElement? input,
+        HarnessAttemptIdentity attempt, string binaryKey, string versionStamp, StepDescriptor step, string image, JsonElement? input,
         IReadOnlyList<string>? cases = null, IReadOnlyDictionary<string, string>? callbackUrls = null, MatrixCell? cell = null,
         bool rollbackAction = false, CancellationToken ct = default)
     {
@@ -41,7 +42,7 @@ public sealed class HarnessJobFactory(S3UrlPresigner presigner, HarnessOptions o
         }
 
         var request = HarnessJobRequest.ForAttempt(
-            attempt, versionStamp, step.Image, step.TimeoutSeconds, step.Secrets,
+            attempt, versionStamp, image, step.TimeoutSeconds, step.Secrets,
             new HarnessUrls(stepUrl, inputUrl, resultUrl, fileUrls) { CallbackUrls = callbackUrls ?? new Dictionary<string, string>() },
             step.ClusterAccess, cell) with
         { Cases = cases ?? [] };
@@ -64,7 +65,7 @@ public sealed class HarnessJobFactory(S3UrlPresigner presigner, HarnessOptions o
         var run = dispatch.Run;
         var request = new HarnessJobRequest(
             dispatch.JobName, AttemptId: null, run.PipelineId, run.Id.Value.Value.ToString("D", CultureInfo.InvariantCulture), run.Number, dispatch.Handler.Name, AttemptNumber: 1,
-            run.VersionStamp, dispatch.Handler.Image, dispatch.Handler.TimeoutSeconds, dispatch.Handler.Secrets,
+            run.VersionStamp, dispatch.Handler.Image ?? "", dispatch.Handler.TimeoutSeconds, dispatch.Handler.Secrets,
             PipelineSecrets.Name(run.PipelineId),
             new HarnessUrls(stepUrl, inputUrl, ResultUrl: null, new Dictionary<string, string>()),
             Role: HarnessJobBuilder.FailureHandlerRole,

@@ -105,6 +105,25 @@ internal static class ManifestFixture
         };
     }
 
+    /// <summary>Gives <c>BuildArtifact</c> a pushed image's shape (required string repository, tag, digest) and runs deploy-beta in it.</summary>
+    public static void ImageFromBuild(JsonObject root)
+    {
+        var output = root["models"]!["BuildArtifact"]!["output"]!.AsObject();
+        foreach (var field in (string[])["repository", "tag", "digest"])
+        {
+            output["properties"]![field] = new JsonObject { ["type"] = "string" };
+            output["required"]!.AsArray().Add(field);
+        }
+        Step(root, "deploy-beta").ReplaceImageWith("artifact");
+    }
+
+    /// <summary>The step runs in the image its input <paramref name="key"/> names instead of a fixed image.</summary>
+    public static void ReplaceImageWith(this JsonObject step, string key)
+    {
+        step.Remove("image");
+        step["imageFrom"] = key;
+    }
+
     public static JsonObject CiStep(JsonObject root, string name) =>
         root["ci"]!["stages"]!.AsArray().SelectMany(s => s!["steps"]!.AsArray()).Single(s => (string?)s!["name"] == name)!.AsObject();
 

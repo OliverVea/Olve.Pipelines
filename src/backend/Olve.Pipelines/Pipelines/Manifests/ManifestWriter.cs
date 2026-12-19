@@ -228,7 +228,8 @@ public static class ManifestWriter
         w.WriteString("name", s.Name);
         w.WriteString("description", s.Description);
         w.WriteString("kind", s.Kind);
-        w.WriteString("image", s.Image);
+        if (s.Image is not null) w.WriteString("image", s.Image);
+        if (s.ImageFrom is not null) w.WriteString("imageFrom", s.ImageFrom);
         w.WriteStartObject("inputTypes");
         foreach (var (key, type) in s.InputTypes)
         {

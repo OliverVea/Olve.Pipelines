@@ -38,7 +38,8 @@ public class CiPersistenceServiceTests
         await Assert.That(readiness.IsReady).IsTrue();
     }
 
-    // Catches: a restart forgetting a pull request's own build, so its runs rebuild it or never settle.
+    // Catches: a restart forgetting a pull request's own build, so its runs rebuild it or never settle; or a rebuilt
+    // commit's object deleted with the build it replaced (they share a key).
     [Test]
     public async Task Builds_of_pull_requests_own_definitions_survive_a_restart()
     {
@@ -54,6 +55,8 @@ public class CiPersistenceServiceTests
         service.Finish(service.Start(pipelineId, new string('b', 40)), null, ["Build/describe failed: the build failed (exit 1)."]);
         service.Start(pipelineId, new string('c', 40));
         await writer.SaveIfDirtyAsync();
+        service.Finish(service.Start(pipelineId, new string('a', 40)), "{\"apiVersion\":\"2.1\"}", null);
+        await writer.SaveIfDirtyAsync();
 
         var read = new EntityStore<CiBuild>([]);
         await Service(read).StartingAsync(default);
@@ -61,10 +64,67 @@ public class CiPersistenceServiceTests
         await Assert.That(read.List().OrderBy(b => b.CommitSha).Select(b => (b.CommitSha[0], b.Status, b.Manifest, string.Join("|", b.Problems ?? []))))
             .IsEquivalentTo(new[]
             {
-                ('a', CiBuildStatus.Succeeded, (string?)"{\"apiVersion\":\"2.0\"}", ""),
+                ('a', CiBuildStatus.Succeeded, (string?)"{\"apiVersion\":\"2.1\"}", ""),
                 ('b', CiBuildStatus.Failed, null, "Build/describe failed: the build failed (exit 1)."),
                 ('c', CiBuildStatus.Building, null, ""),
             });
+    }
+
+    // Catches: losing the builds a snapshot from before builds had objects of their own held inline.
+    [Test]
+    public async Task Builds_held_inline_by_an_older_snapshot_move_to_their_own_objects()
+    {
+        var snapshots = new MemorySnapshotStore();
+        var pipelineId = Id.New<Pipeline>();
+        var build = new CiBuild(Id.New<CiBuild>(), pipelineId, new string('a', 40), CiBuildStatus.Succeeded, DateTimeOffset.UnixEpoch,
+            DateTimeOffset.UnixEpoch, "{\"apiVersion\":\"2.0\"}");
+        snapshots.Objects[CiPersistenceService.Key] = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(
+            new CiStateSnapshot([], [], [build]), CiPersistenceJsonContext.Default.CiStateSnapshot);
+        CiPersistenceService Service(EntityStore<CiBuild> builds) => new(new EntityStore<PullRequest>([]), new EntityStore<CiRun>([]),
+            new EntityStore<CiAttempt>([]), builds, new StorageOptions("bucket"), new PersistenceReadiness(), NullLogger<CiPersistenceService>.Instance, snapshots);
+        await Service(new EntityStore<CiBuild>([])).StartingAsync(default);
+
+        var read = new EntityStore<CiBuild>([]);
+        await Service(read).StartingAsync(default);
+
+        await Assert.That(read.List()).IsEquivalentTo([build]);
+        await Assert.That(snapshots.Objects.ContainsKey(StorageLayout.CiBuildStateKey(pipelineId, build.CommitSha))).IsTrue();
+        await Assert.That(System.Text.Json.JsonSerializer.Deserialize(snapshots.Objects[CiPersistenceService.Key],
+            CiPersistenceJsonContext.Default.CiStateSnapshot)!.Builds).IsNull();
+    }
+
+    // Catches: every save re-serializing every build's manifest. Prod crash-looped with OutOfMemoryException at 512Mi
+    // once hundreds of pull requests' builds (a manifest of ~134 KB each) sat in ci-state.json.
+    [Test]
+    public async Task A_save_after_a_pull_request_changed_does_not_rewrite_the_builds()
+    {
+        var snapshots = new MemorySnapshotStore();
+        var pullStore = new EntityStore<PullRequest>([]);
+        var buildStore = new EntityStore<CiBuild>([]);
+        var service = new CiPersistenceService(pullStore, new EntityStore<CiRun>([]), new EntityStore<CiAttempt>([]), buildStore,
+            new StorageOptions("bucket"), new PersistenceReadiness(), NullLogger<CiPersistenceService>.Instance, snapshots);
+        await service.StartingAsync(default);
+        var pipelineId = Id.New<Pipeline>();
+        var pulls = new PullRequestService(pullStore, new IdProvider(), PullRequestFixtures.AllowedAuthors);
+        for (var number = 1; number <= 400; number++)
+            pulls.Observe(pipelineId, "main", Pull(number: number), DateTimeOffset.UnixEpoch);
+        var builds = new CiBuildService(buildStore, new IdProvider(), TimeProvider.System);
+        var manifest = string.Concat(Enumerable.Repeat("{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}}},", 2_400));
+        const int buildCount = 650;
+        for (var i = 0; i < buildCount; i++)
+            builds.Finish(builds.Start(pipelineId, i.ToString("x40")), manifest, null);
+        await service.SaveIfDirtyAsync();
+
+        pulls.Observe(pipelineId, "main", Pull(number: 1, title: "Renamed"), DateTimeOffset.UnixEpoch.AddMinutes(1));
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        await service.SaveIfDirtyAsync();
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        long stateBytes = snapshots.Objects[CiPersistenceService.Key].Length;
+        var manifestBytes = (long)manifest.Length * buildCount;
+        Console.WriteLine($"{buildCount} builds, {manifestBytes / 1_000_000} MB of manifests: ci-state.json {stateBytes / 1_000} KB, save allocated {allocated / 1_000_000.0:F1} MB");
+        await Assert.That(stateBytes).IsLessThan(manifestBytes / 100);
+        await Assert.That(allocated).IsLessThan(manifestBytes / 20);
     }
 
     // Catches: a restart forgetting the queue's order, an entry mid-test, or a split batch's limit (bisect would start over).

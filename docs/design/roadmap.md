@@ -1,8 +1,8 @@
 # Olve.Pipelines v2: roadmap
 
 What is being worked on next, agreed with Oliver, and the known gaps. The design it builds on is
-[pipelines-v2.md](pipelines-v2.md), [pipeline-config.md](pipeline-config.md)
-and [external-inputs.md](external-inputs.md). What stands between it and other people running it: [public-readiness.md](public-readiness.md).
+[pipelines-v2.md](pipelines-v2.md), [pipeline-config.md](pipeline-config.md),
+[external-inputs.md](external-inputs.md) and [caching.md](caching.md). What stands between it and other people running it: [public-readiness.md](public-readiness.md).
 
 ## State
 
@@ -34,16 +34,14 @@ and [external-inputs.md](external-inputs.md). What stands between it and other p
 
 1. **Caching.** Spend less time redoing work that hasn't changed. Start from where the time goes
    (`pl run critical-path`), then:
-   - **Output caching**: a step whose code hash, step version, pinned config and input match an
-     earlier succeeded attempt reuses that attempt's output and files instead of running. Opt-in per
-     step and off by default, since deploys must always run. A key on the whole input never hits for
-     a source-based step (`sha` and `tree` change every commit), so a step can key on a mapped
-     subset, recorded as tagged mappings so the service computes it without TypeScript (e.g. content
-     hashes of path sets from `gitHubSource`). A reused attempt is a succeeded attempt that
-     references the earlier output; retention keeps runs whose files are still referenced. The
-     trade-off in "the same code": `codeHash` never reuses a stale result but clears every step's
-     cache on any code change; a step naming what it depends on keeps more hits, but a wrong list
-     reuses stale results with no error.
+   - **Output caching** ([caching.md](caching.md)): a step's cache key is derived from its input
+     (step version, input values with files compared by content, and parts the server adds), and
+     the server looks it up in its own record of succeeded attempts. Caching is on by default; steps
+     with side effects (the library's deploys, `mirrorToRepo`) declare `cache: 'none'`, and nothing
+     downstream of a fresh `none` attempt hits. `gitHubSource` outputs per-file hashes, and a step
+     that needs part of the repository takes a filtered view of `Source`, so its key covers exactly
+     what it reads. A hit is a reused attempt (succeeded, linked to the attempt that ran), never a
+     skip.
    - **Build caching**: `imageBuild` reuses kaniko layers from `cacheRepo` (by default next to a
      pushed image).
    - **Dependency caches are not planned.** In a gVisor step pod, downloading is the small part of

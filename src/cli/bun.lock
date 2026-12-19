@@ -5,7 +5,7 @@
     "": {
       "name": "pl",
       "dependencies": {
-        "@olivervea/olve-session": "0.68.0",
+        "@olivervea/olve-session": "0.69.0",
         "qrcode": "1.5.4",
       },
       "devDependencies": {
@@ -17,7 +17,7 @@
     },
   },
   "packages": {
-    "@olivervea/olve-session": ["@olivervea/olve-session@0.68.0", "", { "dependencies": { "qrcode": "1.5.4" } }, "sha512-Y02moJV5EZWpcdySpbAuAxjQquVARbPb0xypeIVZL3sV9n/bwykn3YdMwCQr6B88JSWoPVVGcL6O2Q1XVv7R0g=="],
+    "@olivervea/olve-session": ["@olivervea/olve-session@0.69.0", "", { "dependencies": { "qrcode": "1.5.4" } }, "sha512-oZjC3MQAqYYozvLbPZzojaDaUpOpQSssEPdYcsdSO1Y793ot0EvcUcOJzJmrM4a3g0I71qttjJs9Y/rOMVk8CQ=="],
 
     "@types/bun": ["@types/bun@1.4.5", "", { "dependencies": { "bun-types": "1.4.5" } }, "sha512-DpgwNI9z0L1S0gtb45QLCWgwCUcMLnsHYMJHQvpNj7erGiCGBvpggltAIeARrtobNMKMuy0UP7i56tKKgwFs/Q=="],
 

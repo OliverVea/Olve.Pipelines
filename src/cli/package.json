@@ -14,7 +14,7 @@
     "build:windows-x64": "bun build src/main.ts --compile --minify --target=bun-windows-x64 --outfile ../../artifacts/cli/pl-win-x64.exe"
   },
   "dependencies": {
-    "@olivervea/olve-session": "0.68.0",
+    "@olivervea/olve-session": "0.69.0",
     "qrcode": "1.5.4"
   },
   "devDependencies": {

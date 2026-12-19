@@ -409,6 +409,12 @@ it. A compiled binary is kept while the active/draining version or any retained 
 deleted 7 days after that. Leftovers (objects of deleted runs, stale result archives, URL Secrets,
 leaked step Jobs) are swept too. Step and build Jobs are deleted a day after they finish (their logs and outputs are in storage).
 
+Pull request CI is swept too. A CI run is deleted once it finished, is not among its pipeline's 200
+newest CI runs, and every pull request it tested was closed more than 30 days ago; its outputs, files
+and logs go with it. A run a live preview refers to, or whose steps a kept run reused, stays. The build
+of a pull request's own definition is deleted once no running CI run, open pull request's latest run
+or live preview uses it.
+
 Those three thresholds are the instance's defaults. A pipeline sets its own in its definition
 (see [`retention`](pipeline-reference.md#retention)):
 

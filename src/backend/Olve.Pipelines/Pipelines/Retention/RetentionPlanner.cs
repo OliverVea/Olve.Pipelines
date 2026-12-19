@@ -64,7 +64,11 @@ public sealed record RetentionPlan(
     IReadOnlyList<ObjectDeletion> Objects,
     int BuildsKept,
     IReadOnlyList<ClusterSecret> Secrets,
-    IReadOnlyList<ClusterJob> Jobs);
+    IReadOnlyList<ClusterJob> Jobs)
+{
+    /// <summary>The CI runs and builds that go (<see cref="CiRetentionPlanner"/>).</summary>
+    public CiRetentionPlan Ci { get; init; } = new([], []);
+}
 
 /// <summary>
 /// The retention decisions as one pure function over a snapshot (<see cref="RetentionOptions"/> has the

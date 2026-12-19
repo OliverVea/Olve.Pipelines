@@ -2,6 +2,8 @@
 
   <PropertyGroup>
     <PublishAot>true</PublishAot>
+    <!-- One small replica: server GC held ~100 MB more than workstation on prod's state, for no throughput it needs. -->
+    <ServerGarbageCollection>false</ServerGarbageCollection>
   </PropertyGroup>
 
   <ItemGroup>

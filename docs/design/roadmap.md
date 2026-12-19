@@ -53,7 +53,10 @@ What is being worked on next, agreed with Oliver, and the known gaps. The design
      seccomp/AppArmor, which the gVisor step pods and PSS baseline don't give, so it is likely a
      long-running builder service with its own volume that steps send builds to. That is an
      infrastructure and security decision first.
-2. **Packaged steps** with a public `defineStep(def, impl)`:
+2. **Step images from the run** ([step-images.md](step-images.md)): a step runs in an image an
+   earlier step of the run pushed (`image: fromInput("build")`), pinned by digest, with pull
+   credentials from the pipeline's own secrets.
+3. **Packaged steps** with a public `defineStep(def, impl)`:
    - Built-in steps use the same API: internal tooling = public tooling. The closed `StepKind`
      list goes away.
    - Every step is versioned by its bundled code + config.

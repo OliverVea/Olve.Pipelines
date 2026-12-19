@@ -83,6 +83,10 @@ public static class StorageLayout
     public static string CiRunStateKey(Id<Pipeline> pipelineId, int runNumber)
         => $"{CiRunPrefix(pipelineId, runNumber)}/run.json";
 
+    /// <summary>One CI build (with the manifest it described), keyed by commit like its binary.</summary>
+    public static string CiBuildStateKey(Id<Pipeline> pipelineId, string commitSha)
+        => $"ci/{Format(pipelineId)}/builds/{commitSha}.json";
+
     public static string CiAttemptPrefix(Id<Pipeline> pipelineId, int runNumber, string stepName, int attemptNumber)
         => $"{CiRunPrefix(pipelineId, runNumber)}/{stepName}/{attemptNumber}";
 

@@ -250,8 +250,9 @@ changes that never went through CI, such as pushes straight to `main`.
 - **Preview** (pipeline, PR): the run that last deployed it, the deploy time, its link and state
   (deploying, live, removing, removed, failing), the latest close run and its failures in a row.
 
-Persistence follows CD's: `ci-state.json` (PRs, queue, sequences, previews) and `ci/<p>/<run>/run.json` (a
-run and its attempts), with step outputs, files and logs under `ci/<p>/<run>/<step>/<attempt>/`.
+Persistence follows CD's: `ci-state.json` (PRs, queue, sequences, previews, the run and build indexes),
+`ci/<p>/<run>/run.json` (a run and its attempts) and `ci/<p>/builds/<sha>.json` (a build of a PR's own definition,
+with its manifest), with step outputs, files and logs under `ci/<p>/<run>/<step>/<attempt>/`.
 Retention doesn't delete CI runs: they go with their pipeline. A binary stays while a preview it deployed isn't removed, so its teardown can run.
 
 ## API

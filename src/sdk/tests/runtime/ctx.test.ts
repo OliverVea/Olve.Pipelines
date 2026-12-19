@@ -14,6 +14,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import {
   implement,
   model,
@@ -36,7 +37,7 @@ import {
 import { createRetry, formatLog } from '../../src/ctx/index.ts';
 import { createFetch, createOutput, type FilesDeps } from '../../src/ctx/files.ts';
 import { sha256File, sha256Hex } from '../../src/util/hash.ts';
-import { dirEntries, writeTar, type TarEntry } from '../../src/util/tar.ts';
+import { dirEntries, writeTar, writeTarGz, type TarEntry } from '../../src/util/tar.ts';
 import { checkout as checkoutImpl } from '../../examples/self-deploy/steps/checkout.ts';
 import { build as buildImpl } from '../../examples/self-deploy/steps/build.ts';
 import { deployBeta as deployBetaImpl } from '../../examples/self-deploy/steps/deploy-beta.ts';
@@ -1082,6 +1083,25 @@ describe('writeTar', () => {
         { path: 'f', type: 'file', mode: 0o644, source: join(dir, 'src') },
       ]),
     ).toThrow(new Error(`${join(dir, 'src')} shrank while archiving`));
+  });
+});
+
+describe('writeTarGz', () => {
+  test('is the gzip of the tar writeTar writes, byte for byte, with no tar left beside it', async () => {
+    const dir = tmp('targz');
+    mkdirSync(join(dir, 'src'));
+    const big = new Uint8Array(3 * (1 << 20) + 123).map((_, i) => (i * 31) % 251);
+    writeFileSync(join(dir, 'src', 'big.bin'), big);
+    writeFileSync(join(dir, 'src', 'small.txt'), 'hello');
+    const entries = dirEntries(join(dir, 'src'), 'files');
+    writeTar(join(dir, 'out.tar'), entries);
+    mkdirSync(join(dir, 'gz'));
+    await writeTarGz(join(dir, 'gz', 'out.tar.gz'), entries);
+    expect(readdirSync(join(dir, 'gz'))).toEqual(['out.tar.gz']);
+    const gz = readFileSync(join(dir, 'gz', 'out.tar.gz'));
+    expect(gz.equals(gzipSync(readFileSync(join(dir, 'out.tar')), { level: 6 }))).toBe(
+      true,
+    );
   });
 });
 

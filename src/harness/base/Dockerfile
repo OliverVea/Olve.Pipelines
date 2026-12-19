@@ -24,7 +24,7 @@ RUN apk add --no-cache zstd \
  && mkdir -p /out \
  && cp -L /usr/bin/zstd /usr/lib/libzstd.so.1 /lib/ld-musl-x86_64.so.1 /out/
 
-FROM busybox:1.38-musl@sha256:80e38f9a1b39188b8bdb28879178edb322a4402b081a9aedda1924609decd6f6
+FROM busybox:1.38-musl@sha256:d08c8fa1bd2ff48a2e28bab531d5076edf66eed42730a526557206210ebe529c
 LABEL org.opencontainers.image.source="https://github.com/OliverVea/Olve.Pipelines"
 COPY --from=glibc /out/lib/ /opt/olve/lib/
 COPY --from=zstd /out/ /opt/olve/zstd/

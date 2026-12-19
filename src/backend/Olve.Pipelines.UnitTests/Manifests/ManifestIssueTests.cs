@@ -195,6 +195,52 @@ public class ManifestIssueTests
         // step fields
         ["empty step kind"] = Row(C.StepKindEmpty, "stages[1].steps[0].kind", "step 'build': kind must not be empty", r => Step(r, "build")["kind"] = ""),
         ["empty image"] = Row(C.StepImageEmpty, "stages[1].steps[0].image", "step 'build': image must not be empty", r => Step(r, "build")["image"] = " "),
+        ["no image"] = Row(C.StepImageMissing, "stages[1].steps[0]", "step 'build': give image or imageFrom", r => Step(r, "build").Remove("image")),
+        ["image and imageFrom"] = Row(C.StepImageBoth, "stages[2].steps[0]", "step 'deploy-beta': give image or imageFrom, not both", r =>
+        {
+            ImageFromBuild(r);
+            Step(r, "deploy-beta")["image"] = "alpine:3";
+        }
+        ),
+        ["imageFrom an external input"] = Row(C.StepImageFromExternal, "stages[2].steps[0].imageFrom", "step 'deploy-beta': imageFrom 'decision' is an external input; the image must be known when the Job is created", r =>
+        {
+            ImageFromBuild(r);
+            Step(r, "deploy-beta")["externalInputs"] = External("BuildArtifact");
+            Step(r, "deploy-beta")["imageFrom"] = "decision";
+        }
+        ),
+        ["imageFrom not an input"] = Row(C.StepImageFromUnknown, "stages[2].steps[0].imageFrom", "step 'deploy-beta': imageFrom 'image' is not one of its inputs", r =>
+        {
+            ImageFromBuild(r);
+            Step(r, "deploy-beta")["imageFrom"] = "image";
+        }
+        ),
+        ["imageFrom not an image"] = Row(C.StepImageFromType, "stages[1].steps[0].imageFrom", "step 'build': imageFrom 'source' must be a required PushedImage input", r =>
+        {
+            Step(r, "build").Remove("image");
+            Step(r, "build")["imageFrom"] = "source";
+        }
+        ),
+        ["imageFrom an optional image"] = Row(C.StepImageFromType, "stages[2].steps[0].imageFrom", "step 'deploy-beta': imageFrom 'artifact' must be a required PushedImage input", r =>
+        {
+            ImageFromBuild(r);
+            Step(r, "deploy-beta")["inputTypes"]!["artifact"]!["optional"] = true;
+        }
+        ),
+        ["imageFrom a plain schema input"] = Row(C.StepImageFromType, "stages[0].steps[0].imageFrom", "step 'checkout': imageFrom 'sha' must be a required PushedImage input", r =>
+        {
+            Step(r, "checkout").Remove("image");
+            Step(r, "checkout")["imageFrom"] = "sha";
+        }
+        ),
+        ["imageFrom on a failure handler"] = Row(C.StepImageFromHandler, "failureHandlers[0].step.imageFrom", "failure handler 'aoe-triage': imageFrom is not allowed on a failure handler", r =>
+        {
+            var handler = r["failureHandlers"]![0]!["step"]!.AsObject();
+            handler.Remove("image");
+            handler["imageFrom"] = "failure";
+        }
+        ),
+        ["imageFrom not a string"] = Row(C.WrongType, "stages[1].steps[0].imageFrom", "expected a string, got a number", r => Step(r, "build")["imageFrom"] = 1),
         ["bad handler hash"] = Row(C.StepHashInvalid, "stages[1].steps[0].handlerHash", "step 'build': handlerHash 'sha256:abc' is not a sha256:<64 hex> hash", r => Step(r, "build")["handlerHash"] = "sha256:abc"),
         ["no handler hash and no code hash"] = Row(C.StepHashInvalid, "stages[1].steps[0].handlerHash", "step 'build': no handlerHash, and the manifest has no codeHash", r => Step(r, "build").Remove("handlerHash")),
         ["bad code hash"] = Row(C.CodeHashInvalid, "codeHash", "'sha256:abc' is not a sha256:<64 hex> hash", r => r["codeHash"] = "sha256:abc"),

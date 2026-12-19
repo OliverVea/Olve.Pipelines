@@ -138,6 +138,69 @@ public class KubernetesJobExecutorTests
             .Contains(StorageLayout.VersionBinaryKey(attempt.PipelineId, h.Scenario.Version.Number));
     }
 
+    private const string Digest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    /// <summary>The fixture with <c>hello</c> running in the image its input names (the pipeline input, shaped like a pushed image).</summary>
+    private static string ImageFromManifest()
+    {
+        var root = JsonNode.Parse(TestFixtureManifest.Text)!.AsObject();
+        foreach (var view in (string[])["input", "output"])
+        {
+            var schema = root["models"]!["TestInput"]![view]!.AsObject();
+            foreach (var field in (string[])["repository", "tag", "digest"])
+            {
+                schema["properties"]![field] = new JsonObject { ["type"] = "string" };
+                schema["required"]!.AsArray().Add(field);
+            }
+        }
+        var hello = ManifestFixture.Step(root, "hello");
+        hello.Remove("image");
+        hello["imageFrom"] = "request";
+        return root.ToJsonString();
+    }
+
+    private static string ImageInput(string tag, string digest) =>
+        $$"""{"sha":"abcdef1","mode":"normal","repository":"registry.ovea.pro/olve-trains-build","tag":"{{tag}}","digest":"{{digest}}"}""";
+
+    // Catches: the Job running the manifest's image instead of the input's, or the image recorded after the save the Job waits for.
+    [Test]
+    public async Task AStepWithImageFrom_RunsInTheImageItsInputNames_PinnedByDigest_AndRecordsIt()
+    {
+        var h = Build(ImageInput("src-1a2b", Digest), manifest: ImageFromManifest());
+        string? recordedWhenCreated = null;
+        var savesWhenCreated = -1;
+        h.K8s.OnCreateJob = () => (recordedWhenCreated, savesWhenCreated) = (h.Hello.Image, h.Durability.Saves);
+
+        await RunWatcher(h, h.Hello.Id);
+
+        var expected = $"registry.ovea.pro/olve-trains-build:src-1a2b@{Digest}";
+        await Assert.That(h.K8s.LastJob!.Spec.Template.Spec.Containers.Single().Image).IsEqualTo(expected);
+        await Assert.That(recordedWhenCreated).IsEqualTo(expected);
+        await Assert.That(savesWhenCreated).IsGreaterThan(0);
+    }
+
+    [Test]
+    public async Task AStepWithAFixedImage_RecordsItAsWritten()
+    {
+        var h = Build();
+
+        await RunWatcher(h, h.Hello.Id);
+
+        await Assert.That(h.Hello.Image).IsEqualTo("alpine:3.22");
+    }
+
+    [Test]
+    public async Task AnImageInputWithoutADigest_FailsTheAttemptAtLaunch_WithoutAJob()
+    {
+        var h = Build(ImageInput("src-1a2b", "latest"), manifest: ImageFromManifest());
+
+        await RunWatcher(h, h.Hello.Id);
+
+        await Assert.That(h.K8s.CreateJobCalls).IsEqualTo(0);
+        await Assert.That(h.Hello.Status is Failed { Reason: var reason, Kind: AttemptFailureKind.LaunchFailed } ? reason : "")
+            .IsEqualTo("cannot launch: input 'request' of step 'hello' has no sha256 digest");
+    }
+
     [Test]
     public async Task FinishedPod_RecordsTheStepsLinks()
     {

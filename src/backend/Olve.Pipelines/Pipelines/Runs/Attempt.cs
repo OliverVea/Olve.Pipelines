@@ -43,6 +43,9 @@ public record Attempt(
     /// </summary>
     public AttemptPreflight? Preflight { get; init; }
 
+    /// <summary>The image its Job ran in, recorded when the Job is created: as written, or resolved from an <c>imageFrom</c> input.</summary>
+    public string? Image { get; init; }
+
     /// <summary>The attempt's next or current Job is its preflight (Scheduled or InProgress).</summary>
     [JsonIgnore]
     public bool InPreflight => Preflight is { PassedAt: null } && Status is AttemptStatus.Scheduled or AttemptStatus.InProgress;

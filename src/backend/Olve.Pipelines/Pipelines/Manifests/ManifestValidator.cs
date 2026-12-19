@@ -401,12 +401,50 @@ public static partial class ManifestValidator
             }
         }
 
+        private void CheckImage(StepDescriptor s, string path, bool failureHandler)
+        {
+            var n = s.Name;
+            if (s.Image is not null && string.IsNullOrWhiteSpace(s.Image)) Error(ManifestIssueCodes.StepImageEmpty, $"{path}.image", $"step '{n}': image must not be empty", n);
+            if (s.ImageFrom is not { } key)
+            {
+                if (s.Image is null) Error(ManifestIssueCodes.StepImageMissing, path, $"step '{n}': give image or imageFrom", n);
+                return;
+            }
+            var at = $"{path}.imageFrom";
+            if (failureHandler)
+            {
+                Error(ManifestIssueCodes.StepImageFromHandler, at, $"failure handler '{n}': imageFrom is not allowed on a failure handler", n);
+                return;
+            }
+            if (s.Image is not null) Error(ManifestIssueCodes.StepImageBoth, path, $"step '{n}': give image or imageFrom, not both", n);
+            if (s.ExternalInputs.ContainsKey(key))
+                Error(ManifestIssueCodes.StepImageFromExternal, at, $"step '{n}': imageFrom '{key}' is an external input; the image must be known when the Job is created", n);
+            else if (!s.InputTypes.TryGetValue(key, out var type))
+                Error(ManifestIssueCodes.StepImageFromUnknown, at, $"step '{n}': imageFrom '{key}' is not one of its inputs", n);
+            else if (!IsPushedImage(type))
+                Error(ManifestIssueCodes.StepImageFromType, at, $"step '{n}': imageFrom '{key}' must be a required PushedImage input", n);
+        }
+
+        // Shape, not name: model names are nominal, so a pipeline's own model with the same fields counts.
+        private bool IsPushedImage(InputType type)
+        {
+            if (type is not ModelInputType { Optional: false, Cells: false } mt || !m.Models.TryGetValue(mt.Model, out var schemas)) return false;
+            var root = schemas.Output;
+            if (JsonSchemaShapes.ObjectShapeOf(root, root) is not { } shape) return false;
+            foreach (var field in (string[])["repository", "tag", "digest"])
+            {
+                if (!shape.Required.Contains(field) || !shape.Properties.TryGetValue(field, out var schema)) return false;
+                if (JsonSchemaShapes.TypesOf(root, schema) is not { Count: 1 } types || !types.Contains("string")) return false;
+            }
+            return true;
+        }
+
         // ── one step ──
         private void CheckStep(StepDescriptor s, string path, IReadOnlyDictionary<string, Avail> avail, bool failureHandler, IReadOnlyList<CaseOf>? cases = null)
         {
             var n = s.Name;
             if (string.IsNullOrWhiteSpace(s.Kind)) Error(ManifestIssueCodes.StepKindEmpty, $"{path}.kind", $"step '{n}': kind must not be empty", n);
-            if (string.IsNullOrWhiteSpace(s.Image)) Error(ManifestIssueCodes.StepImageEmpty, $"{path}.image", $"step '{n}': image must not be empty", n);
+            CheckImage(s, path, failureHandler);
             if (s.HandlerHash is null ? m.CodeHash is null : !HashRegex().IsWholeMatch(s.HandlerHash))
                 Error(ManifestIssueCodes.StepHashInvalid, $"{path}.handlerHash", s.HandlerHash is null ? $"step '{n}': no handlerHash, and the manifest has no codeHash" : $"step '{n}': handlerHash '{s.HandlerHash}' is not a sha256:<64 hex> hash", n);
             if (s.TimeoutSeconds is <= 0) Error(ManifestIssueCodes.StepTimeoutInvalid, $"{path}.timeoutSeconds", $"step '{n}': timeoutSeconds must be a positive integer", n);

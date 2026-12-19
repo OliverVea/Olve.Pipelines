@@ -76,7 +76,7 @@ public class MatrixRunTests
         var run = StartAtBuild(s);
 
         var spec = TestRunDomain.Pick(s.D.Launches.Get(s.Latest(run, WindowsArm)!.Id));
-        var request = HarnessJobRequest.ForAttempt(spec.Attempt, run.VersionStamp, spec.Step.Image, spec.Step.TimeoutSeconds, spec.Step.Secrets,
+        var request = HarnessJobRequest.ForAttempt(spec.Attempt, run.VersionStamp, spec.Step.Image!, spec.Step.TimeoutSeconds, spec.Step.Secrets,
             new HarnessUrls("https://step", null, null, new Dictionary<string, string>()), cell: spec.Cell);
         var job = TestRunDomain.Pick(HarnessJobBuilder.Build(request, new HarnessOptions())).Job;
         var container = job.Spec.Template.Spec.Containers[0];

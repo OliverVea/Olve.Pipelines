@@ -118,12 +118,15 @@ public sealed record SelectStage(
     public string Condition(string value) => $"{Select}.{Discriminator}={value}";
 }
 
-/// <summary>A step. <see cref="Description"/> is display-only (not part of the step's content hash).</summary>
+/// <summary>
+/// A step. <see cref="Description"/> is display-only (not part of the step's content hash). Exactly one of
+/// <see cref="Image"/> and <see cref="ImageFrom"/> is set (checked by the validator).
+/// </summary>
 public sealed record StepDescriptor(
     string Name,
     string Description,
     string Kind,
-    string Image,
+    string? Image,
     IReadOnlyDictionary<string, InputType> InputTypes,
     IReadOnlyDictionary<string, Mapping> Input,
     string? Output,
@@ -156,6 +159,9 @@ public sealed record StepDescriptor(
 
     /// <summary>The step runs once per cell of this matrix (null = a plain step).</summary>
     public ManifestMatrix? Matrix { get; init; }
+
+    /// <summary>The input key of a required <c>PushedImage</c> input the step runs in (null = it runs in <see cref="Image"/>).</summary>
+    public string? ImageFrom { get; init; }
 
 }
 

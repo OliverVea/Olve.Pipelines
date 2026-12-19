@@ -7,10 +7,12 @@ using static Olve.Pipelines.Pipelines.Runs.AttemptStatus;
 
 namespace Olve.Pipelines.Jobs;
 
-/// <summary>What one attempt's Job runs: its input, the binary and the step from the pinned definition.</summary>
+/// <summary>What one attempt's Job runs: its input, the binary, the step from the pinned definition and the image.</summary>
+/// <param name="Image">The step's image, resolved from the input when the step has <c>imageFrom</c> (<see cref="StepImages"/>).</param>
 /// <param name="VersionNumber">The pinned pipeline version, for logs; null when the binary belongs to no version.</param>
 public sealed record HarnessLaunch(
     string InputJson,
+    string Image,
     string BinaryKey,
     string VersionStamp,
     StepDescriptor Step,
@@ -42,6 +44,9 @@ public interface IHarnessAttempt
     bool IsInProgress();
 
     Result<HarnessLaunch> Launch();
+
+    /// <summary>Records the image its Job runs in.</summary>
+    Result RecordImage(string image);
 
     /// <summary>The run's callback URLs per <c>step/input</c> (<c>OLVE_CALLBACK_URLS</c>); null = none.</summary>
     Task<IReadOnlyDictionary<string, string>?> CallbackUrlsAsync(CancellationToken ct);
@@ -85,14 +90,18 @@ public sealed class CdHarnessAttempt(
     {
         if (launches.Get(attempt.Id).TryPickProblems(out var problems, out var launch))
             return problems;
+        if (StepImages.Resolve(launch.Step, launch.InputJson).TryPickProblems(out problems, out var image))
+            return problems;
         _launch = launch;
-        return new HarnessLaunch(launch.InputJson, launch.Version.BinaryKey, launch.Run.VersionStamp, launch.Step, launch.Cases,
+        return new HarnessLaunch(launch.InputJson, image, launch.Version.BinaryKey, launch.Run.VersionStamp, launch.Step, launch.Cases,
             launch.Cell, launch.Version.Number)
         { RollbackAction = launch.RollbackAction };
     }
 
     public async Task<IReadOnlyDictionary<string, string>?> CallbackUrlsAsync(CancellationToken ct) =>
         _launch is { Plan: { } plan } launch ? await callbacks.ForRunAsync(launch.Run.Id, plan, ct) : null;
+
+    public Result RecordImage(string image) => attempts.Update(attempt.Id, a => a with { Image = image });
 
     public Result MarkInProgress() => Plain(attempts.MarkInProgress(attempt.Id));
     public Result RecordSubmissionFailure() => Plain(attempts.RecordSubmissionFailure(attempt.Id));

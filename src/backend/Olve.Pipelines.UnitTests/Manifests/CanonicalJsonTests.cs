@@ -55,6 +55,14 @@ public class CanonicalJsonTests
     }
 
     [Test]
+    public async Task AStepWithImageFrom_WritesBackToItsExactBytes()
+    {
+        var text = Edit(ImageFromBuild);
+
+        await Assert.That(ManifestWriter.ToCanonicalJson(Mutate(ImageFromBuild))).IsEqualTo(CanonicalJson.Serialize(JsonDocument.Parse(text).RootElement));
+    }
+
+    [Test]
     public async Task ManifestHash_IsSha256OfDescribeOutputBytes()
     {
         var expected = "sha256:" + Convert.ToHexStringLower(SHA256.HashData(Bytes));

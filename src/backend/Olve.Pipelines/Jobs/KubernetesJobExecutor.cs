@@ -113,6 +113,7 @@ public class KubernetesJobExecutor(
             Fail(attempt, "cannot launch: " + string.Join("; ", problems.Select(p => p.FormattedMessage)), AttemptFailureKind.LaunchFailed);
             return false;
         }
+        LogIfFailed(attempt.RecordImage(launch.Image), id);
 
         await storage.PutTextAsync(id.InputKey, launch.InputJson, "application/json", ct);
 
@@ -121,7 +122,7 @@ public class KubernetesJobExecutor(
         using (var input = JsonDocument.Parse(launch.InputJson))
         {
             specResult = await factory.CreateStepJobAsync(
-                id, launch.BinaryKey, launch.VersionStamp, launch.Step, input.RootElement, launch.Cases, callbackUrls, launch.Cell,
+                id, launch.BinaryKey, launch.VersionStamp, launch.Step, launch.Image, input.RootElement, launch.Cases, callbackUrls, launch.Cell,
                 launch.RollbackAction, ct);
         }
 
@@ -146,7 +147,7 @@ public class KubernetesJobExecutor(
         var created = await control.SubmitAsync(spec, ct);
         logger.LogInformation("{Action} K8s Job '{JobName}' for step '{StepName}' (run #{RunNumber}, attempt {AttemptNumber}, version {VersionNumber}, image {Image}, pipeline '{PipelineId}')",
             created ? "Created" : "Found existing", spec.Job.Metadata.Name, id.StepName, id.RunNumber, id.AttemptNumber,
-            launch.VersionNumber, launch.Step.Image, id.PipelineId);
+            launch.VersionNumber, launch.Image, id.PipelineId);
         return true;
     }
 

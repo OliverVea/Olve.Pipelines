@@ -363,13 +363,16 @@ public static class ManifestParser
 
     private static StepDescriptor? ParseStep(Ctx ctx, JsonElement e, string path)
     {
-        if (!ctx.Object(e, path, ["name", "kind", "image", "inputTypes", "input", "output", "secrets"], ["description", "handlerHash", "timeoutSeconds", "retries", "config", "configEntries", "clusterAccess", "reuse", "externalInputs", "preflight", "matrix", "env", "rollback"]))
+        if (!ctx.Object(e, path, ["name", "kind", "inputTypes", "input", "output", "secrets"], ["description", "image", "imageFrom", "handlerHash", "timeoutSeconds", "retries", "config", "configEntries", "clusterAccess", "reuse", "externalInputs", "preflight", "matrix", "env", "rollback"]))
             return null;
         var name = ctx.String(e, "name", path);
         // Optional only so versions built before step descriptions still load.
         var description = e.TryGetProperty("description", out _) ? ctx.String(e, "description", path) : "";
         var kind = ctx.String(e, "kind", path);
-        var image = ctx.String(e, "image", path);
+        var image = ctx.OptionalString(e, "image", path);
+        var imageOk = !e.TryGetProperty("image", out _) || image is not null;
+        var imageFrom = ctx.OptionalString(e, "imageFrom", path);
+        var imageFromOk = !e.TryGetProperty("imageFrom", out _) || imageFrom is not null;
         var inputTypes = ctx.Dictionary(e, "inputTypes", path, (v, ip) => ParseInputType(ctx, v, ip));
         var input = ctx.Dictionary(e, "input", path, (v, mp) => ParseMapping(ctx, v, mp));
         var outputEl = e.GetProperty("output");
@@ -428,7 +431,7 @@ public static class ManifestParser
         var matrixOk = !e.TryGetProperty("matrix", out _) || matrix is not null;
         // "env" (removed 2026-12): versions stored before then still carry it; it is accepted and ignored.
 
-        if (!matrixOk || name is null || description is null || kind is null || image is null || inputTypes is null || input is null || !outputOk || secrets is null
+        if (!matrixOk || name is null || description is null || kind is null || !imageOk || !imageFromOk || inputTypes is null || input is null || !outputOk || secrets is null
             || !timeoutOk || !retriesOk || !configOk || configEntries is null || !clusterAccessOk || !reuseOk || !preflightOk || !rollbackOk || externalInputs is null)
             return null;
         return new StepDescriptor(name, description, kind, image, inputTypes!, input!, output, secrets, handlerHash, timeout, retries, config)
@@ -440,6 +443,7 @@ public static class ManifestParser
             Preflight = e.TryGetProperty("preflight", out _),
             RollbackAction = e.TryGetProperty("rollback", out _),
             Matrix = matrix,
+            ImageFrom = imageFrom,
         };
     }
 

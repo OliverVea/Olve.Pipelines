@@ -113,6 +113,19 @@ public class RunPersistenceServiceTests
     }
 
     [Test]
+    public async Task TheImageAnAttemptRanIn_SurvivesRunState()
+    {
+        var info = (System.Text.Json.Serialization.Metadata.JsonTypeInfo<Attempt>)Json.GetTypeInfo(typeof(Attempt))!;
+        var attempt = new Attempt(new Id<Attempt>(new Id(Guid.NewGuid())), new Id<Pipeline>(new Id(Guid.NewGuid())), new Id<Run>(new Id(Guid.NewGuid())), 1, "test", 1,
+            new AttemptStatus.InProgress(DateTimeOffset.UnixEpoch), DateTimeOffset.UnixEpoch)
+        { Image = "registry.ovea.pro/olve-trains-build:src-1@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" };
+
+        var again = JsonSerializer.Deserialize(JsonSerializer.Serialize(attempt, info), info)!;
+
+        await Assert.That(again.Image).IsEqualTo(attempt.Image);
+    }
+
+    [Test]
     public async Task Saved_WritesWhatChanged_WithoutWaitingForTheTimer()
     {
         var store = new FakeObjectStore();

@@ -40,6 +40,14 @@ public class ManifestValidatorTests
     }
 
     [Test]
+    public async Task AStepRunningInAnImageAnEarlierStepPushed_IsValid()
+    {
+        var report = ManifestValidator.Validate(Mutate(ImageFromBuild));
+
+        await Assert.That(report.Errors).IsEmpty();
+    }
+
+    [Test]
     public async Task AllProblems_AreReported_NotJustTheFirst()
     {
         var report = ManifestValidator.Validate(Mutate(r =>

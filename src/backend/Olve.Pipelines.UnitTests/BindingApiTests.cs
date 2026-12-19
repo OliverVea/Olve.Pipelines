@@ -28,7 +28,7 @@ public class BindingApiTests
         {
             lock (Calls) Calls.Add(commitSha);
             Called.TrySetResult(commitSha);
-            var version = new PipelineVersion(Id.New<PipelineVersion>(), binding.PipelineId, 1, "{}", "sha256:x", commitSha, "k",
+            var version = new PipelineVersion(Id.New<PipelineVersion>(), binding.PipelineId, 1, "sha256:x", commitSha, "k",
                 new Dictionary<string, int>(), new Dictionary<string, int>(), DateTimeOffset.UnixEpoch);
             return Task.FromResult(Failure is { } failure
                 ? Result.Failure<ReconcileReport>(new ResultProblem("{0}", failure))

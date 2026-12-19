@@ -172,6 +172,7 @@ public static class ServiceConfiguration
         services.AddSingleton<AttachmentStore<Pipeline, EntityVersionMap>>();
         services.AddSingleton<PipelineNumberingService>();
         services.AddSingleton<PipelineVersionEvents>();
+        services.AddSingleton<ManifestStore>();
         services.AddSingleton<PipelineVersionService>();
         services.AddSingleton<PipelineActivationService>();
         services.AddTransient<PipelineVersionCleanupService>();

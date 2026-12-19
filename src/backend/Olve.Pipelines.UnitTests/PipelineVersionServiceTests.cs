@@ -38,7 +38,7 @@ public class PipelineVersionServiceTests
             models: new Dictionary<string, int> { ["BuildArtifact"] = 1 });
         steps["build"] = 99; // the version is immutable: later mutation of the caller's map must not leak in
 
-        await Assert.That(v.Manifest).IsEqualTo(manifest);
+        await Assert.That(await d.Manifests.TextAsync(v.ManifestHash, default)).SucceededAndValue(t => t.IsEqualTo(manifest));
         await Assert.That(v.StepVersions["build"]).IsEqualTo(3);
         await Assert.That(v.ModelVersions["BuildArtifact"]).IsEqualTo(1);
     }

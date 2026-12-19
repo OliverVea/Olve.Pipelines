@@ -28,7 +28,7 @@ public class CiReliabilityService(CiRunService runs, CiAttemptService attempts, 
             .Select(r => new CiReliabilityRun(
                 r.Number,
                 r.Tree,
-                plans.Get(r).TryPickProblems(out _, out var plan) ? null : plan.Manifest.CodeHash,
+                plans.CodeHash(r),
                 r.IsQueue ? [.. (r.Batch ?? []).Select(b => (b.Number, b.HeadSha))] : [(r.Pull, r.HeadSha)],
                 r.IsQueue,
                 attempts.ListByRun(r.Id)))

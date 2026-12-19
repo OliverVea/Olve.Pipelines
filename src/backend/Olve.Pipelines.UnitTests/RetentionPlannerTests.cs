@@ -105,8 +105,14 @@ public class RetentionPlannerTests
     {
         var withRetention = Manifests.ManifestFixture.Node();
         withRetention["retention"] = new System.Text.Json.Nodes.JsonObject { ["keepLatestRuns"] = 3 };
-        PipelineVersion Version(Id<Pipeline> p, string manifest) => new(Id.New<PipelineVersion>(), p, 1, manifest, "h", "sha",
-            $"versions/{Hex(p)}/builds/x/step.tar.gz", new Dictionary<string, int>(), new Dictionary<string, int>(), Now);
+        var manifests = new Dictionary<Id<PipelineVersion>, string>();
+        PipelineVersion Version(Id<Pipeline> p, string manifest)
+        {
+            var version = new PipelineVersion(Id.New<PipelineVersion>(), p, 1, "h", "sha",
+                $"versions/{Hex(p)}/builds/x/step.tar.gz", new Dictionary<string, int>(), new Dictionary<string, int>(), Now);
+            manifests[version.Id] = manifest;
+            return version;
+        }
         var pActive = Version(P, Manifests.ManifestFixture.Text);
         var pNext = Version(P, withRetention.ToJsonString());
         var qActive = Version(Q, Manifests.ManifestFixture.Text);
@@ -116,7 +122,8 @@ public class RetentionPlannerTests
             [Q] = new PipelineActivation.Active(qActive.Id, 1, Now),
         };
 
-        var policies = RetentionPolicies.Resolve(Options, [pActive, pNext, qActive], activations);
+        var policies = RetentionPolicies.Resolve(Options, [pActive, pNext, qActive], activations,
+            v => Olve.Pipelines.Pipelines.Manifests.ManifestParser.Parse(manifests[v.Id]));
 
         await Assert.That(policies.Keys).IsEquivalentTo(new[] { P });
         await Assert.That(policies[P]).IsEqualTo(new RetentionPolicy(3, Options.MinRunAge, Options.BuildGrace));
@@ -231,7 +238,7 @@ public class RetentionPlannerTests
     [Test]
     public async Task Binaries_KeptForActiveDrainingAndRetainedRuns_OthersGoAfterTheGrace()
     {
-        PipelineVersion Version(int n, string key) => new(Id.New<PipelineVersion>(), P, n, "{}", "h", "sha", key,
+        PipelineVersion Version(int n, string key) => new(Id.New<PipelineVersion>(), P, n, "h", "sha", key,
             new Dictionary<string, int>(), new Dictionary<string, int>(), Now);
         var active = Version(5, $"versions/{Hex(P)}/builds/aaa/step.tar.gz");
         var drainFrom = Version(4, $"versions/{Hex(Q)}/builds/bbb/step.tar.gz");
@@ -272,7 +279,7 @@ public class RetentionPlannerTests
     [Arguments("draining to")]
     public async Task Binary_WithNoRetainedRun_IsKeptForItsActivation(string role)
     {
-        PipelineVersion Version(int n, string build) => new(Id.New<PipelineVersion>(), P, n, "{}", "h", "sha", $"versions/{Hex(P)}/builds/{build}/step.tar.gz",
+        PipelineVersion Version(int n, string build) => new(Id.New<PipelineVersion>(), P, n, "h", "sha", $"versions/{Hex(P)}/builds/{build}/step.tar.gz",
             new Dictionary<string, int>(), new Dictionary<string, int>(), Now);
         var version = Version(2, "aaa");
         var unused = Version(1, "bbb");
@@ -308,7 +315,7 @@ public class RetentionPlannerTests
     [Test]
     public async Task ASparedRun_KeepsItsObjectsAndBinary_AndTheRestOfThePlanStands()
     {
-        PipelineVersion Version(string binaryKey) => new(Id.New<PipelineVersion>(), P, 1, "{}", "sha256:x", "c", binaryKey,
+        PipelineVersion Version(string binaryKey) => new(Id.New<PipelineVersion>(), P, 1, "sha256:x", "c", binaryKey,
             new Dictionary<string, int>(), new Dictionary<string, int>(), Now);
         var sparedBinary = $"versions/{Hex(P)}/builds/aaa/step.tar.gz";
         var goneBinary = $"versions/{Hex(P)}/builds/bbb/step.tar.gz";
@@ -404,7 +411,7 @@ public class RetentionPlannerTests
     {
         string Ci() => $"olve-ci-{Guid.NewGuid():N}";
         var (live, ended, waiting) = (Ci(), Ci(), Ci());
-        var ciVersion = new PipelineVersion(Id.New<PipelineVersion>(), P, 3, "{}", "sha256:x", "c", $"versions/{Hex(P)}/builds/c/step.tar.gz",
+        var ciVersion = new PipelineVersion(Id.New<PipelineVersion>(), P, 3, "sha256:x", "c", $"versions/{Hex(P)}/builds/c/step.tar.gz",
             new Dictionary<string, int>(), new Dictionary<string, int>(), Now.AddDays(-400));
         var inputs = Inputs(
             versions: [ciVersion],

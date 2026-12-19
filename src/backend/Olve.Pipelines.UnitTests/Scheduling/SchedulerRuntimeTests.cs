@@ -22,7 +22,11 @@ public class SchedulerRuntimeTests
         var target = new TestRunDomain(source.Time);
         if (keepPipelines)
             foreach (var p in source.Pipelines.List()) target.Pipelines.Set(p);
-        foreach (var v in source.Versions.List()) target.Versions.Set(v);
+        foreach (var v in source.Versions.List())
+        {
+            target.Manifests.Put(v.ManifestHash, TestRunDomain.Pick(source.Manifests.TextAsync(v.ManifestHash, default).GetAwaiter().GetResult()));
+            target.Versions.Set(v);
+        }
         foreach (var (id, a) in source.Activations.GetAll()) target.Activations.Set(id, a);
         foreach (var (id, seq) in source.Sequences.GetAll()) target.Sequences.Set(id, seq);
         foreach (var (id, g) in source.BlockedSteps.GetAll()) target.BlockedSteps.Set(id, g);

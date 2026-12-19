@@ -244,7 +244,7 @@ public class PipelineAvailabilityApiTests
     {
         public Task<Result<ReconcileReport>> ReconcileAsync(PipelineConfigBinding binding, string commitSha, CancellationToken ct) =>
             Task.FromResult<Result<ReconcileReport>>(new ReconcileReport(
-                new PipelineVersion(Id.New<PipelineVersion>(), binding.PipelineId, 1, "{}", "sha256:x", commitSha, "k",
+                new PipelineVersion(Id.New<PipelineVersion>(), binding.PipelineId, 1, "sha256:x", commitSha, "k",
                     new Dictionary<string, int>(), new Dictionary<string, int>(), DateTimeOffset.UnixEpoch), Created: false, [], [], []));
     }
 

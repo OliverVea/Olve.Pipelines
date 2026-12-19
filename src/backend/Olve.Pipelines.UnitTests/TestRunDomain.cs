@@ -23,7 +23,9 @@ namespace Olve.Pipelines.UnitTests;
 /// </summary>
 internal sealed class TestRunDomain
 {
-    public TestRunDomain(TimeProvider? time = null)
+    /// <param name="manifestStorage">Where manifests are stored; none keeps them in memory.</param>
+    public TestRunDomain(TimeProvider? time = null, Olve.Pipelines.Shared.Persistence.ISnapshotStore? manifestStorage = null,
+        long manifestCacheBytes = ManifestStore.DefaultCacheBytes)
     {
         Time = time ?? new MonotonicTimeProvider();
         Pipelines = new EntityStore<Pipeline>([]);
@@ -44,12 +46,14 @@ internal sealed class TestRunDomain
         var ids = new IdProvider();
         PipelineService = new PipelineService(Pipelines, ids);
         Numbering = new PipelineNumberingService(Sequences);
-        VersionService = new PipelineVersionService(Versions, Pipelines, Numbering, ids, Time);
+        CiBuilds = new EntityStore<Olve.Pipelines.Pipelines.Ci.CiBuild>([]);
+        Manifests = new ManifestStore(Versions, CiBuilds, NullLogger<ManifestStore>.Instance, manifestStorage, manifestCacheBytes);
+        VersionService = new PipelineVersionService(Versions, Pipelines, Numbering, Manifests, ids, Time);
         ActivationService = new PipelineActivationService(Activations, VersionService, Time);
         RunService = new RunService(Runs, Versions, Numbering, ids, Time);
         AttemptService = new AttemptService(Attempts, Runs, ids, Time);
         Query = new RunQueryService(RunService, AttemptService);
-        Plans = new RunPlanCache(VersionService);
+        Plans = new RunPlanCache(VersionService, Manifests, Activations);
         ConfigSnapshots = new ConfigSnapshotService(ConfigSnapshotStore, Pipelines, ids, Time);
     }
 
@@ -72,6 +76,8 @@ internal sealed class TestRunDomain
     public AttachmentStore<Pipeline, PollTriggerStates> PollTriggers { get; }
     public RunSchedulingLock SchedulingLock { get; } = new();
     public RunPlanCache Plans { get; }
+    public EntityStore<Olve.Pipelines.Pipelines.Ci.CiBuild> CiBuilds { get; }
+    public ManifestStore Manifests { get; }
 
     /// <summary>Resolves the scheduler services (available after <see cref="WireEvents"/>).</summary>
     public IServiceProvider Services => _services ?? throw new InvalidOperationException("Call WireEvents() first.");
@@ -133,6 +139,8 @@ internal sealed class TestRunDomain
         services.AddSingleton(ActivationService);
         services.AddSingleton(SchedulingLock);
         services.AddSingleton(Plans);
+        services.AddSingleton(Manifests);
+        services.AddSingleton(CiBuilds);
         services.AddSingleton(ConfigSnapshots);
         services.AddSingleton(Harness);
         services.AddSingleton(PendingVersions);
@@ -184,11 +192,11 @@ internal sealed class TestRunDomain
     public PipelineVersion AddVersion(
         Id<Pipeline> pipelineId,
         string manifest = """{"apiVersion":"2.0"}""",
-        string hash = "sha256:abc",
+        string? hash = null,
         string? commit = "deadbeef",
         IReadOnlyDictionary<string, int>? steps = null,
         IReadOnlyDictionary<string, int>? models = null)
-        => Pick(VersionService.Add(pipelineId, manifest, hash, commit,
+        => Pick(VersionService.Add(pipelineId, manifest, hash ?? CanonicalJson.HashText(manifest), commit,
             steps ?? new Dictionary<string, int> { ["build"] = 1 },
             models ?? new Dictionary<string, int> { ["Source"] = 1 }));
 

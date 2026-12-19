@@ -182,6 +182,31 @@ public class CiOwnDefinitionTests
         await Assert.That(s.Active(s.Get(run))).IsEquivalentTo(["checkout"]);
     }
 
+    private sealed class UnreadableStore : Olve.Pipelines.Shared.Persistence.ISnapshotStore
+    {
+        public Task<byte[]?> TryReadAsync(string key, CancellationToken cancellationToken) => throw new IOException("storage is down");
+        public Task WriteAsync(string key, byte[] content, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task DeleteAsync(string key, CancellationToken cancellationToken) => Task.CompletedTask;
+    }
+
+    // Catches: a storage outage while reading the definition's manifest dropping the run as if the definition removed CI.
+    [Test]
+    public async Task A_run_waits_while_its_definitions_manifest_cannot_be_read()
+    {
+        await using var s = new CiScenario(manifestStorage: new UnreadableStore());
+        s.Get<Olve.Utilities.Stores.EntityStore<CiBuild>>().Set(new CiBuild(Olve.Utilities.Ids.Id.New<CiBuild>(), s.Pipeline.Id, TestedA,
+            CiBuildStatus.Succeeded, s.Clock.GetUtcNow(), s.Clock.GetUtcNow(), "sha256:" + new string('e', 64)));
+        s.Builder.Binaries.Add(TestedA);
+        s.GitHub.ChangedFiles[TestedA] = [".pipelines/ci.ts"];
+
+        s.Push(7, A);
+        await s.SettleAsync();
+        await s.BuildsSettledAsync();
+
+        await Assert.That(s.Run(7).Status).IsEqualTo(RunStatus.Running);
+        await Assert.That(s.Run(7).Building).IsTrue();
+    }
+
     [Test]
     public async Task A_pull_request_that_adds_CI_to_a_pipeline_without_it_runs_its_own()
     {

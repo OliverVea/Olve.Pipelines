@@ -166,10 +166,10 @@ public class StepReliabilityService(RunService runs, AttemptService attempts, Ru
     /// <summary>What makes two attempts the same execution: the step's code and definition, the run's config, and the input.</summary>
     private string Identity(Run run, Attempt attempt)
     {
-        var code = !plans.ForRun(run).TryPickProblems(out _, out var plan) && plan.TryGetUnit(attempt.StepName, out _, out var unit)
-            ? plan.Manifest.CodeHash ?? unit.Step.HandlerHash
-            : null;
-        var definition = versions.TryGet(run.VersionId, out var version) ? version.StepVersions.GetValueOrDefault(Manifests.MatrixCells.StepOf(attempt.StepName)) : 0;
+        versions.TryGet(run.VersionId, out var version);
+        var code = version?.CodeHash
+                   ?? (!plans.ForRun(run).TryPickProblems(out _, out var plan) && plan.TryGetUnit(attempt.StepName, out _, out var unit) ? unit.Step.HandlerHash : null);
+        var definition = version?.StepVersions.GetValueOrDefault(Manifests.MatrixCells.StepOf(attempt.StepName)) ?? 0;
         return $"{code ?? $"v{run.VersionNumber}"}|{definition}|{run.ConfigSnapshot}|{InputIdentity(attempt)}";
     }
 

@@ -385,7 +385,8 @@ Each instance has its own Garage (S3-compatible) bucket:
 
 ```
 versions/<pipelineId>/builds/<sha>/step.tar.gz      compiled binary per config commit
-versions/<pipelineId>/<n>/manifest.json             one manifest per version
+manifests/sha256-<hex>.json                         a manifest, by its hash: shared by the versions and CI builds that have it
+versions/<pipelineId>/<n>/manifest.json             a version's manifest again, for the release before manifests by hash
 runs/<pipelineId>/<run>/run.json                    the run, its attempts and the deployments they made
 runs/<pipelineId>/<run>/<step>/<attempt>/output.json
 runs/<pipelineId>/<run>/<step>/<attempt>/files/…    a directory ref dir/ is stored as dir.tar

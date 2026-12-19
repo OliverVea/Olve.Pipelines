@@ -8,10 +8,13 @@ using Olve.Pipelines.Pipelines.Versions;
 
 namespace Olve.Pipelines.Shared.Persistence;
 
-/// <summary><c>pipeline-versions.json</c>: version metadata; each manifest is its own write-once object.</summary>
-public record PipelineVersionIndexSnapshot(PipelineVersionMetadata[] Versions);
+/// <summary>
+/// <c>pipeline-versions.json</c>: version metadata; manifests are objects of their own, by hash. An older file (no
+/// <see cref="ManifestsByHash"/>) has them only at <c>versions/&lt;p&gt;/&lt;n&gt;/manifest.json</c>, copied by hash on load.
+/// </summary>
+public record PipelineVersionIndexSnapshot(PipelineVersionMetadata[] Versions, bool? ManifestsByHash = null);
 
-/// <summary>A <see cref="PipelineVersion"/> without its manifest.</summary>
+/// <summary>A <see cref="PipelineVersion"/> in the index.</summary>
 public record PipelineVersionMetadata(
     Id<PipelineVersion> Id,
     Id<Pipeline> PipelineId,
@@ -21,13 +24,14 @@ public record PipelineVersionMetadata(
     string BinaryKey,
     IReadOnlyDictionary<string, int> StepVersions,
     IReadOnlyDictionary<string, int> ModelVersions,
-    DateTimeOffset CreatedAt)
+    DateTimeOffset CreatedAt,
+    string? CodeHash = null)
 {
     public static PipelineVersionMetadata From(PipelineVersion v)
-        => new(v.Id, v.PipelineId, v.Number, v.ManifestHash, v.CommitSha, v.BinaryKey, v.StepVersions, v.ModelVersions, v.CreatedAt);
+        => new(v.Id, v.PipelineId, v.Number, v.ManifestHash, v.CommitSha, v.BinaryKey, v.StepVersions, v.ModelVersions, v.CreatedAt, v.CodeHash);
 
-    public PipelineVersion WithManifest(string manifest)
-        => new(Id, PipelineId, Number, manifest, ManifestHash, CommitSha, BinaryKey, StepVersions, ModelVersions, CreatedAt);
+    public PipelineVersion ToVersion(string? codeHash)
+        => new(Id, PipelineId, Number, ManifestHash, CommitSha, BinaryKey, StepVersions, ModelVersions, CreatedAt, codeHash);
 }
 
 /// <summary>

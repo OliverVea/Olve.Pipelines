@@ -26,14 +26,16 @@ public sealed class ListVersionsHandler(PipelineService pipelines, PipelineVersi
 }
 
 [OperationHandler]
-public sealed class GetVersionHandler(PipelineVersionService versions) : Api.IVersionsGetHandler
+public sealed class GetVersionHandler(PipelineVersionService versions, ManifestStore manifests) : Api.IVersionsGetHandler
 {
-    public Task<Api.VersionsGetResponse> HandleAsync(Api.VersionsGetRequest request, CancellationToken cancellationToken)
+    public async Task<Api.VersionsGetResponse> HandleAsync(Api.VersionsGetRequest request, CancellationToken cancellationToken)
     {
         var id = PipelineViews.PipelineId(request.PipelineId);
-        return Task.FromResult<Api.VersionsGetResponse>(versions.TryGetByNumber(id, request.Number, out var version)
-            ? VersionViews.ToApi(version)
-            : new Api.VersionsGetResponse.NotFound(VersionViews.NotFound(id, request.Number)));
+        if (!versions.TryGetByNumber(id, request.Number, out var version))
+            return new Api.VersionsGetResponse.NotFound(VersionViews.NotFound(id, request.Number));
+        if ((await manifests.TextAsync(version.ManifestHash, cancellationToken)).TryPickProblems(out var problems, out var manifest))
+            throw new InvalidOperationException($"The manifest of version {version.Number} could not be read: {string.Join("; ", problems.Select(p => p.FormattedMessage))}");
+        return VersionViews.ToApi(version, manifest);
     }
 }
 
@@ -116,12 +118,12 @@ public static class VersionViews
         CreatedAt = v.CreatedAt,
     };
 
-    public static Api.PipelineVersion ToApi(PipelineVersion v) => new()
+    public static Api.PipelineVersion ToApi(PipelineVersion v, string manifest) => new()
     {
         Id = v.Id.Value.Value,
         PipelineId = v.PipelineId.Value.Value,
         Number = v.Number,
-        Manifest = v.Manifest,
+        Manifest = manifest,
         ManifestHash = v.ManifestHash,
         CommitSha = v.CommitSha,
         StepVersions = v.StepVersions,

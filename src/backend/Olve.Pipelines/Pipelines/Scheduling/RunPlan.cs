@@ -4,6 +4,7 @@ using System.Text.Json;
 using Olve.Pipelines.Pipelines.Manifests;
 using Olve.Pipelines.Pipelines.Stages;
 using Olve.Pipelines.Pipelines.Versions;
+using Olve.Pipelines.Shared;
 
 namespace Olve.Pipelines.Pipelines.Scheduling;
 
@@ -233,15 +234,23 @@ public sealed record WhenCondition(IReadOnlyDictionary<string, IReadOnlyList<Jso
 }
 
 /// <summary>
-/// Parsed manifests and plans per pipeline version (versions are immutable, so entries never go stale).
-/// Parses the version's stored canonical manifest — <see cref="Manifest"/> is never (de)serialized via
-/// System.Text.Json source generation. Singleton (it is a cache).
+/// Parsed manifests and plans per pipeline version (versions are immutable, so entries never go stale), for the versions
+/// used most recently, and always for the versions new runs start on (scheduling never waits for storage there): a plan
+/// dropped is parsed again from <see cref="ManifestStore"/>. A failure to read the manifest is not kept.
+/// <see cref="Manifest"/> is never (de)serialized via System.Text.Json source generation. Singleton (it is a cache).
 /// </summary>
-public class RunPlanCache(PipelineVersionService versions)
+public class RunPlanCache(
+    PipelineVersionService versions,
+    ManifestStore manifests,
+    AttachmentStore<Pipeline, PipelineActivation>? activations = null)
 {
-    private readonly ConcurrentDictionary<Id<PipelineVersion>, Result<RunPlan>> _plans = new();
+    /// <summary>Enough for the versions of every pipeline's recent runs.</summary>
+    public const int Capacity = 32;
+
+    private readonly LruCache<Id<PipelineVersion>, Result<RunPlan>> _plans = new(Capacity);
+    private readonly ConcurrentDictionary<Id<PipelineVersion>, Result<RunPlan>> _active = new();
     /// <summary>Keyed on the version and the config snapshot, both immutable; snapshot 0 is the version's defaults alone (no config saved).</summary>
-    private readonly ConcurrentDictionary<(Id<PipelineVersion> Version, int Snapshot), Result<RunPlan>> _effective = new();
+    private readonly LruCache<(Id<PipelineVersion> Version, int Snapshot), Result<RunPlan>> _effective = new(Capacity);
 
     /// <summary>The run's effective plan: its version with each select resolved by the run's pinned config.</summary>
     public Result<RunPlan> ForRun(Runs.Run run)
@@ -291,16 +300,50 @@ public class RunPlanCache(PipelineVersionService versions)
 
     public Result<RunPlan> Get(Id<PipelineVersion> versionId)
     {
-        if (_plans.TryGetValue(versionId, out var cached))
-            return cached;
-
+        if (_active.TryGetValue(versionId, out var active))
+            return active;
         if (!versions.TryGet(versionId, out var version))
             return new NotFoundProblem("Pipeline version '{0}' not found.", versionId);
+        if (_plans.TryGet(versionId, out var cached))
+        {
+            if (IsActive(version))
+                Keep(version, cached);
+            return cached;
+        }
 
-        var parsed = ManifestParser.Parse(version.Manifest);
-        Result<RunPlan> plan = parsed.TryPickProblems(out var problems, out var manifest)
+        if (manifests.Read(version.ManifestHash).TryPickProblems(out var unread, out var bytes))
+            return unread.Prepend("Manifest of version {0} could not be read.", version.Number);
+        Result<RunPlan> plan = ManifestParser.Parse(bytes).TryPickProblems(out var problems, out var manifest)
             ? problems.Prepend("Manifest of version {0} does not parse.", version.Number)
             : RunPlan.From(manifest).ForVersion(versionId);
-        return _plans.GetOrAdd(versionId, plan);
+        Keep(version, plan);
+        return plan;
     }
+
+    private void Keep(PipelineVersion version, Result<RunPlan> plan)
+    {
+        if (!IsActive(version))
+        {
+            _plans.Set(version.Id, plan);
+            return;
+        }
+
+        _active[version.Id] = plan;
+        _plans.Remove(version.Id);
+        foreach (var (id, kept) in _active)
+        {
+            if (versions.TryGet(id, out var other) && IsActive(other))
+                continue;
+            if (_active.TryRemove(id, out _))
+                _plans.Set(id, kept);
+        }
+    }
+
+    private bool IsActive(PipelineVersion version) =>
+        activations is not null && activations.TryGet(version.PipelineId, out var activation) && activation switch
+        {
+            PipelineActivation.Active a => a.VersionId == version.Id,
+            PipelineActivation.Draining d => d.FromVersionId == version.Id || d.ToVersionId == version.Id,
+            _ => false,
+        };
 }

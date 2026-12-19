@@ -59,11 +59,11 @@ public class RunPersistenceServiceTests
 
     private static Node CreateNode(ISnapshotStore? store, StorageMode mode = StorageMode.Persistent)
     {
-        var domain = new TestRunDomain();
+        var domain = new TestRunDomain(manifestStorage: store);
         var readiness = new PersistenceReadiness();
         var service = new RunPersistenceService(
             domain.Versions, domain.Runs, domain.Attempts, domain.Activations, domain.Sequences, domain.BlockedSteps, domain.PendingStarts, domain.EntityVersions, domain.PollTriggers,
-            domain.ConfigSnapshotStore, domain.PendingVersions, domain.SecretExpiries, domain.Availability,
+            domain.ConfigSnapshotStore, domain.PendingVersions, domain.SecretExpiries, domain.Availability, domain.Manifests,
             new StorageOptions("test-bucket", Mode: mode), readiness,
             NullLogger<RunPersistenceService>.Instance, store, domain.Plans, domain.ConfigSnapshots);
         return new Node(domain, service, readiness);
@@ -201,7 +201,7 @@ public class RunPersistenceServiceTests
         var node = CreateNode(store);
         var service = new RunPersistenceService(
             node.Domain.Versions, node.Domain.Runs, node.Domain.Attempts, node.Domain.Activations, node.Domain.Sequences, node.Domain.BlockedSteps, node.Domain.PendingStarts, node.Domain.EntityVersions, node.Domain.PollTriggers,
-            node.Domain.ConfigSnapshotStore, node.Domain.PendingVersions, node.Domain.SecretExpiries, node.Domain.Availability,
+            node.Domain.ConfigSnapshotStore, node.Domain.PendingVersions, node.Domain.SecretExpiries, node.Domain.Availability, node.Domain.Manifests,
             new StorageOptions("test-bucket"), new PersistenceReadiness(), NullLogger<RunPersistenceService>.Instance, store)
         { SaveTimeout = TimeSpan.FromMilliseconds(1) };
         await service.StartingAsync(CancellationToken.None);
@@ -376,6 +376,59 @@ public class RunPersistenceServiceTests
 
     // ---- round trip ----
 
+    // Catches: an index from before manifests were stored by hash losing its versions' manifests, reading them on every
+    // start, or keeping them in memory.
+    [Test]
+    public async Task A_version_index_from_before_manifests_by_hash_copies_them_by_hash_once()
+    {
+        var store = new FakeObjectStore();
+        var pipelineId = Id.New<Pipeline>();
+        const string manifest = """{"apiVersion":"2.0","codeHash":"sha256:c0de"}""";
+        var hash = CanonicalJson.HashText(manifest);
+        var legacy = new PipelineVersionMetadata(Id.New<PipelineVersion>(), pipelineId, 1, hash, "c", "k",
+            new Dictionary<string, int>(), new Dictionary<string, int>(), DateTimeOffset.UnixEpoch);
+        store.Objects[RunPersistenceService.VersionsIndexKey] = JsonSerializer.SerializeToUtf8Bytes(
+            new PipelineVersionIndexSnapshot([legacy]), Json.PipelineVersionIndexSnapshot);
+        store.Objects[StorageLayout.VersionManifestKey(pipelineId, 1)] = Encoding.UTF8.GetBytes(manifest);
+
+        var migrated = await StartNode(store);
+        await migrated.Service.FlushAsync(CancellationToken.None);
+        migrated.Service.Dispose();
+        await Assert.That(store.Read(RunPersistenceService.VersionsIndexKey, Json.PipelineVersionIndexSnapshot).ManifestsByHash).IsTrue();
+        store.Objects.TryRemove(StorageLayout.VersionManifestKey(pipelineId, 1), out _);
+
+        var restarted = await StartNode(store);
+
+        await Assert.That(restarted.Domain.VersionService.TryGet(legacy.Id, out var version)).IsTrue();
+        await Assert.That(version).IsEqualTo(legacy.ToVersion("sha256:c0de") with { StepVersions = version!.StepVersions, ModelVersions = version.ModelVersions });
+        await Assert.That(await restarted.Domain.Manifests.TextAsync(hash, default)).SucceededAndValue(t => t.IsEqualTo(manifest));
+        restarted.Service.Dispose();
+    }
+
+    // Catches: a version's deletion removing the manifest another version still has, or leaving it once none has it.
+    [Test]
+    public async Task A_manifest_is_deleted_with_the_last_version_that_has_it()
+    {
+        var store = new FakeObjectStore();
+        var node = await StartNode(store);
+        var d = node.Domain;
+        var pipeline = d.CreatePipeline();
+        var v1 = d.AddVersion(pipeline.Id);
+        var v2 = d.AddVersion(pipeline.Id);
+        await node.Service.FlushAsync(CancellationToken.None);
+        var key = StorageLayout.ManifestKey(v1.ManifestHash);
+        await Assert.That(v2.ManifestHash).IsEqualTo(v1.ManifestHash);
+
+        await Assert.That(d.VersionService.Delete(v1.Id)).Succeeded();
+        await node.Service.FlushAsync(CancellationToken.None);
+        await Assert.That(store.Objects.ContainsKey(key)).IsTrue();
+
+        await Assert.That(d.VersionService.Delete(v2.Id)).Succeeded();
+        await node.Service.FlushAsync(CancellationToken.None);
+        await Assert.That(store.Objects.ContainsKey(key)).IsFalse();
+        node.Service.Dispose();
+    }
+
     [Test]
     public async Task Restart_RestoresVersionsSwitchRunsAttemptsAndNumbering()
     {
@@ -414,7 +467,7 @@ public class RunPersistenceServiceTests
 
         // Versions, manifests included.
         await Assert.That(e.VersionService.TryGet(v1.Id, out var v1b)).IsTrue();
-        await Assert.That(v1b!.Manifest).IsEqualTo(v1.Manifest);
+        await Assert.That(await e.Manifests.TextAsync(v1b!.ManifestHash, default)).SucceededAndValue(t => t.IsEqualTo("""{"apiVersion":"2.0","v":1}"""));
         await Assert.That(v1b with { StepVersions = v1.StepVersions, ModelVersions = v1.ModelVersions }).IsEqualTo(v1);
         await Assert.That(v1b.StepVersions).IsEquivalentTo(v1.StepVersions);
         await Assert.That(e.VersionService.TryGet(v2.Id, out var v2b)).IsTrue();
@@ -910,7 +963,7 @@ public class RunPersistenceServiceTests
 
         var index = store.Read(RunPersistenceService.VersionsIndexKey, Json.PipelineVersionIndexSnapshot);
         await Assert.That(index.Versions.Single().Id).IsEqualTo(version.Id);
-        await Assert.That(Encoding.UTF8.GetString(store.Objects[StorageLayout.VersionManifestKey(version)])).IsEqualTo(version.Manifest);
+        await Assert.That(Encoding.UTF8.GetString(store.Objects[StorageLayout.ManifestKey(version.ManifestHash)])).IsEqualTo("""{"apiVersion":"2.0"}""");
         node.Service.Dispose();
     }
 

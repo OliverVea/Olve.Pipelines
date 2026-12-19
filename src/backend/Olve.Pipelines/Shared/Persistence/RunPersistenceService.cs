@@ -57,6 +57,7 @@ public class RunPersistenceService(
     AttachmentStore<Pipeline, PendingVersion> pendingVersions,
     AttachmentStore<Pipeline, PipelineSecretExpiries> secretExpiries,
     AttachmentStore<Pipeline, PipelineAvailability> availability,
+    ManifestStore manifestStore,
     StorageOptions storageOptions,
     IPersistenceReadiness readiness,
     ILogger<RunPersistenceService> logger,
@@ -81,6 +82,7 @@ public class RunPersistenceService(
     private readonly ConcurrentDictionary<Id<Run>, byte> _dirtyRuns = new();
     private readonly ConcurrentDictionary<Id<Run>, byte> _writtenRuns = new();
     private readonly ConcurrentQueue<string> _deletedKeys = new();
+    private readonly ConcurrentQueue<string> _deletedManifests = new();
     private readonly DirtyFlag _versionsIndexDirty = new();
     private readonly DirtyFlag _stateDirty = new();
     private readonly DirtyFlag _runsIndexDirty = new();
@@ -218,6 +220,7 @@ public class RunPersistenceService(
         // Dirty BEFORE enqueueing the key: a flush that drains the key must also rewrite the index.
         MarkDirty(_versionsIndexDirty);
         _deletedKeys.Enqueue(StorageLayout.VersionManifestKey(version));
+        _deletedManifests.Enqueue(version.ManifestHash);
     }
 
     private void OnConfigAdded(Id<ConfigSnapshot> id)
@@ -277,6 +280,9 @@ public class RunPersistenceService(
             var toDelete = new List<string>();
             while (_deletedKeys.TryDequeue(out var key))
                 toDelete.Add(key);
+            var manifestsToDelete = new List<string>();
+            while (_deletedManifests.TryDequeue(out var hash))
+                manifestsToDelete.Add(hash);
 
             var manifests = await WriteManifestsAsync(store, cancellationToken);
             var versionsOk = await WriteIndexIfDirtyAsync(store, VersionsIndexKey, _versionsIndexDirty,
@@ -294,11 +300,15 @@ public class RunPersistenceService(
             {
                 foreach (var key in toDelete)
                     await DeleteBestEffortAsync(store, key, cancellationToken);
+                foreach (var hash in manifestsToDelete)
+                    await DeleteManifestBestEffortAsync(hash, cancellationToken);
             }
             else
             {
                 foreach (var key in toDelete)
                     _deletedKeys.Enqueue(key);
+                foreach (var hash in manifestsToDelete)
+                    _deletedManifests.Enqueue(hash);
             }
 
             if (manifests + runDocs + configDocs > 0 || toDelete.Count > 0)
@@ -325,7 +335,11 @@ public class RunPersistenceService(
 
             try
             {
-                await snapshotStore.WriteAsync(StorageLayout.VersionManifestKey(version), Encoding.UTF8.GetBytes(version.Manifest), ct);
+                await manifestStore.PersistAsync(version.ManifestHash, ct);
+                // Also at the version's own key until the release after this one, so the server before it can still load.
+                if ((await manifestStore.ReadAsync(version.ManifestHash, ct)).TryPickProblems(out var problems, out var bytes))
+                    throw new InvalidOperationException(string.Join("; ", problems.Select(p => p.FormattedMessage)));
+                await snapshotStore.WriteAsync(StorageLayout.VersionManifestKey(version), bytes, ct);
                 written++;
                 if (_writtenManifests.TryAdd(id, 0))
                     _versionsIndexDirty.Set();
@@ -430,6 +444,18 @@ public class RunPersistenceService(
         }
     }
 
+    private async Task DeleteManifestBestEffortAsync(string hash, CancellationToken ct)
+    {
+        try
+        {
+            await manifestStore.DeleteIfUnusedAsync(hash, ct);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to delete manifest {ManifestHash}", hash);
+        }
+    }
+
     private async Task DeleteBestEffortAsync(ISnapshotStore snapshotStore, string key, CancellationToken ct)
     {
         try
@@ -460,7 +486,7 @@ public class RunPersistenceService(
             .Where(v => _writtenManifests.ContainsKey(v.Id))
             .OrderBy(v => v.PipelineId).ThenBy(v => v.Number)
             .Select(PipelineVersionMetadata.From)
-            .ToArray());
+            .ToArray(), ManifestsByHash: true);
 
     private PipelineStateSnapshot BuildState() =>
         new(activations.GetAll().Select(kv => new PipelineActivationEntry(kv.Key, kv.Value)).ToArray(),
@@ -512,17 +538,9 @@ public class RunPersistenceService(
             });
 
         var versionEntries = versionsIndex?.Versions ?? [];
-        var manifests = new string[versionEntries.Length];
-        await Parallel.ForEachAsync(Enumerable.Range(0, versionEntries.Length),
-            new ParallelOptions { MaxDegreeOfParallelism = LoadParallelism, CancellationToken = ct },
-            async (i, token) =>
-            {
-                var meta = versionEntries[i];
-                var key = StorageLayout.VersionManifestKey(meta.PipelineId, meta.Number);
-                var bytes = await ReadRawAsync(snapshotStore, key, token)
-                            ?? throw Missing(key, $"version {meta.Number} of pipeline '{meta.PipelineId}'");
-                manifests[i] = Encoding.UTF8.GetString(bytes);
-            });
+        var codeHashes = versionEntries.Select(v => v.CodeHash).ToArray();
+        if (versionsIndex is { ManifestsByHash: not true })
+            await CopyManifestsByHashAsync(snapshotStore, versionEntries, codeHashes, ct);
 
         var runEntries = runsIndex?.Runs ?? [];
         var documents = new RunDocument[runEntries.Length];
@@ -543,7 +561,7 @@ public class RunPersistenceService(
         // writes reach no domain subscriber; our own change tracking is gated on _loaded.
         for (var i = 0; i < versionEntries.Length; i++)
         {
-            versions.Set(versionEntries[i].WithManifest(manifests[i]));
+            versions.Set(versionEntries[i].ToVersion(codeHashes[i]));
             _writtenManifests[versionEntries[i].Id] = 0;
         }
 
@@ -594,6 +612,30 @@ public class RunPersistenceService(
         _migratedRollbackBlocks = MigrateRollbackBlocks(state?.RollbackBlocks);
 
         return versionsIndex is null || state is null || runsIndex is null || configIndex is null;
+    }
+
+    /// <summary>
+    /// An index from before manifests were stored by hash: copies each version's manifest from its own key to its hash's,
+    /// reading its <c>codeHash</c> on the way. The next index written says it is done.
+    /// </summary>
+    private async Task CopyManifestsByHashAsync(ISnapshotStore snapshotStore, PipelineVersionMetadata[] entries, string?[] codeHashes, CancellationToken ct)
+    {
+        await Parallel.ForEachAsync(Enumerable.Range(0, entries.Length),
+            new ParallelOptions { MaxDegreeOfParallelism = LoadParallelism, CancellationToken = ct },
+            async (i, token) =>
+            {
+                var meta = entries[i];
+                var key = StorageLayout.VersionManifestKey(meta.PipelineId, meta.Number);
+                var bytes = await ReadRawAsync(snapshotStore, key, token)
+                            ?? throw Missing(key, $"version {meta.Number} of pipeline '{meta.PipelineId}'");
+                if (CanonicalJson.HashText(Encoding.UTF8.GetString(bytes)) != meta.ManifestHash)
+                    logger.LogWarning("Version {VersionNumber} of pipeline '{PipelineId}': its stored manifest does not hash to {ManifestHash}; stored under that hash anyway",
+                        meta.Number, meta.PipelineId, meta.ManifestHash);
+                await snapshotStore.WriteAsync(StorageLayout.ManifestKey(meta.ManifestHash), bytes, token);
+                codeHashes[i] = ManifestStore.CodeHashOf(bytes);
+            });
+        _versionsIndexDirty.Set();
+        logger.LogInformation("Stored {Versions} version manifests by hash", entries.Length);
     }
 
     /// <summary>

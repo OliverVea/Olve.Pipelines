@@ -122,7 +122,7 @@ public class FailureHandlerTests
     {
         var schema = TestFixtureManifest.Parse().Models["FailureContext"].Output;
         var pipeline = new Pipeline(Id.New<Pipeline>(), "p");
-        var version = new PipelineVersion(Id.New<PipelineVersion>(), pipeline.Id, 1, "{}", "sha256:x", "c", "k",
+        var version = new PipelineVersion(Id.New<PipelineVersion>(), pipeline.Id, 1, "sha256:x", "c", "k",
             new Dictionary<string, int>(), new Dictionary<string, int>(), DateTimeOffset.UnixEpoch);
         var failed = new Attempt(Id.New<Attempt>(), pipeline.Id, Id.New<Run>(), 1, "echo", 1,
             new AttemptStatus.Failed(DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, "boom"), DateTimeOffset.UnixEpoch);

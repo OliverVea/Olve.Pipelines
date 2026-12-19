@@ -164,6 +164,10 @@ model CiAttempt {
 
   timings?: AttemptTimings | null;
   links?: AttemptLink[] | null;
+
+  /** The image the step ran in: as written, or resolved from an input (`repository:tag@sha256:…`). Null until its Job is created, and for a reused attempt. */
+  image?: string | null;
+
   reusedFrom: CiAttemptRef | null;
 }
 

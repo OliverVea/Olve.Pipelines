@@ -240,6 +240,17 @@ public class ManifestIssueTests
             handler["imageFrom"] = "failure";
         }
         ),
+        ["imagePull host with a scheme"] = Row(C.ImagePullHostInvalid, "imagePull[https://registry.ovea.pro]", "imagePull: 'https://registry.ovea.pro' is not a registry host (host or host:port, lower case)", r => ImagePull(r, "https://registry.ovea.pro")),
+        ["imagePull host in upper case"] = Row(C.ImagePullHostInvalid, "imagePull[GHCR.io]", "imagePull: 'GHCR.io' is not a registry host (host or host:port, lower case)", r => ImagePull(r, "GHCR.io")),
+        ["imagePull password undeclared"] = Row(C.ImagePullSecretUndeclared, "imagePull[registry.ovea.pro].password.secret", "imagePull 'registry.ovea.pro' uses secret 'NOPE', which is not in the pipeline's secrets", r => ImagePull(r, password: "NOPE")),
+        ["imagePull username undeclared"] = Row(C.ImagePullSecretUndeclared, "imagePull[registry.ovea.pro].username.secret", "imagePull 'registry.ovea.pro' uses secret 'NOPE', which is not in the pipeline's secrets", r => ImagePull(r, username: new JsonObject { ["secret"] = "NOPE" })),
+        ["imagePull password a string"] = Row(C.WrongType, "imagePull[registry.ovea.pro].password", "expected {secret}", r =>
+        {
+            ImagePull(r);
+            r["imagePull"]!["registry.ovea.pro"]!["password"] = "hunter2";
+        }
+        ),
+        ["imagePull username a number"] = Row(C.WrongType, "imagePull[registry.ovea.pro].username", "expected a string or {secret}", r => ImagePull(r, username: 7)),
         ["imageFrom not a string"] = Row(C.WrongType, "stages[1].steps[0].imageFrom", "expected a string, got a number", r => Step(r, "build")["imageFrom"] = 1),
         ["bad handler hash"] = Row(C.StepHashInvalid, "stages[1].steps[0].handlerHash", "step 'build': handlerHash 'sha256:abc' is not a sha256:<64 hex> hash", r => Step(r, "build")["handlerHash"] = "sha256:abc"),
         ["no handler hash and no code hash"] = Row(C.StepHashInvalid, "stages[1].steps[0].handlerHash", "step 'build': no handlerHash, and the manifest has no codeHash", r => Step(r, "build").Remove("handlerHash")),

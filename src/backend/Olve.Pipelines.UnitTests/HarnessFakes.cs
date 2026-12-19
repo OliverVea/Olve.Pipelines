@@ -109,6 +109,7 @@ internal sealed class FakeKubernetes : IKubernetesClient, IHarnessKubernetesClie
     public Task<bool> TryDeleteSecretAsync(string ns, string secretName, string resourceVersion, CancellationToken ct = default) => throw new NotSupportedException();
     public Task<Dictionary<string, string>?> GetSecretAsync(string ns, string secretName, CancellationToken ct = default) => Task.FromResult<Dictionary<string, string>?>(null);
     public Task UpdateSecretAsync(string ns, string secretName, Dictionary<string, string> data, CancellationToken ct = default) => throw new NotSupportedException();
+    public Task UpsertSecretAsync(string ns, string secretName, string type, Dictionary<string, string> data, CancellationToken ct = default) => throw new NotSupportedException();
 }
 
 /// <summary>Counts saves; each one succeeds until <see cref="Fail"/> is set.</summary>

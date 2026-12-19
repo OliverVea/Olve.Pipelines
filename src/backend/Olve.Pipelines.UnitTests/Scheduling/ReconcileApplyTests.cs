@@ -23,7 +23,7 @@ public class ReconcileApplyTests
         var p = d.CreatePipeline("provisional");
         var service = new PipelineReconcileService(
             builds: null!, d.VersionService, d.ActivationService, d.Gate, new FakeSecretNames(),
-            d.PipelineService, d.EntityVersions, d.SchedulingLock,
+            d.PipelineService, d.EntityVersions, d.SchedulingLock, d.PullSecrets,
             NullLogger<PipelineReconcileService>.Instance);
         return (d, p, service);
     }

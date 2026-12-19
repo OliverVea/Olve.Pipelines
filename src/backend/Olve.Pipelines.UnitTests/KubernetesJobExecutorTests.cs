@@ -675,6 +675,45 @@ public class KubernetesJobExecutorTests
         { PollInterval = TimeSpan.Zero };
     }
 
+    private static string ImagePullManifest()
+    {
+        var root = JsonNode.Parse(TestFixtureManifest.Text)!.AsObject();
+        root["secrets"]!.AsArray().Add(new JsonObject { ["name"] = "REGISTRY", ["description"] = "" });
+        ManifestFixture.ImagePull(root, password: "REGISTRY");
+        return root.ToJsonString();
+    }
+
+    // Catches: a pod that doesn't name the pull Secret, so a private registry's image fails with ErrImagePull, or a pod
+    // naming one for a pipeline that maps no registry.
+    [Test]
+    public async Task AStepJob_NamesThePipelinesPullSecret_OnlyWhenItsManifestMapsARegistry()
+    {
+        var mapped = Build(manifest: ImagePullManifest());
+        var plain = Build();
+
+        await RunWatcher(mapped, mapped.Hello.Id);
+        await RunWatcher(plain, plain.Hello.Id);
+
+        await Assert.That(mapped.K8s.LastJob!.Spec.Template.Spec.ImagePullSecrets!.Select(s => s.Name))
+            .IsEquivalentTo([PipelineSecrets.PullName(mapped.Scenario.Pipeline.Id)]);
+        await Assert.That(plain.K8s.LastJob!.Spec.Template.Spec.ImagePullSecrets).IsNull();
+    }
+
+    [Test]
+    public async Task AFailureHandlerJob_NamesThePipelinesPullSecret()
+    {
+        var h = Build("""{"sha":"abcdef1","mode":"fail"}""", manifest: ImagePullManifest());
+        var s = h.Scenario;
+        var hello = s.Fail(h.Run, "hello", "handler threw: on purpose");
+        var manifest = TestRunDomain.Pick(Olve.Pipelines.Pipelines.Manifests.ManifestParser.Parse(ImagePullManifest()));
+        var dispatch = FailureHandlerPlanner.Plan(s.Pipeline, s.Get(h.Run), s.Version, manifest, [hello], "https://p.example").Dispatches.Single();
+        h.K8s.States.Add(Exited0);
+
+        await Launcher(h).RunAsync(dispatch, CancellationToken.None);
+
+        await Assert.That(h.K8s.LastJob!.Spec.Template.Spec.ImagePullSecrets!.Select(x => x.Name)).IsEquivalentTo([PipelineSecrets.PullName(s.Pipeline.Id)]);
+    }
+
     [Test]
     public async Task FailureHandler_RunsAsAnUntrackedHarnessJob_AndPersistsItsLog()
     {

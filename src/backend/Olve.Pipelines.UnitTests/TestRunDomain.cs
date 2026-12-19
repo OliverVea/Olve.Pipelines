@@ -69,6 +69,7 @@ internal sealed class TestRunDomain
     /// <summary>Harness settings the gate reads (the step ServiceAccount); tests replace it with <c>with</c>.</summary>
     public Olve.Pipelines.Kubernetes.Harness.HarnessOptions Harness { get; set; } = new() { StepServiceAccount = "olve-deployer" };
     public ConfigActivationService Gate => Services.GetRequiredService<ConfigActivationService>();
+    public PipelinePullSecretService PullSecrets => Services.GetRequiredService<PipelinePullSecretService>();
 
     public AttachmentStore<Pipeline, PipelineBlockedSteps> BlockedSteps { get; }
     public AttachmentStore<Pipeline, PendingRunStart> PendingStarts { get; }
@@ -147,6 +148,7 @@ internal sealed class TestRunDomain
         services.AddSingleton(Availability);
         services.AddTransient<PipelineAvailabilityService>();
         services.AddTransient<ConfigActivationService>();
+        services.AddSingleton<PipelinePullSecretService>();
         services.AddTransient<StepBlockService>();
         services.AddTransient<StageScheduler>();
         services.AddTransient<Olve.Pipelines.Pipelines.Rollbacks.RollbackScheduler>();

@@ -94,6 +94,26 @@ public static class ManifestWriter
             w.WritePropertyName("ci");
             Write(w, ci);
         }
+        if (m.ImagePull is { } imagePull)
+        {
+            w.WriteStartObject("imagePull");
+            foreach (var (host, credential) in imagePull)
+            {
+                w.WriteStartObject(host);
+                if (credential.UsernameSecret is { } usernameSecret) WriteSecretRef(w, "username", usernameSecret);
+                else w.WriteString("username", credential.Username);
+                WriteSecretRef(w, "password", credential.PasswordSecret);
+                w.WriteEndObject();
+            }
+            w.WriteEndObject();
+        }
+        w.WriteEndObject();
+    }
+
+    private static void WriteSecretRef(Utf8JsonWriter w, string name, string secret)
+    {
+        w.WriteStartObject(name);
+        w.WriteString("secret", secret);
         w.WriteEndObject();
     }
 

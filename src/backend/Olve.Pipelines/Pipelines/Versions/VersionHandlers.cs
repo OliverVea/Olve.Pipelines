@@ -77,7 +77,9 @@ public sealed class GetEffectivePipelineHandler(PipelineVersionService versions,
 
 /// <summary>Switch (or roll back) the active version: Active(a) → Draining(a → b) → Active(b). Refused with the reasons when the config or a secret doesn't satisfy the version.</summary>
 [OperationHandler]
-public sealed class SwitchVersionHandler(PipelineVersionService versions, ConfigActivationService gate, IPipelineSecretNames secretNames, IStateDurability durability) : Api.IVersionsSwitchHandler
+public sealed class SwitchVersionHandler(
+    PipelineVersionService versions, ConfigActivationService gate, IPipelineSecretNames secretNames, PipelinePullSecretService pullSecrets, IStateDurability durability)
+    : Api.IVersionsSwitchHandler
 {
     public async Task<Api.VersionsSwitchResponse> HandleAsync(Api.VersionsSwitchRequest request, CancellationToken cancellationToken)
     {
@@ -98,6 +100,7 @@ public sealed class SwitchVersionHandler(PipelineVersionService versions, Config
             };
         }
 
+        await pullSecrets.SyncAsync(id, cancellationToken);
         return new Api.VersionsSwitchResponse.Ok(PipelineViews.ToApi(activation)!);
     }
 }

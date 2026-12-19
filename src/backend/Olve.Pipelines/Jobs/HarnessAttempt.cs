@@ -1,4 +1,5 @@
 using Olve.Pipelines.Kubernetes.Harness;
+using Olve.Pipelines.Pipelines;
 using Olve.Pipelines.Pipelines.Manifests;
 using Olve.Pipelines.Pipelines.Runs;
 using Olve.Pipelines.Pipelines.Scheduling;
@@ -22,6 +23,9 @@ public sealed record HarnessLaunch(
 {
     /// <summary>The Job runs the step's own rollback action (harness <c>rollback &lt;step&gt;</c>).</summary>
     public bool RollbackAction { get; init; }
+
+    /// <summary>The image pull Secret the pod names (<see cref="PipelineSecrets.PullNameFor"/>); null = none.</summary>
+    public string? PullSecretName { get; init; }
 }
 
 /// <summary>
@@ -95,7 +99,10 @@ public sealed class CdHarnessAttempt(
         _launch = launch;
         return new HarnessLaunch(launch.InputJson, image, launch.Version.BinaryKey, launch.Run.VersionStamp, launch.Step, launch.Cases,
             launch.Cell, launch.Version.Number)
-        { RollbackAction = launch.RollbackAction };
+        {
+            RollbackAction = launch.RollbackAction,
+            PullSecretName = launch.Plan is { } plan ? PipelineSecrets.PullNameFor(attempt.PipelineId, plan.Manifest) : null,
+        };
     }
 
     public async Task<IReadOnlyDictionary<string, string>?> CallbackUrlsAsync(CancellationToken ct) =>

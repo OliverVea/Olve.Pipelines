@@ -36,7 +36,8 @@ public record K8sPodSpec(
     [property: JsonPropertyName("enableServiceLinks"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? EnableServiceLinks = null,
     [property: JsonPropertyName("serviceAccountName"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ServiceAccountName = null,
     [property: JsonPropertyName("tolerations"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] K8sToleration[]? Tolerations = null,
-    [property: JsonPropertyName("affinity"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] K8sAffinity? Affinity = null);
+    [property: JsonPropertyName("affinity"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] K8sAffinity? Affinity = null,
+    [property: JsonPropertyName("imagePullSecrets"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] K8sSecretRef[]? ImagePullSecrets = null);
 
 public record K8sToleration(
     [property: JsonPropertyName("key")] string Key,

@@ -1,4 +1,6 @@
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Olve.Pipelines.Jobs;
 using Olve.Pipelines.Kubernetes;
 using Olve.Pipelines.Pipelines;
@@ -19,6 +21,7 @@ public class PipelineSecretCopyServiceTests
         private int _version;
 
         public Dictionary<string, Dictionary<string, string>> Secrets { get; } = [];
+        public Dictionary<string, string> Types { get; } = [];
         public List<string> Writes { get; } = [];
 
         /// <summary>Runs after each read of a revision: another writer, between a read and the write it leads to.</summary>
@@ -63,6 +66,18 @@ public class PipelineSecretCopyServiceTests
             return Task.CompletedTask;
         }
 
+        public Task UpsertSecretAsync(string ns, string secretName, string type, Dictionary<string, string> data, CancellationToken ct = default)
+        {
+            lock (Secrets)
+            {
+                if (Secrets.ContainsKey(secretName) && Types.GetValueOrDefault(secretName, "Opaque") != type)
+                    throw new HttpRequestException($"Failed to replace K8s Secret '{secretName}': UnprocessableEntity", null, System.Net.HttpStatusCode.UnprocessableEntity);
+                Put(Secrets.ContainsKey(secretName) ? "replace" : "create", secretName, data);
+                Types[secretName] = type;
+            }
+            return Task.CompletedTask;
+        }
+
         public Task<bool> TryUpdateSecretAsync(string ns, string secretName, Dictionary<string, string> data, string resourceVersion, CancellationToken ct = default)
         {
             lock (Secrets)
@@ -80,6 +95,7 @@ public class PipelineSecretCopyServiceTests
             {
                 Writes.Add($"delete {secretName}");
                 Secrets.Remove(secretName);
+                Types.Remove(secretName);
             }
             return Task.CompletedTask;
         }
@@ -132,15 +148,17 @@ public class PipelineSecretCopyServiceTests
 
     private static Fixture Build()
     {
-        var store = new EntityStore<Pipeline>([]);
-        var pipelines = new PipelineService(store, new IdProvider());
+        var d = new TestRunDomain();
+        var pipelines = d.PipelineService;
         pipelines.Create("source").TryPickValue(out var source, out _);
         pipelines.Create("target").TryPickValue(out var target, out _);
         var k8s = new FakeSecrets();
         k8s.Secrets[PipelineSecrets.Name(source!.Id)] = new() { ["GITHUB_TOKEN"] = "gh-value-1", ["REGISTRY"] = "reg-value-2" };
         var log = new CapturingLogger();
-        var expiries = new PipelineSecretExpiryService(new AttachmentStore<Pipeline, PipelineSecretExpiries>(store), TimeProvider.System);
-        var service = new PipelineSecretCopyService(new PipelineSecretEvents(), pipelines, expiries, k8s,
+        var expiries = d.SecretExpiryService;
+        var services = new ServiceCollection().AddSingleton<IKubernetesClient>(k8s).AddSingleton(new KubernetesOptions(Ns)).BuildServiceProvider();
+        var pullSecrets = new PipelinePullSecretService(pipelines, d.ActivationService, d.Plans, services, NullLogger<PipelinePullSecretService>.Instance);
+        var service = new PipelineSecretCopyService(new PipelineSecretEvents(), pipelines, expiries, pullSecrets, k8s,
             new KubernetesOptions(Ns), log);
         return new Fixture(service, k8s, log, source, target!, expiries);
     }

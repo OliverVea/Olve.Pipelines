@@ -472,6 +472,7 @@ describe('bootstrap and teardown', () => {
       'secret/olve-pipelines-minio',
       'secret/sh.helm.release.v1.olve-pipelines.v1',
       'secret/olve-pipeline-0123456789abcdef0123456789abcdef',
+      'secret/olve-pipeline-0123456789abcdef0123456789abcdef-pull',
       'secret/olve-pipeline-not-a-pipeline-id',
       'secret/olve-urls-fedcba9876543210fedcba9876543210',
       'secret/olve-urls-fedcba9876543210fedcba9876543210-preflight',
@@ -506,7 +507,7 @@ describe('bootstrap and teardown', () => {
       'kubectl delete secret olve-pipelines-minio -n try --ignore-not-found',
       'kubectl delete jobs -l app=olve-pipelines,olve-role -n try --ignore-not-found',
       'kubectl get secrets -n try -o name',
-      'kubectl delete secret olve-pipeline-0123456789abcdef0123456789abcdef olve-urls-fedcba9876543210fedcba9876543210 olve-urls-fedcba9876543210fedcba9876543210-preflight olve-ci-00112233445566778899aabbccddeeff-urls olve-build-0123456789ab-abcdef012345-urls olve-map-0123456789abcdef0123456789abcdef-urls -n try --ignore-not-found',
+      'kubectl delete secret olve-pipeline-0123456789abcdef0123456789abcdef olve-pipeline-0123456789abcdef0123456789abcdef-pull olve-urls-fedcba9876543210fedcba9876543210 olve-urls-fedcba9876543210fedcba9876543210-preflight olve-ci-00112233445566778899aabbccddeeff-urls olve-build-0123456789ab-abcdef012345-urls olve-map-0123456789abcdef0123456789abcdef-urls -n try --ignore-not-found',
       'kubectl delete pvc olve-pipelines-garage-meta olve-pipelines-garage-data -n try --ignore-not-found',
     ]);
     expect(purged.stdout).toContain(

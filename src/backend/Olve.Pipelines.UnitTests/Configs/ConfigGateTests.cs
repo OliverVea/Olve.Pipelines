@@ -48,7 +48,7 @@ public class ConfigGateTests
         var secrets = new FakeSecretNames();
         var reconcile = new PipelineReconcileService(
             builds: null!, d.VersionService, d.ActivationService, d.Gate, secrets,
-            d.PipelineService, d.EntityVersions, d.SchedulingLock, NullLogger<PipelineReconcileService>.Instance);
+            d.PipelineService, d.EntityVersions, d.SchedulingLock, d.PullSecrets, NullLogger<PipelineReconcileService>.Instance);
         var config = new ConfigService(d.PipelineService, d.VersionService, d.ActivationService, d.ConfigSnapshots, d.Gate, secrets,
             d.Services, NullLogger<ConfigService>.Instance);
         return new World(d, p, reconcile, config, secrets);

@@ -39,7 +39,8 @@ public sealed class CiHarnessAttempt(CiAttempt attempt, CiAttemptService attempt
             return problems;
 
         return new HarnessLaunch(ConfigDelivery.WithConfig(input, unit.Step, run.Config), image, binaryKey, run.VersionStamp, unit.Step, stage.Cases,
-            unit.Cell, run.VersionNumber);
+            unit.Cell, run.VersionNumber)
+        { PullSecretName = PipelineSecrets.PullNameFor(run.PipelineId, plan.Manifest) };
     }
 
     public Task<IReadOnlyDictionary<string, string>?> CallbackUrlsAsync(CancellationToken ct) =>

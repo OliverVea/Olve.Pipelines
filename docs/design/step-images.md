@@ -1,7 +1,8 @@
 # Step images: a step runs in an image built earlier in the run
 
-Status: the server runs a step with `imageFrom` (§3–§6) and records each attempt's image (issue #205).
-Pull credentials (§7), showing the image (§8), the SDK's `fromInput` and `pl dev` (§9) are not built. The API change in [§8](#8-showing-the-image) needs
+Status: the server runs a step with `imageFrom` (§3–§6), records each attempt's image and builds a
+pipeline's pull Secret from `imagePull` (§7) (issue #205). Showing the image (§8), the SDK's
+`fromInput` and `imagePull`, and `pl dev` (§9) are not built. The API change in [§8](#8-showing-the-image) needs
 Oliver's approval of the spec diff alone before any code is built.
 
 Paths below are relative to `src/backend/Olve.Pipelines/` when they are C#, to `src/sdk/src/` when

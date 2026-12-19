@@ -142,7 +142,10 @@ public class ConfigService(
         if (gate.Recheck(pipelineId, setSecrets).TryPickProblems(out var recheckProblems, out var activated))
             logger.LogProblems(LogLevel.Warning, recheckProblems, "Could not re-check pending versions of pipeline '{PipelineId}'", pipelineId);
         else if (activated is not null)
+        {
+            await services.GetRequiredService<PipelinePullSecretService>().SyncAsync(pipelineId, ct);
             ReleaseHeldPush(services, pipelineId);
+        }
 
         ConfigCheckResponse? activeCheck = null;
         if (ActiveVersion(pipelineId) is { } nowActive && !gate.Check(nowActive, setSecrets).TryPickProblems(out _, out var c))

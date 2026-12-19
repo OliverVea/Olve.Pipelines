@@ -66,6 +66,8 @@ public static class ManifestIssueCodes
     public const string StepImageFromUnknown = "step-image-from-unknown";
     public const string StepImageFromType = "step-image-from-type";
     public const string StepImageFromHandler = "step-image-from-handler";
+    public const string ImagePullSecretUndeclared = "image-pull-secret-undeclared";
+    public const string ImagePullHostInvalid = "image-pull-host-invalid";
     public const string StepHashInvalid = "step-handler-hash-invalid";
     public const string CodeHashInvalid = "code-hash-invalid";
     public const string StepTimeoutInvalid = "step-timeout-invalid";

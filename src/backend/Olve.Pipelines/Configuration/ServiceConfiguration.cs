@@ -45,6 +45,7 @@ public static class ServiceConfiguration
         services.AddSingleton<PipelineSecretEvents>();
         services.AddTransient<PipelineSecretCopyService>();
         services.AddTransient<PipelineSecretService>();
+        services.AddSingleton<PipelinePullSecretService>();
         services.AddTransient<PipelineSecretExpiryService>();
         services.AddTransient<IPipelineSecretNames>(sp => sp.GetRequiredService<PipelineSecretService>());
         services.AddSingleton<IRunOnStartup, PipelineSecretEventRegistration>();

@@ -48,6 +48,17 @@ public class ManifestValidatorTests
     }
 
     [Test]
+    [Arguments("registry.ovea.pro")]
+    [Arguments("localhost:5000")]
+    [Arguments("ghcr.io")]
+    public async Task ImagePull_FromARegistryHost_WithDeclaredSecrets_IsValid(string host)
+    {
+        var report = ManifestValidator.Validate(Mutate(r => ImagePull(r, host, username: new JsonObject { ["secret"] = "GITHUB_TOKEN" })));
+
+        await Assert.That(report.Errors).IsEmpty();
+    }
+
+    [Test]
     public async Task AllProblems_AreReported_NotJustTheFirst()
     {
         var report = ManifestValidator.Validate(Mutate(r =>

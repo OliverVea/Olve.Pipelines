@@ -33,6 +33,16 @@ public sealed record Manifest(
 
     /// <summary>The checks run on pull requests (null when the manifest has no <c>ci</c>).</summary>
     public ManifestCi? Ci { get; init; }
+
+    /// <summary>Pull credentials per registry host, from the pipeline's secrets (null when the manifest has no <c>imagePull</c>).</summary>
+    public IReadOnlyDictionary<string, ImagePullCredential>? ImagePull { get; init; }
+}
+
+/// <summary>A registry login for pulling step images: a literal or secret username, and a secret password.</summary>
+/// <param name="Username">The literal username; null when <paramref name="UsernameSecret"/> names it.</param>
+public sealed record ImagePullCredential(string? Username, string? UsernameSecret, string PasswordSecret)
+{
+    public IEnumerable<string> Secrets => UsernameSecret is null ? [PasswordSecret] : [UsernameSecret, PasswordSecret];
 }
 
 /// <summary>CI: its input model, the secrets its steps may declare, and its stages. A step name in both the pipeline and CI is one step.</summary>

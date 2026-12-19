@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 
 /** Caddy, pinned by digest; only its binary goes into the site's image. */
 export const CADDY_IMAGE =
-  'caddy:2.11.9@sha256:4e2425f6009577e7c651010f16679c28f7d12df3e7b1914f941a7a3370746b3c';
+  'caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7';
 
 /** The port Caddy listens on in the image (non-root, so above 1024). */
 export const SITE_PORT = 8080;

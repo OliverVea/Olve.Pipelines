@@ -9,7 +9,7 @@
 # from Garage via a pre-signed GET. Both bases are pinned by digest so the build is reproducible.
 # See harness/README.md for the env contract and the pod template.
 
-FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS glibc
+FROM debian:trixie-slim@sha256:353279db7fe205451ab3aaf24621c31ce51c344b72fc8a1e9e8003dc03833747 AS glibc
 RUN mkdir -p /out/lib \
  && cp -L /lib64/ld-linux-x86-64.so.2 \
           /lib/x86_64-linux-gnu/libc.so.6 \
@@ -19,7 +19,7 @@ RUN mkdir -p /out/lib \
           /out/lib/ \
  && chmod 0755 /out/lib/*
 
-FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS zstd
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS zstd
 RUN apk add --no-cache zstd \
  && mkdir -p /out \
  && cp -L /usr/bin/zstd /usr/lib/libzstd.so.1 /lib/ld-musl-x86_64.so.1 /out/

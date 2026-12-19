@@ -37,7 +37,7 @@ public class DeployPollServiceTests
         }
 
         public static ReconcileReport Report() => new(
-            new PipelineVersion(Id.New<PipelineVersion>(), Id.New<Pipeline>(), 1, "{}", "sha256:x", "c", "k",
+            new PipelineVersion(Id.New<PipelineVersion>(), Id.New<Pipeline>(), 1, "sha256:x", "c", "k",
                 new Dictionary<string, int>(), new Dictionary<string, int>(), DateTimeOffset.UnixEpoch),
             Created: true, Warnings: ["[W] stages: unused output"], [], []);
     }

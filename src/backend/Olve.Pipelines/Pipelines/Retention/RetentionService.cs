@@ -80,9 +80,10 @@ public class RetentionService(
         var versions = sp.GetRequiredService<EntityStore<PipelineVersion>>().List();
         var activations = sp.GetRequiredService<AttachmentStore<Pipeline, PipelineActivation>>().GetAll();
         var names = pipelines.List().ToDictionary(p => p.Id, p => p.Name);
-        var policies = RetentionPolicies.Resolve(options, versions, activations, (pipelineId, issues) =>
-            logger.LogWarning("Retention: the manifest of pipeline '{PipelineName}' ('{PipelineId}') does not parse ({IssueCount} issues); using the instance thresholds",
-                names.GetValueOrDefault(pipelineId, "(unknown)"), pipelineId, issues.Count));
+        var plans = sp.GetRequiredService<RunPlanCache>();
+        var policies = RetentionPolicies.Resolve(options, versions, activations, v => plans.Get(v.Id).Map(p => p.Manifest), (pipelineId, problems) =>
+            logger.LogWarning("Retention: the manifest of pipeline '{PipelineName}' ('{PipelineId}') could not be read ({ProblemMessages}); using the instance thresholds",
+                names.GetValueOrDefault(pipelineId, "(unknown)"), pipelineId, string.Join("; ", problems.Select(p => p.FormattedMessage))));
         foreach (var (pipelineId, policy) in policies)
             logger.LogInformation("Retention policy of pipeline '{PipelineName}' ('{PipelineId}') from its definition: latest {KeepLatestRuns} kept, runs expire after {MinRunAgeDays} days, unused binaries after {BuildGraceDays} days",
                 names.GetValueOrDefault(pipelineId, "(unknown)"), pipelineId, policy.KeepLatestRuns, policy.MinRunAge.TotalDays, policy.BuildGrace.TotalDays);

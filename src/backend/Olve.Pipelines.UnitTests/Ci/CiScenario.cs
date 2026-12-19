@@ -318,7 +318,8 @@ internal sealed class CiScenario : IAsyncDisposable
     public const string MainSha = "1111111111111111111111111111111111111111";
     public const string BuiltSha = "2222222222222222222222222222222222222222";
 
-    public CiScenario(Action<JsonObject>? manifest = null)
+    /// <param name="manifestStorage">Where manifests are read from once not in memory; none keeps them all in memory.</param>
+    public CiScenario(Action<JsonObject>? manifest = null, Olve.Pipelines.Shared.Persistence.ISnapshotStore? manifestStorage = null)
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -332,6 +333,8 @@ internal sealed class CiScenario : IAsyncDisposable
         services.AddSingleton<ICiQueueGitHub>(QueueGitHub);
         services.AddSingleton(new StorageOptions("bucket", Mode: StorageMode.Ephemeral));
         services.AddPipelineServices();
+        if (manifestStorage is not null)
+            services.AddSingleton(manifestStorage);
         Provider = services.BuildServiceProvider();
         foreach (var startup in Provider.GetServices<IRunOnStartup>().Where(s => s is PipelineEventRegistration or PipelineVersionEventRegistration
                      or RunEventRegistration or PullRequestEventRegistration or CiEventRegistration))

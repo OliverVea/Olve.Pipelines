@@ -160,7 +160,9 @@ public class RunStartService(
     private Result<(int? Snapshot, string? Config)> PinConfig(Id<Pipeline> pipelineId, PipelineActivation.Active active)
     {
         // An unparseable manifest fails the run in the scheduler, with the reason.
-        if (plans.Get(active.VersionId).TryPickProblems(out _, out var plan) || plan.Manifest.Config.Count == 0)
+        if (plans.Get(active.VersionId).TryPickProblems(out var planProblems, out var plan))
+            return planProblems.Any(p => p.IsRetryable) ? Result.Failure<(int?, string?)>(planProblems) : (null, null);
+        if (plan.Manifest.Config.Count == 0)
             return (null, null);
 
         configSnapshots.TryGetLatest(pipelineId, out var snapshot);

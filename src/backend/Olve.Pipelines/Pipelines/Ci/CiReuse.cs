@@ -15,7 +15,7 @@ public class CiReuseService(CiRunService runs, CiAttemptService attempts, CiPlan
             return null;
         foreach (var other in runs.ListByPipeline(run.PipelineId).Where(r => r.Tree == run.Tree && r.Id != run.Id && !r.IsClose).OrderByDescending(r => r.Number))
         {
-            if (plans.Get(other).TryPickProblems(out _, out var plan) || plan.Manifest.CodeHash != codeHash)
+            if (plans.CodeHash(other) != codeHash)
                 continue;
             if (attempts.TryGetLatestSucceeded(other.Id, unitName, out var succeeded) && attempts.Origin(succeeded) is { } origin)
                 return origin;

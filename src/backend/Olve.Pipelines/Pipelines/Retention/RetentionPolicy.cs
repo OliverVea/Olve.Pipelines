@@ -1,4 +1,3 @@
-using System.Text;
 using Olve.Pipelines.Pipelines.Manifests;
 using Olve.Pipelines.Pipelines.Versions;
 
@@ -24,7 +23,8 @@ public static class RetentionPolicies
         RetentionOptions options,
         IReadOnlyList<PipelineVersion> versions,
         IReadOnlyDictionary<Id<Pipeline>, PipelineActivation> activations,
-        Action<Id<Pipeline>, IReadOnlyList<ManifestIssue>>? onUnparsable = null)
+        Func<PipelineVersion, Result<Manifest>> manifestOf,
+        Action<Id<Pipeline>, IReadOnlyList<ResultProblem>>? onUnparsable = null)
     {
         var byId = versions.ToDictionary(v => v.Id);
         var fallback = RetentionPolicy.Of(options);
@@ -38,9 +38,9 @@ public static class RetentionPolicies
                 _ => default,
             };
             if (!byId.TryGetValue(versionId, out var version)) continue;
-            if (!ManifestParser.TryParse(Encoding.UTF8.GetBytes(version.Manifest), out var manifest, out var issues))
+            if (manifestOf(version).TryPickProblems(out var problems, out var manifest))
             {
-                onUnparsable?.Invoke(pipelineId, issues);
+                onUnparsable?.Invoke(pipelineId, [.. problems]);
                 continue;
             }
             if (manifest.Retention is { } retention)

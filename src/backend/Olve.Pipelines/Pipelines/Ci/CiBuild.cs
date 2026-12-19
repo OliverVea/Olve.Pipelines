@@ -26,8 +26,11 @@ public enum CiBuildStatus
 /// commit's build (<see cref="StorageLayout.BuildBinaryKey"/>): a build is a function of the commit, so the key is
 /// safe to share. It never becomes a <c>PipelineVersion</c>.
 /// </summary>
-/// <param name="Manifest">The manifest it described, once it succeeded.</param>
+/// <param name="ManifestHash">The hash of the manifest it described (canonical, as a version's), once it succeeded; the
+/// manifest itself is in <see cref="ManifestStore"/>.</param>
 /// <param name="Problems">Why it can't be used, once it failed.</param>
+/// <param name="CodeHash">The manifest's <c>codeHash</c>.</param>
+/// <param name="Manifest">The manifest inline: read from an older object only, and moved to <see cref="ManifestStore"/> on load.</param>
 public sealed record CiBuild(
     Id<CiBuild> Id,
     Id<Pipeline> PipelineId,
@@ -35,8 +38,10 @@ public sealed record CiBuild(
     CiBuildStatus Status,
     DateTimeOffset CreatedAt,
     DateTimeOffset? FinishedAt = null,
-    string? Manifest = null,
-    IReadOnlyList<string>? Problems = null) : IHasId<Id<CiBuild>>
+    string? ManifestHash = null,
+    IReadOnlyList<string>? Problems = null,
+    string? CodeHash = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Manifest = null) : IHasId<Id<CiBuild>>
 {
     public const string JobPrefix = "olve-ci-build-";
 
@@ -75,7 +80,7 @@ public class KubernetesCiDefinitionBuilder(BuildJobRunner runner) : ICiDefinitio
 }
 
 /// <summary>CI builds by (pipeline, commit). Singleton: owns the index.</summary>
-public class CiBuildService(EntityStore<CiBuild> store, IdProvider idProvider, TimeProvider timeProvider)
+public class CiBuildService(EntityStore<CiBuild> store, ManifestStore manifests, IdProvider idProvider, TimeProvider timeProvider)
 {
     private readonly EntityStoreUniqueIndex<CiBuild, Id<CiBuild>, (Id<Pipeline>, string)> _byCommit =
         store.CreateUniqueIndex<CiBuild, Id<CiBuild>, (Id<Pipeline>, string)>(b => (b.PipelineId, b.CommitSha));
@@ -95,17 +100,45 @@ public class CiBuildService(EntityStore<CiBuild> store, IdProvider idProvider, T
         return build;
     }
 
+    /// <summary>Settles a build: failed with <paramref name="problems"/>, or succeeded with <paramref name="manifest"/>, which must parse.</summary>
     public CiBuild Finish(CiBuild build, string? manifest, IReadOnlyList<string>? problems)
     {
+        var stored = problems is { Count: > 0 } || manifest is null ? null : Store(manifest);
+        if (stored is null && problems is not { Count: > 0 })
+            problems = [manifest is null ? "The build printed no manifest." : "The build's manifest does not parse."];
         var finished = build with
         {
-            Status = problems is { Count: > 0 } ? CiBuildStatus.Failed : CiBuildStatus.Succeeded,
+            Status = stored is null ? CiBuildStatus.Failed : CiBuildStatus.Succeeded,
             FinishedAt = timeProvider.GetUtcNow(),
-            Manifest = problems is { Count: > 0 } ? null : manifest,
-            Problems = problems is { Count: > 0 } ? problems : null,
+            ManifestHash = stored?.Hash,
+            CodeHash = stored?.CodeHash,
+            Problems = stored is null ? problems : null,
+            Manifest = null,
         };
         store.Set(finished);
         return finished;
+    }
+
+    /// <summary>A build from an older object, with its manifest inline: the manifest goes to the store.</summary>
+    public static CiBuild MoveManifest(CiBuild build, ManifestStore manifests)
+    {
+        if (build.Manifest is not { } text)
+            return build;
+        var stored = Store(manifests, text);
+        return build with { ManifestHash = stored?.Hash, CodeHash = stored?.CodeHash, Manifest = null };
+    }
+
+    private (string Hash, string? CodeHash)? Store(string manifest) => Store(manifests, manifest);
+
+    /// <summary>The manifest in canonical form under its hash, as reconcile stores a version's, so the two share one object.</summary>
+    private static (string Hash, string? CodeHash)? Store(ManifestStore manifests, string manifest)
+    {
+        if (ManifestParser.Parse(manifest).TryPickProblems(out _, out var parsed))
+            return null;
+        var canonical = ManifestWriter.ToCanonicalJson(parsed);
+        var hash = CanonicalJson.HashText(canonical);
+        manifests.Put(hash, canonical);
+        return (hash, parsed.CodeHash);
     }
 
     public void Forget(Id<Pipeline> pipelineId, string commitSha)
@@ -248,6 +281,14 @@ public class CiDefinitionService(
                 continue;
             }
 
+            if (plans.Manifest(build).TryPickProblems(out var unread) && unread.Any(p => p.IsRetryable))
+            {
+                logger.LogProblems(LogLevel.Warning, unread, "CI run #{RunNumber} of pipeline '{PipelineId}' waits: its definition's manifest could not be read",
+                    run.Number, run.PipelineId);
+                SettleLater(build);
+                break;
+            }
+
             if (run.IsQueue && !plans.Manifest(build).TryPickProblems(out _, out var batchManifest) && batchManifest.Ci is null)
             {
                 // A batch whose definition drops CI has nothing to check: it lands once built and described.
@@ -285,6 +326,10 @@ public class CiDefinitionService(
             sp.GetRequiredService<CiScheduler>().Advance(run.Id);
         }
     });
+
+    private void SettleLater(CiBuild build) =>
+        _ = Task.Delay(ManifestStore.RetryAfter, sp.GetRequiredService<TimeProvider>(), _stopping.Token)
+            .ContinueWith(t => { if (!t.IsCanceled) Settle(build); }, TaskScheduler.Default);
 
     private List<CiRun> WaitingRuns(Id<Pipeline> pipelineId, string commitSha) =>
         [.. runs.ListByPipeline(pipelineId).Where(r => r is { Status: RunStatus.Running, Building: true } && r.TestedSha == commitSha)];

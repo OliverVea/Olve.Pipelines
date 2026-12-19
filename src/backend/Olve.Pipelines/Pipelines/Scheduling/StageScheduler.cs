@@ -82,6 +82,14 @@ public class StageScheduler(
 
         if (plans.ForRun(run).TryPickProblems(out var planProblems, out var plan))
         {
+            if (planProblems.Any(p => p.IsRetryable))
+            {
+                logger.LogProblems(LogLevel.Warning, planProblems,
+                    "Run #{RunNumber} ('{RunId}') of pipeline '{PipelineId}' waits: the manifest of its version {VersionNumber} could not be read",
+                    run.Number, run.Id, run.PipelineId, run.VersionNumber);
+                return;
+            }
+
             logger.LogProblems(LogLevel.Error, planProblems,
                 "Run #{RunNumber} ('{RunId}') of pipeline '{PipelineId}' cannot be scheduled: its version {VersionNumber} has no usable manifest; failing the run",
                 run.Number, run.Id, run.PipelineId, run.VersionNumber);

@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Olve.Pipelines.Configuration;
+using Olve.Pipelines.Pipelines.Manifests;
 using Olve.Pipelines.Shared.Persistence;
 
 namespace Olve.Pipelines.Pipelines.Ci;
@@ -40,6 +41,7 @@ public class CiPersistenceService(
     EntityStore<CiRun> runs,
     EntityStore<CiAttempt> attempts,
     EntityStore<CiBuild> builds,
+    ManifestStore manifests,
     StorageOptions storageOptions,
     IPersistenceReadiness readiness,
     ILogger<CiPersistenceService> logger,
@@ -62,7 +64,7 @@ public class CiPersistenceService(
     private readonly ConcurrentDictionary<Id<CiRun>, bool> _dirtyRuns = new();
     private readonly ConcurrentDictionary<Id<CiRun>, CiRunKey> _deletedRuns = new();
     private readonly ConcurrentDictionary<Id<CiBuild>, bool> _dirtyBuilds = new();
-    private readonly ConcurrentDictionary<Id<CiBuild>, CiBuildKey> _deletedBuilds = new();
+    private readonly ConcurrentDictionary<Id<CiBuild>, (CiBuildKey Key, string? ManifestHash)> _deletedBuilds = new();
     private CoalescingFlush? _saves;
 
     public async Task StartingAsync(CancellationToken cancellationToken)
@@ -129,10 +131,14 @@ public class CiPersistenceService(
             foreach (var pull in snapshot?.Pulls ?? [])
                 pulls.Set(pull);
             foreach (var build in storedBuilds)
-                builds.Set(build);
+            {
+                builds.Set(CiBuildService.MoveManifest(build, manifests));
+                if (build.Manifest is not null)
+                    _dirtyBuilds[build.Id] = true;
+            }
             foreach (var build in snapshot?.Builds ?? [])
             {
-                builds.Set(build);
+                builds.Set(CiBuildService.MoveManifest(build, manifests));
                 _dirtyBuilds[build.Id] = true;
             }
             foreach (var entry in snapshot?.Queue ?? [])
@@ -154,7 +160,7 @@ public class CiPersistenceService(
         }
 
         _loaded = true;
-        if (snapshot is null || snapshot.Builds is { Length: > 0 })
+        if (snapshot is null || snapshot.Builds is { Length: > 0 } || !_dirtyBuilds.IsEmpty)
             await SaveAsync(cancellationToken);
         readiness.MarkReady(ReadinessKey);
         logger.LogInformation("Loaded CI state: {Pulls} pull requests, {Runs} CI runs", snapshot?.Pulls.Length ?? 0, documents.Length);
@@ -223,7 +229,7 @@ public class CiPersistenceService(
     {
         if (_loading || !_loaded) return;
         _dirtyBuilds.TryRemove(build.Id, out _);
-        _deletedBuilds[build.Id] = new CiBuildKey(build.PipelineId, build.CommitSha);
+        _deletedBuilds[build.Id] = (new CiBuildKey(build.PipelineId, build.CommitSha), build.ManifestHash);
         _dirty = true;
     }
 
@@ -270,6 +276,8 @@ public class CiPersistenceService(
                     continue;
                 try
                 {
+                    if (build.ManifestHash is { } hash)
+                        await manifests.PersistAsync(hash, cancellationToken);
                     await store.WriteAsync(StorageLayout.CiBuildStateKey(build.PipelineId, build.CommitSha),
                         JsonSerializer.SerializeToUtf8Bytes(build, CiPersistenceJsonContext.Default.CiBuild), cancellationToken);
                 }
@@ -298,10 +306,14 @@ public class CiPersistenceService(
             }
 
             // A rebuilt commit's new build shares the old one's key.
-            foreach (var (buildId, key) in _deletedBuilds)
+            foreach (var (buildId, (key, manifestHash)) in _deletedBuilds)
             {
-                if (_deletedBuilds.TryRemove(buildId, out _) && !builds.List().Any(b => b.PipelineId == key.PipelineId && b.CommitSha == key.CommitSha))
+                if (!_deletedBuilds.TryRemove(buildId, out _))
+                    continue;
+                if (!builds.List().Any(b => b.PipelineId == key.PipelineId && b.CommitSha == key.CommitSha))
                     await store.DeleteAsync(StorageLayout.CiBuildStateKey(key.PipelineId, key.CommitSha), cancellationToken);
+                if (manifestHash is not null)
+                    await manifests.DeleteIfUnusedAsync(manifestHash, cancellationToken);
             }
 
             return true;

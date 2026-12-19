@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using Olve.Pipelines.Jobs;
+using Olve.Pipelines.Pipelines.Manifests;
 using Olve.Pipelines.Shared;
 
 namespace Olve.Pipelines.Pipelines.Versions;
@@ -12,6 +13,7 @@ public class PipelineVersionService(
     EntityStore<PipelineVersion> store,
     EntityStore<Pipeline> pipelines,
     PipelineNumberingService numbering,
+    ManifestStore manifests,
     IdProvider idProvider,
     TimeProvider timeProvider)
 {
@@ -22,6 +24,7 @@ public class PipelineVersionService(
     /// Adds the next version of a pipeline. The hash and entity version maps are computed by the
     /// manifest layer; this only validates shape and allocates the number. <paramref name="binaryKey"/> is
     /// where reconcile's build Job stored the compiled harness (default: <see cref="StorageLayout.VersionBinaryKey"/>).
+    /// The manifest goes to <see cref="ManifestStore"/> under <paramref name="manifestHash"/>.
     /// Never deduplicates — callers compare <see cref="PipelineVersion.ManifestHash"/> with
     /// <see cref="TryGetLatest"/> first.
     /// </summary>
@@ -43,18 +46,19 @@ public class PipelineVersionService(
 
         lock (_createGate)
         {
+            manifests.Put(manifestHash, manifest);
             var number = numbering.AllocateVersionNumber(pipelineId, MaxNumber(pipelineId));
             var version = new PipelineVersion(
                 idProvider.Create<PipelineVersion>(),
                 pipelineId,
                 number,
-                manifest,
                 manifestHash,
                 commitSha,
                 binaryKey ?? StorageLayout.VersionBinaryKey(pipelineId, number),
                 new Dictionary<string, int>(stepVersions, StringComparer.Ordinal),
                 new Dictionary<string, int>(modelVersions, StringComparer.Ordinal),
-                timeProvider.GetUtcNow());
+                timeProvider.GetUtcNow(),
+                ManifestStore.CodeHashOf(manifest));
             store.Set(version);
             return version;
         }

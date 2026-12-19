@@ -80,6 +80,7 @@ public class RetentionServiceTests
             return d.RunService;
         });
         services.AddSingleton(d.SchedulingLock);
+        services.AddSingleton(d.Plans);
         services.AddSingleton<IRetentionObjectStore>(objects);
         if (inventory is not null)
         {

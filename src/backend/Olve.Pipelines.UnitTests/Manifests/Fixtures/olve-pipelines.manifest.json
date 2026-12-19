@@ -1,0 +1,3974 @@
+{
+  "apiVersion": "2.0",
+  "ci": {
+    "description": "Builds and tests a pull request like a deploy does, and publishes nothing.",
+    "input": "CiInput",
+    "secrets": [
+      "GITHUB_TOKEN"
+    ],
+    "stages": [
+      {
+        "steps": [
+          {
+            "config": {
+              "apiUrl": {
+                "$config": "source.apiUrl"
+              },
+              "token": "GITHUB_TOKEN"
+            },
+            "configEntries": [
+              "source"
+            ],
+            "description": "Fetches the pushed commit from GitHub.",
+            "image": "alpine:3.25",
+            "input": {
+              "repo": {
+                "ref": "input.repo"
+              },
+              "sha": {
+                "ref": "input.sha"
+              }
+            },
+            "inputTypes": {
+              "repo": {
+                "schema": {
+                  "output": {
+                    "pattern": "^[\\w.-]+\\/[\\w.-]+$",
+                    "type": "string"
+                  }
+                }
+              },
+              "sha": {
+                "schema": {
+                  "output": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "kind": "gitHubSource",
+            "name": "source",
+            "output": "Source",
+            "secrets": [
+              "GITHUB_TOKEN"
+            ]
+          }
+        ]
+      },
+      {
+        "steps": [
+          {
+            "config": {},
+            "description": "Compiles the API contract (src/spec/): the OpenAPI document, the server's generated C#, the TypeScript client and the API reference page, for the build steps.",
+            "image": "oven/bun:1.4.5-slim",
+            "input": {
+              "source": {
+                "ref": "source"
+              }
+            },
+            "inputTypes": {
+              "source": {
+                "model": "Source",
+                "optional": false
+              }
+            },
+            "kind": "custom",
+            "name": "spec",
+            "output": "SpecBuild",
+            "secrets": [],
+            "timeoutSeconds": 600
+          }
+        ]
+      },
+      {
+        "steps": [
+          {
+            "config": {},
+            "configEntries": [
+              "build"
+            ],
+            "description": "Publishes the server (API and docs) as Native AOT or JIT, per build.runtime, as an image layer.",
+            "image": "mcr.microsoft.com/dotnet/sdk:11.0.101-resolute-aot",
+            "input": {
+              "source": {
+                "ref": "source"
+              },
+              "spec": {
+                "ref": "spec"
+              }
+            },
+            "inputTypes": {
+              "source": {
+                "model": "Source",
+                "optional": false
+              },
+              "spec": {
+                "model": "SpecBuild",
+                "optional": false
+              }
+            },
+            "kind": "custom",
+            "name": "compile-server",
+            "output": "ServerBuild",
+            "secrets": [],
+            "timeoutSeconds": 1800
+          },
+          {
+            "config": {},
+            "description": "Lints and tests the frontend, checks its formatting and builds it as an image layer.",
+            "image": "node:24-trixie-slim",
+            "input": {
+              "source": {
+                "ref": "source"
+              },
+              "spec": {
+                "ref": "spec"
+              }
+            },
+            "inputTypes": {
+              "source": {
+                "model": "Source",
+                "optional": false
+              },
+              "spec": {
+                "model": "SpecBuild",
+                "optional": false
+              }
+            },
+            "kind": "custom",
+            "name": "build-frontend",
+            "output": "FrontendBuild",
+            "secrets": [],
+            "timeoutSeconds": 900
+          },
+          {
+            "config": {},
+            "description": "Checks the C# formatting and runs the .NET unit tests.",
+            "image": "mcr.microsoft.com/dotnet/sdk:11.0.101-resolute",
+            "input": {
+              "source": {
+                "ref": "source"
+              },
+              "spec": {
+                "ref": "spec"
+              }
+            },
+            "inputTypes": {
+              "source": {
+                "model": "Source",
+                "optional": false
+              },
+              "spec": {
+                "model": "SpecBuild",
+                "optional": false
+              }
+            },
+            "kind": "custom",
+            "name": "test",
+            "output": null,
+            "secrets": [],
+            "timeoutSeconds": 1800
+          },
+          {
+            "config": {},
+            "description": "Checks src/sdk/ (tsc, compile-fail cases, bun test), runs the pipeline and deployer tests, and packs the SDK.",
+            "image": "oven/bun:1.4.5-slim",
+            "input": {
+              "source": {
+                "ref": "source"
+              }
+            },
+            "inputTypes": {
+              "source": {
+                "model": "Source",
+                "optional": false
+              }
+            },
+            "kind": "custom",
+            "name": "build-sdk",
+            "output": "SdkPackage",
+            "secrets": [],
+            "timeoutSeconds": 1200
+          },
+          {
+            "config": {},
+            "description": "Checks src/cli/: prettier, tsc and bun test.",
+            "image": "oven/bun:1.4.5-slim",
+            "input": {
+              "source": {
+                "ref": "source"
+              },
+              "spec": {
+                "ref": "spec"
+              }
+            },
+            "inputTypes": {
+              "source": {
+                "model": "Source",
+                "optional": false
+              },
+              "spec": {
+                "model": "SpecBuild",
+                "optional": false
+              }
+            },
+            "kind": "custom",
+            "name": "check-cli",
+            "output": null,
+            "secrets": [],
+            "timeoutSeconds": 900
+          },
+          {
+            "config": {},
+            "description": "Compiles pl and olve for one platform.",
+            "image": "oven/bun:1.4.5-slim",
+            "input": {
+              "source": {
+                "ref": "source"
+              },
+              "spec": {
+                "ref": "spec"
+              }
+            },
+            "inputTypes": {
+              "source": {
+                "model": "Source",
+                "optional": false
+              },
+              "spec": {
+                "model": "SpecBuild",
+                "optional": false
+              }
+            },
+            "kind": "custom",
+            "matrix": {
+              "axes": [
+                {
+                  "name": "os",
+                  "values": [
+                    "linux",
+                    "windows"
+                  ]
+                },
+                {
+                  "name": "arch",
+                  "values": [
+                    "x64"
+                  ]
+                }
+              ],
+              "failure": {
+                "kind": "keepRunning"
+              }
+            },
+            "name": "build-cli",
+            "output": "CliBinary",
+            "secrets": [],
+            "timeoutSeconds": 900
+          }
+        ]
+      }
+    ]
+  },
+  "codeHash": "sha256:069749d96644e45a104467ddc825ebd16ef0a78cd1afffb37b6c2a07591939f3",
+  "config": [
+    {
+      "description": "How users authenticate to the deployed instance.",
+      "name": "auth",
+      "required": true,
+      "schema": {
+        "oneOf": [
+          {
+            "properties": {
+              "mode": {
+                "const": "none",
+                "description": "Every endpoint is anonymous. Only for local or trusted-network instances.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "mode"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "allow": {
+                "default": {},
+                "description": "Who may use the instance; dex mode needs at least one entry.",
+                "properties": {
+                  "emails": {
+                    "default": [],
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "orgs": {
+                    "default": [],
+                    "description": "GitHub orgs or org:team, matched against the groups claim.",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "users": {
+                    "default": [],
+                    "description": "GitHub logins, matched against Dex's preferred_username claim.",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "type": "object"
+              },
+              "clientId": {
+                "default": "olve-pipelines",
+                "type": "string"
+              },
+              "frontendClientId": {
+                "type": "string"
+              },
+              "issuer": {
+                "format": "uri",
+                "type": "string"
+              },
+              "mode": {
+                "const": "dex",
+                "type": "string"
+              }
+            },
+            "required": [
+              "mode",
+              "issuer"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    {
+      "description": "How the server is compiled.",
+      "name": "build",
+      "required": false,
+      "schema": {
+        "default": {},
+        "properties": {
+          "runtime": {
+            "default": "aot",
+            "description": "aot: Native AOT on runtime-deps (fastest start, least memory, minutes to compile). jit: framework-dependent on the ASP.NET image (compiles in seconds, starts in about a second).",
+            "enum": [
+              "aot",
+              "jit"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    },
+    {
+      "description": "Whose pull requests get CI on the deployed instances.",
+      "name": "ci",
+      "required": true,
+      "schema": {
+        "properties": {
+          "authors": {
+            "default": [],
+            "description": "GitHub logins; a pull request by anyone else gets no CI. Empty: no one; \"*\": every author (never forks).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      }
+    },
+    {
+      "description": "Where releases go: images, the npm package and the pl CLI.",
+      "name": "publish",
+      "required": true,
+      "schema": {
+        "properties": {
+          "cli": {
+            "default": {},
+            "properties": {
+              "enabled": {
+                "default": true,
+                "description": "Serve the pl built by this run at /download.",
+                "type": "boolean"
+              },
+              "github": {
+                "default": {},
+                "properties": {
+                  "enabled": {
+                    "default": false,
+                    "description": "Promote creates a GitHub release in the source repo, with pl attached (needs GHCR_TOKEN with the repo scope).",
+                    "type": "boolean"
+                  },
+                  "prerelease": {
+                    "default": false,
+                    "description": "Mark releases as prereleases; GitHub's latest release then doesn't move.",
+                    "type": "boolean"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "type": "object"
+          },
+          "harness": {
+            "properties": {
+              "auth": {
+                "properties": {
+                  "password": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "secret": {
+                            "const": "GHCR_TOKEN",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "secret"
+                        ],
+                        "type": "object",
+                        "x-olve-kind": "secretRef"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "secret": {
+                            "const": "REGISTRY_PASSWORD",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "secret"
+                        ],
+                        "type": "object",
+                        "x-olve-kind": "secretRef"
+                      }
+                    ]
+                  },
+                  "username": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "username",
+                  "password"
+                ],
+                "type": "object"
+              },
+              "insecure": {
+                "default": false,
+                "description": "The registry speaks plain HTTP.",
+                "type": "boolean"
+              },
+              "push": {
+                "default": true,
+                "description": "false: the deployed server uses its built-in harness image.",
+                "type": "boolean"
+              },
+              "registryMap": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Pull-through caches for the harness image's base images (registry → mirror prefix); unset = none.",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "release": {
+                "default": [],
+                "description": "Public repositories the verified image is copied to: its build tag and the prerelease tag when published, the release tag when promoted.",
+                "items": {
+                  "properties": {
+                    "auth": {
+                      "properties": {
+                        "password": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "secret": {
+                                  "const": "GHCR_TOKEN",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "secret"
+                              ],
+                              "type": "object",
+                              "x-olve-kind": "secretRef"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "secret": {
+                                  "const": "REGISTRY_PASSWORD",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "secret"
+                              ],
+                              "type": "object",
+                              "x-olve-kind": "secretRef"
+                            }
+                          ]
+                        },
+                        "username": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "username",
+                        "password"
+                      ],
+                      "type": "object"
+                    },
+                    "insecure": {
+                      "default": false,
+                      "description": "The registry speaks plain HTTP.",
+                      "type": "boolean"
+                    },
+                    "repository": {
+                      "description": "Registry repository, e.g. ghcr.io/you/olve-pipelines.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "repository"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "repository": {
+                "description": "Registry repository, e.g. ghcr.io/you/olve-pipelines.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "repository"
+            ],
+            "type": "object"
+          },
+          "imageTags": {
+            "default": {},
+            "properties": {
+              "prerelease": {
+                "default": "next",
+                "type": "string"
+              },
+              "release": {
+                "default": "latest",
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "npm": {
+            "default": {},
+            "properties": {
+              "enabled": {
+                "default": false,
+                "type": "boolean"
+              },
+              "prereleaseTag": {
+                "default": "next",
+                "type": "string"
+              },
+              "releaseTag": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                ],
+                "default": "latest",
+                "description": "The dist-tag (or tags) promote moves to the released SDK version."
+              }
+            },
+            "type": "object"
+          },
+          "server": {
+            "properties": {
+              "auth": {
+                "properties": {
+                  "password": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "secret": {
+                            "const": "GHCR_TOKEN",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "secret"
+                        ],
+                        "type": "object",
+                        "x-olve-kind": "secretRef"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "secret": {
+                            "const": "REGISTRY_PASSWORD",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "secret"
+                        ],
+                        "type": "object",
+                        "x-olve-kind": "secretRef"
+                      }
+                    ]
+                  },
+                  "username": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "username",
+                  "password"
+                ],
+                "type": "object"
+              },
+              "insecure": {
+                "default": false,
+                "description": "The registry speaks plain HTTP.",
+                "type": "boolean"
+              },
+              "registryMap": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Pull-through caches for the base image (registry → mirror prefix); unset = none.",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "release": {
+                "default": [],
+                "description": "Public repositories the verified image is copied to: its build tag and the prerelease tag when published, the release tag when promoted.",
+                "items": {
+                  "properties": {
+                    "auth": {
+                      "properties": {
+                        "password": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "secret": {
+                                  "const": "GHCR_TOKEN",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "secret"
+                              ],
+                              "type": "object",
+                              "x-olve-kind": "secretRef"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "secret": {
+                                  "const": "REGISTRY_PASSWORD",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "secret"
+                              ],
+                              "type": "object",
+                              "x-olve-kind": "secretRef"
+                            }
+                          ]
+                        },
+                        "username": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "username",
+                        "password"
+                      ],
+                      "type": "object"
+                    },
+                    "insecure": {
+                      "default": false,
+                      "description": "The registry speaks plain HTTP.",
+                      "type": "boolean"
+                    },
+                    "repository": {
+                      "description": "Registry repository, e.g. ghcr.io/you/olve-pipelines.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "repository"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "repository": {
+                "description": "Registry repository, e.g. ghcr.io/you/olve-pipelines.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "repository"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "server",
+          "harness"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "description": "Where the source tarball is fetched from.",
+      "name": "source",
+      "required": false,
+      "schema": {
+        "default": {},
+        "properties": {
+          "apiUrl": {
+            "default": "https://api.github.com",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    },
+    {
+      "description": "Where beta and prod are deployed, and how: inCluster, ssh or compose; beta may be none.",
+      "name": "target",
+      "required": true,
+      "schema": {
+        "properties": {
+          "beta": {
+            "oneOf": [
+              {
+                "properties": {
+                  "auth": {
+                    "description": "Replaces `auth` for this target.",
+                    "oneOf": [
+                      {
+                        "properties": {
+                          "mode": {
+                            "const": "none",
+                            "description": "Every endpoint is anonymous. Only for local or trusted-network instances.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "mode"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "allow": {
+                            "default": {},
+                            "description": "Who may use the instance; dex mode needs at least one entry.",
+                            "properties": {
+                              "emails": {
+                                "default": [],
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "orgs": {
+                                "default": [],
+                                "description": "GitHub orgs or org:team, matched against the groups claim.",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "users": {
+                                "default": [],
+                                "description": "GitHub logins, matched against Dex's preferred_username claim.",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "clientId": {
+                            "default": "olve-pipelines",
+                            "type": "string"
+                          },
+                          "frontendClientId": {
+                            "type": "string"
+                          },
+                          "issuer": {
+                            "format": "uri",
+                            "type": "string"
+                          },
+                          "mode": {
+                            "const": "dex",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "mode",
+                          "issuer"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "kind": {
+                    "const": "inCluster",
+                    "description": "helm runs in the step pod against its own cluster (needs the instance's step ServiceAccount).",
+                    "type": "string"
+                  },
+                  "link": {
+                    "description": "Public URL of what the target serves (a site, an API); the deploy step links to it.",
+                    "type": "string"
+                  },
+                  "namespace": {
+                    "default": "olve-pipelines-beta",
+                    "description": "Namespace the release is installed into.",
+                    "type": "string"
+                  },
+                  "release": {
+                    "default": "olve-pipelines",
+                    "description": "Helm release name.",
+                    "type": "string"
+                  },
+                  "set": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "default": {},
+                    "description": "Extra --set flags.",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
+                  "telemetry": {
+                    "description": "Replaces `telemetry` for this target.",
+                    "oneOf": [
+                      {
+                        "properties": {
+                          "exporter": {
+                            "const": "none",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "exporter"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "endpoint": {
+                            "format": "uri",
+                            "type": "string"
+                          },
+                          "exporter": {
+                            "const": "otlp",
+                            "type": "string"
+                          },
+                          "headers": {
+                            "description": "A Secret in the target namespace holding OTLP headers (\"k1=v1,k2=v2\"), e.g. a backend's API key.",
+                            "properties": {
+                              "kubernetesSecret": {
+                                "properties": {
+                                  "key": {
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "name",
+                                  "key"
+                                ],
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "kubernetesSecret"
+                            ],
+                            "type": "object"
+                          },
+                          "protocol": {
+                            "default": "http",
+                            "enum": [
+                              "http",
+                              "grpc"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "exporter",
+                          "endpoint"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "url": {
+                    "description": "Base URL step pods reach the release at (health checks, smoke tests); default http://<release>.<namespace>.svc.cluster.local.",
+                    "type": "string"
+                  },
+                  "values": {
+                    "default": [],
+                    "description": "Values files, relative to the chart directory (-f, in order).",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "auth": {
+                    "description": "Replaces `auth` for this target.",
+                    "oneOf": [
+                      {
+                        "properties": {
+                          "mode": {
+                            "const": "none",
+                            "description": "Every endpoint is anonymous. Only for local or trusted-network instances.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "mode"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "allow": {
+                            "default": {},
+                            "description": "Who may use the instance; dex mode needs at least one entry.",
+                            "properties": {
+                              "emails": {
+                                "default": [],
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "orgs": {
+                                "default": [],
+                                "description": "GitHub orgs or org:team, matched against the groups claim.",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "users": {
+                                "default": [],
+                                "description": "GitHub logins, matched against Dex's preferred_username claim.",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "clientId": {
+                            "default": "olve-pipelines",
+                            "type": "string"
+                          },
+                          "frontendClientId": {
+                            "type": "string"
+                          },
+                          "issuer": {
+                            "format": "uri",
+                            "type": "string"
+                          },
+                          "mode": {
+                            "const": "dex",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "mode",
+                          "issuer"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "host": {
+                    "description": "user@host",
+                    "type": "string"
+                  },
+                  "hostKey": {
+                    "anyOf": [
+                      {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      {
+                        "const": false,
+                        "type": "boolean"
+                      }
+                    ],
+                    "description": "The host's public key, as `ssh-keyscan <host>` prints it (one line per key type; the host name column may be left out). false connects without verifying the host."
+                  },
+                  "kind": {
+                    "const": "ssh",
+                    "description": "helm runs on a k3s host over SSH.",
+                    "type": "string"
+                  },
+                  "link": {
+                    "description": "Public URL of what the target serves (a site, an API); the deploy step links to it.",
+                    "type": "string"
+                  },
+                  "namespace": {
+                    "default": "olve-pipelines-beta",
+                    "description": "Namespace the release is installed into.",
+                    "type": "string"
+                  },
+                  "release": {
+                    "default": "olve-pipelines",
+                    "description": "Helm release name.",
+                    "type": "string"
+                  },
+                  "set": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "default": {},
+                    "description": "Extra --set flags.",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
+                  "telemetry": {
+                    "description": "Replaces `telemetry` for this target.",
+                    "oneOf": [
+                      {
+                        "properties": {
+                          "exporter": {
+                            "const": "none",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "exporter"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "endpoint": {
+                            "format": "uri",
+                            "type": "string"
+                          },
+                          "exporter": {
+                            "const": "otlp",
+                            "type": "string"
+                          },
+                          "headers": {
+                            "description": "A Secret in the target namespace holding OTLP headers (\"k1=v1,k2=v2\"), e.g. a backend's API key.",
+                            "properties": {
+                              "kubernetesSecret": {
+                                "properties": {
+                                  "key": {
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "name",
+                                  "key"
+                                ],
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "kubernetesSecret"
+                            ],
+                            "type": "object"
+                          },
+                          "protocol": {
+                            "default": "http",
+                            "enum": [
+                              "http",
+                              "grpc"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "exporter",
+                          "endpoint"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "url": {
+                    "description": "Base URL step pods reach the release at (health checks, smoke tests); default http://<release>.<namespace>.svc.cluster.local.",
+                    "type": "string"
+                  },
+                  "values": {
+                    "default": [],
+                    "description": "Values files, relative to the chart directory (-f, in order).",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "host",
+                  "hostKey"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "auth": {
+                    "description": "Replaces `auth` for this target.",
+                    "oneOf": [
+                      {
+                        "properties": {
+                          "mode": {
+                            "const": "none",
+                            "description": "Every endpoint is anonymous. Only for local or trusted-network instances.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "mode"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "allow": {
+                            "default": {},
+                            "description": "Who may use the instance; dex mode needs at least one entry.",
+                            "properties": {
+                              "emails": {
+                                "default": [],
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "orgs": {
+                                "default": [],
+                                "description": "GitHub orgs or org:team, matched against the groups claim.",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "users": {
+                                "default": [],
+                                "description": "GitHub logins, matched against Dex's preferred_username claim.",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "clientId": {
+                            "default": "olve-pipelines",
+                            "type": "string"
+                          },
+                          "frontendClientId": {
+                            "type": "string"
+                          },
+                          "issuer": {
+                            "format": "uri",
+                            "type": "string"
+                          },
+                          "mode": {
+                            "const": "dex",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "mode",
+                          "issuer"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "deployerUrl": {
+                    "description": "The deployer's base URL (POST <deployerUrl>/v1/deploy).",
+                    "type": "string"
+                  },
+                  "healthUrl": {
+                    "description": "Checked by the step after the deployer's own health check, when the step can reach it.",
+                    "type": "string"
+                  },
+                  "kind": {
+                    "const": "compose",
+                    "description": "A Docker Compose deployer recreates a service with the image.",
+                    "type": "string"
+                  },
+                  "link": {
+                    "description": "Public URL of what the target serves (a site, an API); the deploy step links to it.",
+                    "type": "string"
+                  },
+                  "service": {
+                    "description": "The compose service to recreate.",
+                    "type": "string"
+                  },
+                  "telemetry": {
+                    "description": "Replaces `telemetry` for this target.",
+                    "oneOf": [
+                      {
+                        "properties": {
+                          "exporter": {
+                            "const": "none",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "exporter"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "endpoint": {
+                            "format": "uri",
+                            "type": "string"
+                          },
+                          "exporter": {
+                            "const": "otlp",
+                            "type": "string"
+                          },
+                          "headers": {
+                            "description": "A Secret in the target namespace holding OTLP headers (\"k1=v1,k2=v2\"), e.g. a backend's API key.",
+                            "properties": {
+                              "kubernetesSecret": {
+                                "properties": {
+                                  "key": {
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "name",
+                                  "key"
+                                ],
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "kubernetesSecret"
+                            ],
+                            "type": "object"
+                          },
+                          "protocol": {
+                            "default": "http",
+                            "enum": [
+                              "http",
+                              "grpc"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "exporter",
+                          "endpoint"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "token": {
+                    "additionalProperties": false,
+                    "description": "The deployer's bearer token.",
+                    "properties": {
+                      "secret": {
+                        "const": "DEPLOYER_TOKEN",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "secret"
+                    ],
+                    "type": "object",
+                    "x-olve-kind": "secretRef"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "deployerUrl",
+                  "service",
+                  "token"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "kind": {
+                    "const": "none",
+                    "description": "Not deployed: the target's steps are left out.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "prod": {
+            "oneOf": [
+              {
+                "properties": {
+                  "auth": {
+                    "description": "Replaces `auth` for this target.",
+                    "oneOf": [
+                      {
+                        "properties": {
+                          "mode": {
+                            "const": "none",
+                            "description": "Every endpoint is anonymous. Only for local or trusted-network instances.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "mode"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "allow": {
+                            "default": {},
+                            "description": "Who may use the instance; dex mode needs at least one entry.",
+                            "properties": {
+                              "emails": {
+                                "default": [],
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "orgs": {
+                                "default": [],
+                                "description": "GitHub orgs or org:team, matched against the groups claim.",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "users": {
+                                "default": [],
+                                "description": "GitHub logins, matched against Dex's preferred_username claim.",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "clientId": {
+                            "default": "olve-pipelines",
+                            "type": "string"
+                          },
+                          "frontendClientId": {
+                            "type": "string"
+                          },
+                          "issuer": {
+                            "format": "uri",
+                            "type": "string"
+                          },
+                          "mode": {
+                            "const": "dex",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "mode",
+                          "issuer"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "kind": {
+                    "const": "inCluster",
+                    "description": "helm runs in the step pod against its own cluster (needs the instance's step ServiceAccount).",
+                    "type": "string"
+                  },
+                  "link": {
+                    "description": "Public URL of what the target serves (a site, an API); the deploy step links to it.",
+                    "type": "string"
+                  },
+                  "namespace": {
+                    "default": "olve-pipelines",
+                    "description": "Namespace the release is installed into.",
+                    "type": "string"
+                  },
+                  "release": {
+                    "default": "olve-pipelines",
+                    "description": "Helm release name.",
+                    "type": "string"
+                  },
+                  "set": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "default": {},
+                    "description": "Extra --set flags.",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
+                  "telemetry": {
+                    "description": "Replaces `telemetry` for this target.",
+                    "oneOf": [
+                      {
+                        "properties": {
+                          "exporter": {
+                            "const": "none",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "exporter"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "endpoint": {
+                            "format": "uri",
+                            "type": "string"
+                          },
+                          "exporter": {
+                            "const": "otlp",
+                            "type": "string"
+                          },
+                          "headers": {
+                            "description": "A Secret in the target namespace holding OTLP headers (\"k1=v1,k2=v2\"), e.g. a backend's API key.",
+                            "properties": {
+                              "kubernetesSecret": {
+                                "properties": {
+                                  "key": {
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "name",
+                                  "key"
+                                ],
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "kubernetesSecret"
+                            ],
+                            "type": "object"
+                          },
+                          "protocol": {
+                            "default": "http",
+                            "enum": [
+                              "http",
+                              "grpc"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "exporter",
+                          "endpoint"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "url": {
+                    "description": "Base URL step pods reach the release at (health checks, smoke tests); default http://<release>.<namespace>.svc.cluster.local.",
+                    "type": "string"
+                  },
+                  "values": {
+                    "default": [],
+                    "description": "Values files, relative to the chart directory (-f, in order).",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "auth": {
+                    "description": "Replaces `auth` for this target.",
+                    "oneOf": [
+                      {
+                        "properties": {
+                          "mode": {
+                            "const": "none",
+                            "description": "Every endpoint is anonymous. Only for local or trusted-network instances.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "mode"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "allow": {
+                            "default": {},
+                            "description": "Who may use the instance; dex mode needs at least one entry.",
+                            "properties": {
+                              "emails": {
+                                "default": [],
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "orgs": {
+                                "default": [],
+                                "description": "GitHub orgs or org:team, matched against the groups claim.",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "users": {
+                                "default": [],
+                                "description": "GitHub logins, matched against Dex's preferred_username claim.",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "clientId": {
+                            "default": "olve-pipelines",
+                            "type": "string"
+                          },
+                          "frontendClientId": {
+                            "type": "string"
+                          },
+                          "issuer": {
+                            "format": "uri",
+                            "type": "string"
+                          },
+                          "mode": {
+                            "const": "dex",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "mode",
+                          "issuer"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "host": {
+                    "description": "user@host",
+                    "type": "string"
+                  },
+                  "hostKey": {
+                    "anyOf": [
+                      {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      {
+                        "const": false,
+                        "type": "boolean"
+                      }
+                    ],
+                    "description": "The host's public key, as `ssh-keyscan <host>` prints it (one line per key type; the host name column may be left out). false connects without verifying the host."
+                  },
+                  "kind": {
+                    "const": "ssh",
+                    "description": "helm runs on a k3s host over SSH.",
+                    "type": "string"
+                  },
+                  "link": {
+                    "description": "Public URL of what the target serves (a site, an API); the deploy step links to it.",
+                    "type": "string"
+                  },
+                  "namespace": {
+                    "default": "olve-pipelines",
+                    "description": "Namespace the release is installed into.",
+                    "type": "string"
+                  },
+                  "release": {
+                    "default": "olve-pipelines",
+                    "description": "Helm release name.",
+                    "type": "string"
+                  },
+                  "set": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "default": {},
+                    "description": "Extra --set flags.",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
+                  "telemetry": {
+                    "description": "Replaces `telemetry` for this target.",
+                    "oneOf": [
+                      {
+                        "properties": {
+                          "exporter": {
+                            "const": "none",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "exporter"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "endpoint": {
+                            "format": "uri",
+                            "type": "string"
+                          },
+                          "exporter": {
+                            "const": "otlp",
+                            "type": "string"
+                          },
+                          "headers": {
+                            "description": "A Secret in the target namespace holding OTLP headers (\"k1=v1,k2=v2\"), e.g. a backend's API key.",
+                            "properties": {
+                              "kubernetesSecret": {
+                                "properties": {
+                                  "key": {
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "name",
+                                  "key"
+                                ],
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "kubernetesSecret"
+                            ],
+                            "type": "object"
+                          },
+                          "protocol": {
+                            "default": "http",
+                            "enum": [
+                              "http",
+                              "grpc"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "exporter",
+                          "endpoint"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "url": {
+                    "description": "Base URL step pods reach the release at (health checks, smoke tests); default http://<release>.<namespace>.svc.cluster.local.",
+                    "type": "string"
+                  },
+                  "values": {
+                    "default": [],
+                    "description": "Values files, relative to the chart directory (-f, in order).",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "host",
+                  "hostKey"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "auth": {
+                    "description": "Replaces `auth` for this target.",
+                    "oneOf": [
+                      {
+                        "properties": {
+                          "mode": {
+                            "const": "none",
+                            "description": "Every endpoint is anonymous. Only for local or trusted-network instances.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "mode"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "allow": {
+                            "default": {},
+                            "description": "Who may use the instance; dex mode needs at least one entry.",
+                            "properties": {
+                              "emails": {
+                                "default": [],
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "orgs": {
+                                "default": [],
+                                "description": "GitHub orgs or org:team, matched against the groups claim.",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "users": {
+                                "default": [],
+                                "description": "GitHub logins, matched against Dex's preferred_username claim.",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "clientId": {
+                            "default": "olve-pipelines",
+                            "type": "string"
+                          },
+                          "frontendClientId": {
+                            "type": "string"
+                          },
+                          "issuer": {
+                            "format": "uri",
+                            "type": "string"
+                          },
+                          "mode": {
+                            "const": "dex",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "mode",
+                          "issuer"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "deployerUrl": {
+                    "description": "The deployer's base URL (POST <deployerUrl>/v1/deploy).",
+                    "type": "string"
+                  },
+                  "healthUrl": {
+                    "description": "Checked by the step after the deployer's own health check, when the step can reach it.",
+                    "type": "string"
+                  },
+                  "kind": {
+                    "const": "compose",
+                    "description": "A Docker Compose deployer recreates a service with the image.",
+                    "type": "string"
+                  },
+                  "link": {
+                    "description": "Public URL of what the target serves (a site, an API); the deploy step links to it.",
+                    "type": "string"
+                  },
+                  "service": {
+                    "description": "The compose service to recreate.",
+                    "type": "string"
+                  },
+                  "telemetry": {
+                    "description": "Replaces `telemetry` for this target.",
+                    "oneOf": [
+                      {
+                        "properties": {
+                          "exporter": {
+                            "const": "none",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "exporter"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "endpoint": {
+                            "format": "uri",
+                            "type": "string"
+                          },
+                          "exporter": {
+                            "const": "otlp",
+                            "type": "string"
+                          },
+                          "headers": {
+                            "description": "A Secret in the target namespace holding OTLP headers (\"k1=v1,k2=v2\"), e.g. a backend's API key.",
+                            "properties": {
+                              "kubernetesSecret": {
+                                "properties": {
+                                  "key": {
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "name",
+                                  "key"
+                                ],
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "kubernetesSecret"
+                            ],
+                            "type": "object"
+                          },
+                          "protocol": {
+                            "default": "http",
+                            "enum": [
+                              "http",
+                              "grpc"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "exporter",
+                          "endpoint"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "token": {
+                    "additionalProperties": false,
+                    "description": "The deployer's bearer token.",
+                    "properties": {
+                      "secret": {
+                        "const": "DEPLOYER_TOKEN",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "secret"
+                    ],
+                    "type": "object",
+                    "x-olve-kind": "secretRef"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "deployerUrl",
+                  "service",
+                  "token"
+                ],
+                "type": "object"
+              }
+            ]
+          }
+        },
+        "required": [
+          "beta",
+          "prod"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "description": "Where the deployed instance exports telemetry.",
+      "name": "telemetry",
+      "required": false,
+      "schema": {
+        "default": {
+          "exporter": "none"
+        },
+        "oneOf": [
+          {
+            "properties": {
+              "exporter": {
+                "const": "none",
+                "type": "string"
+              }
+            },
+            "required": [
+              "exporter"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "endpoint": {
+                "format": "uri",
+                "type": "string"
+              },
+              "exporter": {
+                "const": "otlp",
+                "type": "string"
+              },
+              "headers": {
+                "description": "A Secret in the target namespace holding OTLP headers (\"k1=v1,k2=v2\"), e.g. a backend's API key.",
+                "properties": {
+                  "kubernetesSecret": {
+                    "properties": {
+                      "key": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "key"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "kubernetesSecret"
+                ],
+                "type": "object"
+              },
+              "protocol": {
+                "default": "http",
+                "enum": [
+                  "http",
+                  "grpc"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "exporter",
+              "endpoint"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    }
+  ],
+  "description": "Build and verify the server image, harness image, SDK, CLI and frontend once; publish them as prereleases; deploy beta if one is configured (smoke-test a helm beta, and run the real-system and browser tests on an ssh one); deploy prod; promote the same artifacts and publish the Helm chart. Targets come from config (helm in-cluster, helm over SSH, or a Docker Compose deployer). deployTo=beta stops after beta.",
+  "failureHandlers": [],
+  "harness": {
+    "bun": "1.4.3",
+    "sdk": "2.0.0-beta.60",
+    "sdkHash": "sha256:b0f45aff5b2c26998f5c7cf54ad23e46a88fed7f26df42c7ac81f64ddf2ae414"
+  },
+  "input": "DeployRequest",
+  "models": {
+    "CiInput": {
+      "output": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "pull",
+              "queue",
+              "close"
+            ],
+            "type": "string"
+          },
+          "pull": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "sha": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo",
+          "sha",
+          "kind",
+          "pull"
+        ],
+        "type": "object"
+      }
+    },
+    "CliBinary": {
+      "output": {
+        "additionalProperties": false,
+        "properties": {
+          "binary": {
+            "additionalProperties": false,
+            "properties": {
+              "attempt": {
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
+                "type": "integer"
+              },
+              "path": {
+                "pattern": "^(?:(?!\\.\\.?(?:\\/|$))[^/\\\\\\x00]+\\/)*(?!\\.\\.?(?:\\/|$))[^/\\\\\\x00]+\\/?$",
+                "type": "string"
+              },
+              "run": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "sha256": {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              "step": {
+                "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\[[a-z][a-zA-Z0-9]{0,30}=[A-Za-z0-9][A-Za-z0-9._-]{0,62}(?:,[a-z][a-zA-Z0-9]{0,30}=[A-Za-z0-9][A-Za-z0-9._-]{0,62})*\\])?$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "run",
+              "step",
+              "attempt",
+              "path",
+              "sha256"
+            ],
+            "type": "object",
+            "x-olve-kind": "fileRef"
+          },
+          "olve": {
+            "additionalProperties": false,
+            "properties": {
+              "attempt": {
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
+                "type": "integer"
+              },
+              "path": {
+                "pattern": "^(?:(?!\\.\\.?(?:\\/|$))[^/\\\\\\x00]+\\/)*(?!\\.\\.?(?:\\/|$))[^/\\\\\\x00]+\\/?$",
+                "type": "string"
+              },
+              "run": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "sha256": {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              "step": {
+                "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\[[a-z][a-zA-Z0-9]{0,30}=[A-Za-z0-9][A-Za-z0-9._-]{0,62}(?:,[a-z][a-zA-Z0-9]{0,30}=[A-Za-z0-9][A-Za-z0-9._-]{0,62})*\\])?$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "run",
+              "step",
+              "attempt",
+              "path",
+              "sha256"
+            ],
+            "type": "object",
+            "x-olve-kind": "fileRef"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "binary",
+          "olve"
+        ],
+        "type": "object"
+      }
+    },
+    "CliRelease": {
+      "output": {
+        "additionalProperties": false,
+        "properties": {
+          "linuxX64": {
+            "additionalProperties": false,
+            "properties": {
+              "attempt": {
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
+                "type": "integer"
+              },
+              "path": {
+                "pattern": "^(?:(?!\\.\\.?(?:\\/|$))[^/\\\\\\x00]+\\/)*(?!\\.\\.?(?:\\/|$))[^/\\\\\\x00]+\\/?$",
+                "type": "string"
+              },
+              "run": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "sha256": {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              "step": {
+                "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\[[a-z][a-zA-Z0-9]{0,30}=[A-Za-z0-9][A-Za-z0-9._-]{0,62}(?:,[a-z][a-zA-Z0-9]{0,30}=[A-Za-z0-9][A-Za-z0-9._-]{0,62})*\\])?$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "run",
+              "step",
+              "attempt",
+              "path",
+              "sha256"
+            ],
+            "type": "object",
+            "x-olve-kind": "fileRef"
+          },
+          "olveLinuxX64": {
+            "additionalProperties": false,
+            "properties": {
+              "attempt": {
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
+                "type": "integer"
+              },
+              "path": {
+                "pattern": "^(?:(?!\\.\\.?(?:\\/|$))[^/\\\\\\x00]+\\/)*(?!\\.\\.?(?:\\/|$))[^/\\\\\\x00]+\\/?$",
+                "type": "string"
+              },
+              "run": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "sha256": {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              "step": {
+                "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\[[a-z][a-zA-Z0-9]{0,30}=[A-Za-z0-9][A-Za-z0-9._-]{0,62}(?:,[a-z][a-zA-Z0-9]{0,30}=[A-Za-z0-9][A-Za-z0-9._-]{0,62})*\\])?$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "run",
+              "step",
+              "attempt",
+              "path",
+              "sha256"
+            ],
+            "type": "object",
+            "x-olve-kind": "fileRef"
+          },
+          "olveWinX64": {
+            "additionalProperties": false,
+            "properties": {
+              "attempt": {
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
+                "type": "integer"
+              },
+              "path": {
+                "pattern": "^(?:(?!\\.\\.?(?:\\/|$))[^/\\\\\\x00]+\\/)*(?!\\.\\.?(?:\\/|$))[^/\\\\\\x00]+\\/?$",
+                "type": "string"
+              },
+              "run": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "sha256": {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              "step": {
+                "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\[[a-z][a-zA-Z0-9]{0,30}=[A-Za-z0-9][A-Za-z0-9._-]{0,62}(?:,[a-z][a-zA-Z0-9]{0,30}=[A-Za-z0-9][A-Za-z0-9._-]{0,62})*\\])?$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "run",
+              "step",
+              "attempt",
+              "path",
+              "sha256"
+            ],
+            "type": "object",
+            "x-olve-kind": "fileRef"
+          },
+          "version": {
+            "type": "string"
+          },
+          "winX64": {
+            "additionalProperties": false,
+            "properties": {
+              "attempt": {
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
+                "type": "integer"
+              },
+              "path": {
+                "pattern": "^(?:(?!\\.\\.?(?:\\/|$))[^/\\\\\\x00]+\\/)*(?!\\.\\.?(?:\\/|$))[^/\\\\\\x00]+\\/?$",
+                "type": "string"
+              },
+              "run": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "sha256": {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              "step": {
+                "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\[[a-z][a-zA-Z0-9]{0,30}=[A-Za-z0-9][A-Za-z0-9._-]{0,62}(?:,[a-z][a-zA-Z0-9]{0,30}=[A-Za-z0-9][A-Za-z0-9._-]{0,62})*\\])?$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "run",
+              "step",
+              "attempt",
+              "path",
+              "sha256"
+            ],
+            "type": "object",
+            "x-olve-kind": "fileRef"
+          }
+        },
+        "required": [
+          "version",
+          "linuxX64",
+          "winX64"
+        ],
+        "type": "object"
+      }
+    },
+    "DeployRequest": {
+      "input": {
+        "properties": {
+          "deployTo": {
+            "default": "prod",
+            "enum": [
+              "beta",
+              "prod"
+            ],
+            "type": "string"
+          },
+          "repo": {
+            "default": "OliverVea/Olve.Pipelines",
+            "type": "string"
+          },
+          "sha": {
+            "pattern": "^[0-9a-f]{40}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sha"
+        ],
+        "type": "object"
+      },
+      "output": {
+        "additionalProperties": false,
+        "properties": {
+          "deployTo": {
+            "default": "prod",
+            "enum": [
+              "beta",
+              "prod"
+            ],
+            "type": "string"
+          },
+          "repo": {
+            "default": "OliverVea/Olve.Pipelines",
+            "type": "string"
+          },
+          "sha": {
+            "pattern": "^[0-9a-f]{40}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo",
+          "sha",
+          "deployTo"
+        ],
+        "type": "object"
+      }
+    },
+    "FrontendBuild": {
+      "output": {
+        "additionalProperties": false,
+        "properties": {
+          "layer": {
+            "additionalProperties": false,
+            "properties": {
+              "attempt": {
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
+                "type": "integer"
+              },
+              "path": {
+                "pattern": "^(?:(?!\\.\\.?(?:\\/|$))[^/\\\\\\x00]+\\/)*(?!\\.\\.?(?:\\/|$))[^/\\\\\\x00]+\\/?$",
+                "type": "string"
+              },
+              "run": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "sha256": {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              "step": {
+                "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\[[a-z][a-zA-Z0-9]{0,30}=[A-Za-z0-9][A-Za-z0-9._-]{0,62}(?:,[a-z][a-zA-Z0-9]{0,30}=[A-Za-z0-9][A-Za-z0-9._-]{0,62})*\\])?$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "run",
+              "step",
+              "attempt",
+              "path",
+              "sha256"
+            ],
+            "type": "object",
+            "x-olve-kind": "fileRef"
+          }
+        },
+        "required": [
+          "layer"
+        ],
+        "type": "object"
+      }
+    },
+    "HelmRelease": {
+      "output": {
+        "additionalProperties": false,
+        "properties": {
+          "image": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "release": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "release",
+          "namespace"
+        ],
+        "type": "object"
+      }
+    },
+    "PushedImage": {
+      "output": {
+        "additionalProperties": false,
+        "properties": {
+          "cached": {
+            "type": "boolean"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "repository": {
+            "type": "string"
+          },
+          "tag": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "repository",
+          "tag",
+          "digest"
+        ],
+        "type": "object"
+      }
+    },
+    "SdkPackage": {
+      "output": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "tarball": {
+            "additionalProperties": false,
+            "properties": {
+              "attempt": {
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
+                "type": "integer"
+              },
+              "path": {
+                "pattern": "^(?:(?!\\.\\.?(?:\\/|$))[^/\\\\\\x00]+\\/)*(?!\\.\\.?(?:\\/|$))[^/\\\\\\x00]+\\/?$",
+                "type": "string"
+              },
+              "run": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "sha256": {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              "step": {
+                "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\[[a-z][a-zA-Z0-9]{0,30}=[A-Za-z0-9][A-Za-z0-9._-]{0,62}(?:,[a-z][a-zA-Z0-9]{0,30}=[A-Za-z0-9][A-Za-z0-9._-]{0,62})*\\])?$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "run",
+              "step",
+              "attempt",
+              "path",
+              "sha256"
+            ],
+            "type": "object",
+            "x-olve-kind": "fileRef"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "version",
+          "tarball"
+        ],
+        "type": "object"
+      }
+    },
+    "SdkRelease": {
+      "output": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "version"
+        ],
+        "type": "object"
+      }
+    },
+    "ServerBuild": {
+      "output": {
+        "additionalProperties": false,
+        "properties": {
+          "layer": {
+            "additionalProperties": false,
+            "properties": {
+              "attempt": {
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
+                "type": "integer"
+              },
+              "path": {
+                "pattern": "^(?:(?!\\.\\.?(?:\\/|$))[^/\\\\\\x00]+\\/)*(?!\\.\\.?(?:\\/|$))[^/\\\\\\x00]+\\/?$",
+                "type": "string"
+              },
+              "run": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "sha256": {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              "step": {
+                "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\[[a-z][a-zA-Z0-9]{0,30}=[A-Za-z0-9][A-Za-z0-9._-]{0,62}(?:,[a-z][a-zA-Z0-9]{0,30}=[A-Za-z0-9][A-Za-z0-9._-]{0,62})*\\])?$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "run",
+              "step",
+              "attempt",
+              "path",
+              "sha256"
+            ],
+            "type": "object",
+            "x-olve-kind": "fileRef"
+          },
+          "runtime": {
+            "enum": [
+              "aot",
+              "jit"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "runtime",
+          "layer"
+        ],
+        "type": "object"
+      }
+    },
+    "Source": {
+      "output": {
+        "additionalProperties": false,
+        "properties": {
+          "repo": {
+            "type": "string"
+          },
+          "sha": {
+            "type": "string"
+          },
+          "tree": {
+            "additionalProperties": false,
+            "properties": {
+              "attempt": {
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
+                "type": "integer"
+              },
+              "path": {
+                "pattern": "^(?:(?!\\.\\.?(?:\\/|$))[^/\\\\\\x00]+\\/)*(?!\\.\\.?(?:\\/|$))[^/\\\\\\x00]+\\/?$",
+                "type": "string"
+              },
+              "run": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "sha256": {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              "step": {
+                "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\[[a-z][a-zA-Z0-9]{0,30}=[A-Za-z0-9][A-Za-z0-9._-]{0,62}(?:,[a-z][a-zA-Z0-9]{0,30}=[A-Za-z0-9][A-Za-z0-9._-]{0,62})*\\])?$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "run",
+              "step",
+              "attempt",
+              "path",
+              "sha256"
+            ],
+            "type": "object",
+            "x-olve-kind": "fileRef"
+          }
+        },
+        "required": [
+          "repo",
+          "sha",
+          "tree"
+        ],
+        "type": "object"
+      }
+    },
+    "SpecBuild": {
+      "output": {
+        "additionalProperties": false,
+        "properties": {
+          "artifacts": {
+            "additionalProperties": false,
+            "properties": {
+              "attempt": {
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
+                "type": "integer"
+              },
+              "path": {
+                "pattern": "^(?:(?!\\.\\.?(?:\\/|$))[^/\\\\\\x00]+\\/)*(?!\\.\\.?(?:\\/|$))[^/\\\\\\x00]+\\/?$",
+                "type": "string"
+              },
+              "run": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "sha256": {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              "step": {
+                "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\[[a-z][a-zA-Z0-9]{0,30}=[A-Za-z0-9][A-Za-z0-9._-]{0,62}(?:,[a-z][a-zA-Z0-9]{0,30}=[A-Za-z0-9][A-Za-z0-9._-]{0,62})*\\])?$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "run",
+              "step",
+              "attempt",
+              "path",
+              "sha256"
+            ],
+            "type": "object",
+            "x-olve-kind": "fileRef"
+          }
+        },
+        "required": [
+          "artifacts"
+        ],
+        "type": "object"
+      }
+    }
+  },
+  "name": "Olve.Pipelines v2",
+  "retention": {
+    "keepLatestRuns": 50,
+    "minRunAgeDays": 30
+  },
+  "secrets": [
+    {
+      "description": "Machine token of beta (its Auth:Tokens:deployer): beta-test reconciles and runs beta's test fixture with it.",
+      "name": "BETA_TOKEN"
+    },
+    {
+      "description": "Bearer token of the Docker Compose deployer, for compose targets.",
+      "name": "DEPLOYER_TOKEN"
+    },
+    {
+      "description": "Classic GitHub token: write:packages for images published to ghcr.io, repo for the GitHub releases promote creates.",
+      "name": "GHCR_TOKEN"
+    },
+    {
+      "description": "GitHub read token used to fetch the repo tarball.",
+      "name": "GITHUB_TOKEN"
+    },
+    {
+      "description": "npm token that publishes @olivervea/pipelines and moves its dist-tags.",
+      "name": "NPM_TOKEN"
+    },
+    {
+      "description": "Password of another image registry, when publish names it.",
+      "name": "REGISTRY_PASSWORD"
+    },
+    {
+      "description": "SSH key for ssh deploy targets: pulling the images and running helm on the host.",
+      "name": "SSH_PRIVATE_KEY"
+    }
+  ],
+  "stages": [
+    {
+      "displayName": "Source",
+      "steps": [
+        {
+          "config": {
+            "apiUrl": {
+              "$config": "source.apiUrl"
+            },
+            "token": "GITHUB_TOKEN"
+          },
+          "configEntries": [
+            "source"
+          ],
+          "description": "Fetches the pushed commit from GitHub.",
+          "image": "alpine:3.25",
+          "input": {
+            "repo": {
+              "ref": "input.repo"
+            },
+            "sha": {
+              "ref": "input.sha"
+            }
+          },
+          "inputTypes": {
+            "repo": {
+              "schema": {
+                "output": {
+                  "pattern": "^[\\w.-]+\\/[\\w.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "sha": {
+              "schema": {
+                "output": {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "kind": "gitHubSource",
+          "name": "source",
+          "output": "Source",
+          "secrets": [
+            "GITHUB_TOKEN"
+          ]
+        }
+      ],
+      "systemName": "source"
+    },
+    {
+      "displayName": "Spec",
+      "steps": [
+        {
+          "config": {},
+          "description": "Compiles the API contract (src/spec/): the OpenAPI document, the server's generated C#, the TypeScript client and the API reference page, for the build steps.",
+          "image": "oven/bun:1.4.5-slim",
+          "input": {
+            "source": {
+              "ref": "source"
+            }
+          },
+          "inputTypes": {
+            "source": {
+              "model": "Source",
+              "optional": false
+            }
+          },
+          "kind": "custom",
+          "name": "spec",
+          "output": "SpecBuild",
+          "secrets": [],
+          "timeoutSeconds": 600
+        }
+      ],
+      "systemName": "spec"
+    },
+    {
+      "displayName": "Build and test",
+      "steps": [
+        {
+          "config": {},
+          "configEntries": [
+            "build"
+          ],
+          "description": "Publishes the server (API and docs) as Native AOT or JIT, per build.runtime, as an image layer.",
+          "image": "mcr.microsoft.com/dotnet/sdk:11.0.101-resolute-aot",
+          "input": {
+            "source": {
+              "ref": "source"
+            },
+            "spec": {
+              "ref": "spec"
+            }
+          },
+          "inputTypes": {
+            "source": {
+              "model": "Source",
+              "optional": false
+            },
+            "spec": {
+              "model": "SpecBuild",
+              "optional": false
+            }
+          },
+          "kind": "custom",
+          "name": "compile-server",
+          "output": "ServerBuild",
+          "secrets": [],
+          "timeoutSeconds": 1800
+        },
+        {
+          "config": {},
+          "description": "Lints and tests the frontend, checks its formatting and builds it as an image layer.",
+          "image": "node:24-trixie-slim",
+          "input": {
+            "source": {
+              "ref": "source"
+            },
+            "spec": {
+              "ref": "spec"
+            }
+          },
+          "inputTypes": {
+            "source": {
+              "model": "Source",
+              "optional": false
+            },
+            "spec": {
+              "model": "SpecBuild",
+              "optional": false
+            }
+          },
+          "kind": "custom",
+          "name": "build-frontend",
+          "output": "FrontendBuild",
+          "secrets": [],
+          "timeoutSeconds": 900
+        },
+        {
+          "config": {
+            "contentTag": true,
+            "context": "src/harness/base",
+            "enabled": {
+              "$config": "publish.harness.push"
+            },
+            "insecureRegistry": {
+              "$config": "publish.harness.insecure"
+            },
+            "push": true,
+            "registryAuth": {
+              "$config": "publish.harness.auth"
+            },
+            "registryMap": {
+              "$config": "publish.harness.registryMap"
+            },
+            "repository": {
+              "$config": "publish.harness.repository"
+            }
+          },
+          "configEntries": [
+            "publish"
+          ],
+          "description": "Builds the step pods' init image (src/harness/base) when its content changed, under its content tag.",
+          "image": "ghcr.io/osscontainertools/kaniko:v1.29.3-debug@sha256:b9229ece04c20943b9e18b01d7d9872ad65dcc633681a5109022f65b545c02a9",
+          "input": {
+            "source": {
+              "ref": "source"
+            }
+          },
+          "inputTypes": {
+            "source": {
+              "model": "Source",
+              "optional": false
+            }
+          },
+          "kind": "imageBuild",
+          "name": "build-harness",
+          "output": "PushedImage",
+          "retries": 2,
+          "rollback": true,
+          "secrets": [
+            "GHCR_TOKEN",
+            "REGISTRY_PASSWORD"
+          ],
+          "timeoutSeconds": 600
+        },
+        {
+          "config": {},
+          "description": "Checks the C# formatting and runs the .NET unit tests.",
+          "image": "mcr.microsoft.com/dotnet/sdk:11.0.101-resolute",
+          "input": {
+            "source": {
+              "ref": "source"
+            },
+            "spec": {
+              "ref": "spec"
+            }
+          },
+          "inputTypes": {
+            "source": {
+              "model": "Source",
+              "optional": false
+            },
+            "spec": {
+              "model": "SpecBuild",
+              "optional": false
+            }
+          },
+          "kind": "custom",
+          "name": "test",
+          "output": null,
+          "secrets": [],
+          "timeoutSeconds": 1800
+        },
+        {
+          "config": {},
+          "description": "Checks src/sdk/ (tsc, compile-fail cases, bun test), runs the pipeline and deployer tests, and packs the SDK.",
+          "image": "oven/bun:1.4.5-slim",
+          "input": {
+            "source": {
+              "ref": "source"
+            }
+          },
+          "inputTypes": {
+            "source": {
+              "model": "Source",
+              "optional": false
+            }
+          },
+          "kind": "custom",
+          "name": "build-sdk",
+          "output": "SdkPackage",
+          "secrets": [],
+          "timeoutSeconds": 1200
+        },
+        {
+          "config": {},
+          "description": "Checks src/cli/: prettier, tsc and bun test.",
+          "image": "oven/bun:1.4.5-slim",
+          "input": {
+            "source": {
+              "ref": "source"
+            },
+            "spec": {
+              "ref": "spec"
+            }
+          },
+          "inputTypes": {
+            "source": {
+              "model": "Source",
+              "optional": false
+            },
+            "spec": {
+              "model": "SpecBuild",
+              "optional": false
+            }
+          },
+          "kind": "custom",
+          "name": "check-cli",
+          "output": null,
+          "secrets": [],
+          "timeoutSeconds": 900
+        },
+        {
+          "config": {},
+          "description": "Compiles pl and olve for one platform.",
+          "image": "oven/bun:1.4.5-slim",
+          "input": {
+            "source": {
+              "ref": "source"
+            },
+            "spec": {
+              "ref": "spec"
+            }
+          },
+          "inputTypes": {
+            "source": {
+              "model": "Source",
+              "optional": false
+            },
+            "spec": {
+              "model": "SpecBuild",
+              "optional": false
+            }
+          },
+          "kind": "custom",
+          "matrix": {
+            "axes": [
+              {
+                "name": "os",
+                "values": [
+                  "linux",
+                  "windows"
+                ]
+              },
+              {
+                "name": "arch",
+                "values": [
+                  "x64"
+                ]
+              }
+            ],
+            "failure": {
+              "kind": "keepRunning"
+            }
+          },
+          "name": "build-cli",
+          "output": "CliBinary",
+          "secrets": [],
+          "timeoutSeconds": 900
+        }
+      ],
+      "systemName": "build"
+    },
+    {
+      "displayName": "Package",
+      "steps": [
+        {
+          "config": {},
+          "configEntries": [
+            "publish"
+          ],
+          "description": "Puts the server and frontend layers on the .NET base image with crane and pushes it under this run's version tag.",
+          "image": "gcr.io/go-containerregistry/crane/debug:v0.21.9@sha256:ba318977330d2a41fdd4af7536d35567a4ceb204252b7dfcd19b01dad2567793",
+          "input": {
+            "frontend": {
+              "ref": "build-frontend"
+            },
+            "server": {
+              "ref": "compile-server"
+            }
+          },
+          "inputTypes": {
+            "frontend": {
+              "model": "FrontendBuild",
+              "optional": false
+            },
+            "server": {
+              "model": "ServerBuild",
+              "optional": false
+            }
+          },
+          "kind": "custom",
+          "name": "build-server",
+          "output": "PushedImage",
+          "retries": 2,
+          "secrets": [
+            "GHCR_TOKEN",
+            "REGISTRY_PASSWORD"
+          ],
+          "timeoutSeconds": 600
+        },
+        {
+          "config": {},
+          "configEntries": [
+            "publish"
+          ],
+          "description": "Publishes the packed SDK to npm under the prerelease dist-tag, when npm publishing is on: as the next free 2.0.0-beta.N when its content differs from the newest one on npm, nothing when it is the same.",
+          "image": "oven/bun:1.4.5-slim",
+          "input": {
+            "pkg": {
+              "ref": "build-sdk"
+            }
+          },
+          "inputTypes": {
+            "pkg": {
+              "model": "SdkPackage",
+              "optional": false
+            }
+          },
+          "kind": "custom",
+          "name": "publish-sdk",
+          "output": "SdkRelease",
+          "rollback": true,
+          "secrets": [
+            "GHCR_TOKEN",
+            "NPM_TOKEN",
+            "REGISTRY_PASSWORD"
+          ],
+          "timeoutSeconds": 600
+        },
+        {
+          "config": {},
+          "configEntries": [
+            "publish"
+          ],
+          "description": "Releases this run's pl and olve builds: the instance serves them at /download once the run is promoted.",
+          "image": "alpine:3.25",
+          "input": {
+            "builds": {
+              "ref": "build-cli"
+            }
+          },
+          "inputTypes": {
+            "builds": {
+              "cells": true,
+              "model": "CliBinary",
+              "optional": false
+            }
+          },
+          "kind": "custom",
+          "name": "publish-cli",
+          "output": "CliRelease",
+          "secrets": [
+            "GHCR_TOKEN",
+            "REGISTRY_PASSWORD"
+          ],
+          "timeoutSeconds": 300
+        }
+      ],
+      "systemName": "package"
+    },
+    {
+      "cases": {
+        "compose": [
+          {
+            "displayName": "Beta",
+            "steps": [
+              {
+                "config": {
+                  "target": {
+                    "$case": "target.beta.kind=compose",
+                    "$config": "target.beta"
+                  },
+                  "token": "DEPLOYER_TOKEN"
+                },
+                "configEntries": [
+                  "target"
+                ],
+                "description": "Deploys this run's images with Helm to the beta target and checks its health.",
+                "image": "alpine:3.25",
+                "input": {
+                  "image": {
+                    "ref": "build-server"
+                  }
+                },
+                "inputTypes": {
+                  "image": {
+                    "model": "PushedImage",
+                    "optional": false
+                  }
+                },
+                "kind": "composeDeploy",
+                "name": "deploy-beta",
+                "output": "HelmRelease",
+                "secrets": [
+                  "DEPLOYER_TOKEN"
+                ],
+                "timeoutSeconds": 900
+              },
+              {
+                "config": {},
+                "configEntries": [
+                  "publish"
+                ],
+                "description": "Tags this run's server and harness images as the prerelease and copies them to the release repositories (same digests).",
+                "image": "gcr.io/go-containerregistry/crane/debug:v0.21.9@sha256:ba318977330d2a41fdd4af7536d35567a4ceb204252b7dfcd19b01dad2567793",
+                "input": {
+                  "harness": {
+                    "ref": "build-harness"
+                  },
+                  "server": {
+                    "ref": "build-server"
+                  }
+                },
+                "inputTypes": {
+                  "harness": {
+                    "model": "PushedImage",
+                    "optional": true
+                  },
+                  "server": {
+                    "model": "PushedImage",
+                    "optional": false
+                  }
+                },
+                "kind": "custom",
+                "name": "publish-images",
+                "output": null,
+                "secrets": [
+                  "GHCR_TOKEN",
+                  "REGISTRY_PASSWORD"
+                ],
+                "timeoutSeconds": 300
+              }
+            ],
+            "systemName": "beta"
+          }
+        ],
+        "inCluster": [
+          {
+            "displayName": "Beta",
+            "steps": [
+              {
+                "clusterAccess": true,
+                "config": {
+                  "atomic": true,
+                  "chart": "src/deploy/helm",
+                  "healthPath": "/api/ready",
+                  "imageRefs": {
+                    "harness": "harness.image"
+                  },
+                  "images": {
+                    "server": "image"
+                  },
+                  "inlineValues": [
+                    {
+                      "auth": {
+                        "$config": "auth"
+                      },
+                      "ci": {
+                        "$config": "ci"
+                      },
+                      "telemetry": {
+                        "$config": "telemetry"
+                      }
+                    },
+                    {
+                      "auth": {
+                        "$case": "target.beta.kind=inCluster",
+                        "$config": "target.beta.auth"
+                      },
+                      "telemetry": {
+                        "$case": "target.beta.kind=inCluster",
+                        "$config": "target.beta.telemetry"
+                      }
+                    }
+                  ],
+                  "rolloutTimeoutSeconds": 300,
+                  "target": {
+                    "$case": "target.beta.kind=inCluster",
+                    "$config": "target.beta"
+                  }
+                },
+                "configEntries": [
+                  "auth",
+                  "ci",
+                  "target",
+                  "telemetry"
+                ],
+                "description": "Deploys this run's images with Helm to the beta target and checks its health.",
+                "image": "alpine/helm:4.3.2",
+                "input": {
+                  "harness": {
+                    "ref": "build-harness"
+                  },
+                  "server": {
+                    "ref": "build-server"
+                  },
+                  "source": {
+                    "ref": "source"
+                  }
+                },
+                "inputTypes": {
+                  "harness": {
+                    "model": "PushedImage",
+                    "optional": true
+                  },
+                  "server": {
+                    "model": "PushedImage",
+                    "optional": false
+                  },
+                  "source": {
+                    "model": "Source",
+                    "optional": false
+                  }
+                },
+                "kind": "helmDeployInCluster",
+                "name": "deploy-beta",
+                "output": "HelmRelease",
+                "secrets": [],
+                "timeoutSeconds": 1200
+              },
+              {
+                "config": {},
+                "configEntries": [
+                  "publish"
+                ],
+                "description": "Tags this run's server and harness images as the prerelease and copies them to the release repositories (same digests).",
+                "image": "gcr.io/go-containerregistry/crane/debug:v0.21.9@sha256:ba318977330d2a41fdd4af7536d35567a4ceb204252b7dfcd19b01dad2567793",
+                "input": {
+                  "harness": {
+                    "ref": "build-harness"
+                  },
+                  "server": {
+                    "ref": "build-server"
+                  }
+                },
+                "inputTypes": {
+                  "harness": {
+                    "model": "PushedImage",
+                    "optional": true
+                  },
+                  "server": {
+                    "model": "PushedImage",
+                    "optional": false
+                  }
+                },
+                "kind": "custom",
+                "name": "publish-images",
+                "output": null,
+                "secrets": [
+                  "GHCR_TOKEN",
+                  "REGISTRY_PASSWORD"
+                ],
+                "timeoutSeconds": 300
+              }
+            ],
+            "systemName": "beta"
+          },
+          {
+            "displayName": "Beta tests",
+            "steps": [
+              {
+                "config": {},
+                "configEntries": [
+                  "auth"
+                ],
+                "description": "Smoke-tests the freshly deployed beta: readiness, the API, the frontend bundle, the error model and SSE; then reconciles and runs beta's test fixture at this commit, whose steps wait for a callback and a poll answered by beta's signal-test service.",
+                "image": "alpine:3.25",
+                "input": {
+                  "release": {
+                    "ref": "deploy-beta"
+                  },
+                  "source": {
+                    "ref": "source"
+                  }
+                },
+                "inputTypes": {
+                  "release": {
+                    "model": "HelmRelease",
+                    "optional": false
+                  },
+                  "source": {
+                    "model": "Source",
+                    "optional": false
+                  }
+                },
+                "kind": "custom",
+                "name": "beta-test",
+                "output": null,
+                "secrets": [
+                  "BETA_TOKEN"
+                ],
+                "timeoutSeconds": 900
+              }
+            ],
+            "systemName": "beta-test"
+          }
+        ],
+        "none": [
+          {
+            "steps": [
+              {
+                "config": {},
+                "configEntries": [
+                  "publish"
+                ],
+                "description": "Tags this run's server and harness images as the prerelease and copies them to the release repositories (same digests).",
+                "image": "gcr.io/go-containerregistry/crane/debug:v0.21.9@sha256:ba318977330d2a41fdd4af7536d35567a4ceb204252b7dfcd19b01dad2567793",
+                "input": {
+                  "harness": {
+                    "ref": "build-harness"
+                  },
+                  "server": {
+                    "ref": "build-server"
+                  }
+                },
+                "inputTypes": {
+                  "harness": {
+                    "model": "PushedImage",
+                    "optional": true
+                  },
+                  "server": {
+                    "model": "PushedImage",
+                    "optional": false
+                  }
+                },
+                "kind": "custom",
+                "name": "publish-images",
+                "output": null,
+                "secrets": [
+                  "GHCR_TOKEN",
+                  "REGISTRY_PASSWORD"
+                ],
+                "timeoutSeconds": 300
+              }
+            ]
+          }
+        ],
+        "ssh": [
+          {
+            "displayName": "Beta",
+            "steps": [
+              {
+                "config": {
+                  "atomic": true,
+                  "chart": "src/deploy/helm",
+                  "healthPath": "/api/ready",
+                  "imageRefs": {
+                    "harness": "harness.image"
+                  },
+                  "images": {
+                    "server": "image"
+                  },
+                  "inlineValues": [
+                    {
+                      "auth": {
+                        "$config": "auth"
+                      },
+                      "ci": {
+                        "$config": "ci"
+                      },
+                      "telemetry": {
+                        "$config": "telemetry"
+                      }
+                    },
+                    {
+                      "auth": {
+                        "$case": "target.beta.kind=ssh",
+                        "$config": "target.beta.auth"
+                      },
+                      "telemetry": {
+                        "$case": "target.beta.kind=ssh",
+                        "$config": "target.beta.telemetry"
+                      }
+                    }
+                  ],
+                  "rolloutTimeoutSeconds": 300,
+                  "sshKey": "SSH_PRIVATE_KEY",
+                  "target": {
+                    "$case": "target.beta.kind=ssh",
+                    "$config": "target.beta"
+                  }
+                },
+                "configEntries": [
+                  "auth",
+                  "ci",
+                  "target",
+                  "telemetry"
+                ],
+                "description": "Deploys this run's images with Helm to the beta target and checks its health.",
+                "image": "alpine:3.25",
+                "input": {
+                  "harness": {
+                    "ref": "build-harness"
+                  },
+                  "server": {
+                    "ref": "build-server"
+                  },
+                  "source": {
+                    "ref": "source"
+                  }
+                },
+                "inputTypes": {
+                  "harness": {
+                    "model": "PushedImage",
+                    "optional": true
+                  },
+                  "server": {
+                    "model": "PushedImage",
+                    "optional": false
+                  },
+                  "source": {
+                    "model": "Source",
+                    "optional": false
+                  }
+                },
+                "kind": "helmDeployOverSsh",
+                "name": "deploy-beta",
+                "output": "HelmRelease",
+                "secrets": [
+                  "SSH_PRIVATE_KEY"
+                ],
+                "timeoutSeconds": 1200
+              },
+              {
+                "config": {},
+                "configEntries": [
+                  "publish"
+                ],
+                "description": "Tags this run's server and harness images as the prerelease and copies them to the release repositories (same digests).",
+                "image": "gcr.io/go-containerregistry/crane/debug:v0.21.9@sha256:ba318977330d2a41fdd4af7536d35567a4ceb204252b7dfcd19b01dad2567793",
+                "input": {
+                  "harness": {
+                    "ref": "build-harness"
+                  },
+                  "server": {
+                    "ref": "build-server"
+                  }
+                },
+                "inputTypes": {
+                  "harness": {
+                    "model": "PushedImage",
+                    "optional": true
+                  },
+                  "server": {
+                    "model": "PushedImage",
+                    "optional": false
+                  }
+                },
+                "kind": "custom",
+                "name": "publish-images",
+                "output": null,
+                "secrets": [
+                  "GHCR_TOKEN",
+                  "REGISTRY_PASSWORD"
+                ],
+                "timeoutSeconds": 300
+              }
+            ],
+            "systemName": "beta"
+          },
+          {
+            "displayName": "Beta tests",
+            "steps": [
+              {
+                "config": {},
+                "configEntries": [
+                  "auth"
+                ],
+                "description": "Smoke-tests the freshly deployed beta: readiness, the API, the frontend bundle, the error model and SSE; then reconciles and runs beta's test fixture at this commit, whose steps wait for a callback and a poll answered by beta's signal-test service.",
+                "image": "alpine:3.25",
+                "input": {
+                  "release": {
+                    "ref": "deploy-beta"
+                  },
+                  "source": {
+                    "ref": "source"
+                  }
+                },
+                "inputTypes": {
+                  "release": {
+                    "model": "HelmRelease",
+                    "optional": false
+                  },
+                  "source": {
+                    "model": "Source",
+                    "optional": false
+                  }
+                },
+                "kind": "custom",
+                "name": "beta-test",
+                "output": null,
+                "secrets": [
+                  "BETA_TOKEN"
+                ],
+                "timeoutSeconds": 900
+              },
+              {
+                "config": {
+                  "host": {
+                    "$case": "target.beta.kind=ssh",
+                    "$config": "target.beta.host"
+                  },
+                  "hostKey": {
+                    "$case": "target.beta.kind=ssh",
+                    "$config": "target.beta.hostKey"
+                  }
+                },
+                "configEntries": [
+                  "target"
+                ],
+                "description": "Runs the real-system and browser tests on a throwaway host on the beta machine: this commit must pass them to reach prod.",
+                "image": "alpine:3.25",
+                "input": {
+                  "source": {
+                    "ref": "source"
+                  }
+                },
+                "inputTypes": {
+                  "source": {
+                    "model": "Source",
+                    "optional": false
+                  }
+                },
+                "kind": "custom",
+                "name": "real-system-test",
+                "output": null,
+                "secrets": [
+                  "SSH_PRIVATE_KEY"
+                ],
+                "timeoutSeconds": 3000
+              }
+            ],
+            "systemName": "beta-test"
+          }
+        ]
+      },
+      "discriminator": "kind",
+      "select": "target.beta"
+    },
+    {
+      "stages": [
+        {
+          "cases": {
+            "compose": [
+              {
+                "displayName": "Production",
+                "steps": [
+                  {
+                    "config": {
+                      "target": {
+                        "$case": "target.prod.kind=compose",
+                        "$config": "target.prod"
+                      },
+                      "token": "DEPLOYER_TOKEN"
+                    },
+                    "configEntries": [
+                      "target"
+                    ],
+                    "description": "Deploys this run's images with Helm to the prod target and checks its health.",
+                    "image": "alpine:3.25",
+                    "input": {
+                      "image": {
+                        "ref": "build-server"
+                      }
+                    },
+                    "inputTypes": {
+                      "image": {
+                        "model": "PushedImage",
+                        "optional": false
+                      }
+                    },
+                    "kind": "composeDeploy",
+                    "name": "deploy-prod",
+                    "output": "HelmRelease",
+                    "secrets": [
+                      "DEPLOYER_TOKEN"
+                    ],
+                    "timeoutSeconds": 900
+                  }
+                ],
+                "systemName": "prod"
+              }
+            ],
+            "inCluster": [
+              {
+                "displayName": "Production",
+                "steps": [
+                  {
+                    "clusterAccess": true,
+                    "config": {
+                      "atomic": true,
+                      "chart": "src/deploy/helm",
+                      "healthPath": "/api/ready",
+                      "imageRefs": {
+                        "harness": "harness.image"
+                      },
+                      "images": {
+                        "server": "image"
+                      },
+                      "inlineValues": [
+                        {
+                          "auth": {
+                            "$config": "auth"
+                          },
+                          "ci": {
+                            "$config": "ci"
+                          },
+                          "telemetry": {
+                            "$config": "telemetry"
+                          }
+                        },
+                        {
+                          "auth": {
+                            "$case": "target.prod.kind=inCluster",
+                            "$config": "target.prod.auth"
+                          },
+                          "telemetry": {
+                            "$case": "target.prod.kind=inCluster",
+                            "$config": "target.prod.telemetry"
+                          }
+                        }
+                      ],
+                      "rolloutTimeoutSeconds": 300,
+                      "target": {
+                        "$case": "target.prod.kind=inCluster",
+                        "$config": "target.prod"
+                      }
+                    },
+                    "configEntries": [
+                      "auth",
+                      "ci",
+                      "target",
+                      "telemetry"
+                    ],
+                    "description": "Deploys this run's images with Helm to the prod target and checks its health.",
+                    "image": "alpine/helm:4.3.2",
+                    "input": {
+                      "harness": {
+                        "ref": "build-harness"
+                      },
+                      "server": {
+                        "ref": "build-server"
+                      },
+                      "source": {
+                        "ref": "source"
+                      }
+                    },
+                    "inputTypes": {
+                      "harness": {
+                        "model": "PushedImage",
+                        "optional": true
+                      },
+                      "server": {
+                        "model": "PushedImage",
+                        "optional": false
+                      },
+                      "source": {
+                        "model": "Source",
+                        "optional": false
+                      }
+                    },
+                    "kind": "helmDeployInCluster",
+                    "name": "deploy-prod",
+                    "output": "HelmRelease",
+                    "secrets": [],
+                    "timeoutSeconds": 1200
+                  }
+                ],
+                "systemName": "prod"
+              }
+            ],
+            "ssh": [
+              {
+                "displayName": "Production",
+                "steps": [
+                  {
+                    "config": {
+                      "atomic": true,
+                      "chart": "src/deploy/helm",
+                      "healthPath": "/api/ready",
+                      "imageRefs": {
+                        "harness": "harness.image"
+                      },
+                      "images": {
+                        "server": "image"
+                      },
+                      "inlineValues": [
+                        {
+                          "auth": {
+                            "$config": "auth"
+                          },
+                          "ci": {
+                            "$config": "ci"
+                          },
+                          "telemetry": {
+                            "$config": "telemetry"
+                          }
+                        },
+                        {
+                          "auth": {
+                            "$case": "target.prod.kind=ssh",
+                            "$config": "target.prod.auth"
+                          },
+                          "telemetry": {
+                            "$case": "target.prod.kind=ssh",
+                            "$config": "target.prod.telemetry"
+                          }
+                        }
+                      ],
+                      "rolloutTimeoutSeconds": 300,
+                      "sshKey": "SSH_PRIVATE_KEY",
+                      "target": {
+                        "$case": "target.prod.kind=ssh",
+                        "$config": "target.prod"
+                      }
+                    },
+                    "configEntries": [
+                      "auth",
+                      "ci",
+                      "target",
+                      "telemetry"
+                    ],
+                    "description": "Deploys this run's images with Helm to the prod target and checks its health.",
+                    "image": "alpine:3.25",
+                    "input": {
+                      "harness": {
+                        "ref": "build-harness"
+                      },
+                      "server": {
+                        "ref": "build-server"
+                      },
+                      "source": {
+                        "ref": "source"
+                      }
+                    },
+                    "inputTypes": {
+                      "harness": {
+                        "model": "PushedImage",
+                        "optional": true
+                      },
+                      "server": {
+                        "model": "PushedImage",
+                        "optional": false
+                      },
+                      "source": {
+                        "model": "Source",
+                        "optional": false
+                      }
+                    },
+                    "kind": "helmDeployOverSsh",
+                    "name": "deploy-prod",
+                    "output": "HelmRelease",
+                    "secrets": [
+                      "SSH_PRIVATE_KEY"
+                    ],
+                    "timeoutSeconds": 1200
+                  }
+                ],
+                "systemName": "prod"
+              }
+            ]
+          },
+          "discriminator": "kind",
+          "select": "target.prod"
+        },
+        {
+          "displayName": "Release",
+          "steps": [
+            {
+              "config": {},
+              "configEntries": [
+                "publish",
+                "source"
+              ],
+              "description": "Moves the release tags to this run's artifacts, here and in the release repositories: the image digests, the npm version and a GitHub release with pl (no rebuild).",
+              "image": "gcr.io/go-containerregistry/crane/debug:v0.21.9@sha256:ba318977330d2a41fdd4af7536d35567a4ceb204252b7dfcd19b01dad2567793",
+              "input": {
+                "cli": {
+                  "ref": "publish-cli"
+                },
+                "harness": {
+                  "ref": "build-harness"
+                },
+                "sdk": {
+                  "ref": "publish-sdk"
+                },
+                "server": {
+                  "ref": "build-server"
+                },
+                "source": {
+                  "ref": "source"
+                }
+              },
+              "inputTypes": {
+                "cli": {
+                  "model": "CliRelease",
+                  "optional": true
+                },
+                "harness": {
+                  "model": "PushedImage",
+                  "optional": true
+                },
+                "sdk": {
+                  "model": "SdkRelease",
+                  "optional": true
+                },
+                "server": {
+                  "model": "PushedImage",
+                  "optional": false
+                },
+                "source": {
+                  "model": "Source",
+                  "optional": false
+                }
+              },
+              "kind": "custom",
+              "name": "promote",
+              "output": null,
+              "rollback": true,
+              "secrets": [
+                "GHCR_TOKEN",
+                "NPM_TOKEN",
+                "REGISTRY_PASSWORD"
+              ],
+              "timeoutSeconds": 300
+            },
+            {
+              "config": {},
+              "configEntries": [
+                "publish"
+              ],
+              "description": "Publishes the Helm chart beside each release repository as an OCI chart, versioned as this run's release and defaulting to its server image.",
+              "image": "alpine/helm:4.3.2@sha256:a3b9d617c0c30a6c488cebb429c4ba83995a26dc2184599af5fd408a361b2e67",
+              "input": {
+                "server": {
+                  "ref": "build-server"
+                },
+                "source": {
+                  "ref": "source"
+                }
+              },
+              "inputTypes": {
+                "server": {
+                  "model": "PushedImage",
+                  "optional": false
+                },
+                "source": {
+                  "model": "Source",
+                  "optional": false
+                }
+              },
+              "kind": "custom",
+              "name": "publish-chart",
+              "output": null,
+              "secrets": [
+                "GHCR_TOKEN",
+                "REGISTRY_PASSWORD"
+              ],
+              "timeoutSeconds": 300
+            }
+          ],
+          "systemName": "release"
+        }
+      ],
+      "when": {
+        "deployTo": [
+          "prod"
+        ]
+      }
+    }
+  ],
+  "triggers": [
+    {
+      "kind": "push",
+      "name": "push"
+    }
+  ]
+}

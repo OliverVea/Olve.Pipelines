@@ -7,23 +7,24 @@ namespace Olve.Pipelines.Pipelines.Versions;
 /// An immutable snapshot of a pipeline's definition, added by reconcile whenever the
 /// manifest changes. <see cref="Number"/> is monotonic per pipeline.
 /// </summary>
-/// <param name="Manifest">The canonical manifest JSON (sorted keys), stored verbatim.</param>
-/// <param name="ManifestHash">sha256 of the canonical manifest (<c>sha256:&lt;hex&gt;</c>).</param>
+/// <param name="ManifestHash">sha256 of the canonical manifest (<c>sha256:&lt;hex&gt;</c>); the manifest itself is in
+/// <see cref="Manifests.ManifestStore"/> under this hash.</param>
 /// <param name="CommitSha">The commit the manifest was described from (null for non-git sources).</param>
 /// <param name="BinaryKey">Garage key of the compiled harness (<see cref="StorageLayout.VersionBinaryKey"/>).</param>
 /// <param name="StepVersions">Step name → entity version number at this pipeline version.</param>
 /// <param name="ModelVersions">Model name → entity version number at this pipeline version.</param>
+/// <param name="CodeHash">The manifest's <c>codeHash</c>, for queries over many versions that need nothing else from it.</param>
 public record PipelineVersion(
     Id<PipelineVersion> Id,
     Id<Pipeline> PipelineId,
     int Number,
-    string Manifest,
     string ManifestHash,
     string? CommitSha,
     string BinaryKey,
     IReadOnlyDictionary<string, int> StepVersions,
     IReadOnlyDictionary<string, int> ModelVersions,
-    DateTimeOffset CreatedAt) : IHasId<Id<PipelineVersion>>;
+    DateTimeOffset CreatedAt,
+    string? CodeHash = null) : IHasId<Id<PipelineVersion>>;
 
 /// <summary>
 /// Which version of a pipeline starts new runs — operational state attached to the

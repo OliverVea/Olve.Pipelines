@@ -3,6 +3,10 @@ using Olve.Pipelines.Configuration;
 using Olve.Pipelines.Jobs;
 using Olve.Pipelines.Pipelines;
 using Olve.Pipelines.Pipelines.Ci;
+using Olve.Pipelines.Pipelines.Manifests;
+using Olve.Results.TUnit;
+using Olve.Pipelines.Pipelines.Versions;
+using Olve.Pipelines.UnitTests.Manifests;
 using Olve.Pipelines.Shared.Persistence;
 using Olve.Utilities.Ids;
 using Olve.Utilities.Stores;
@@ -12,12 +16,29 @@ namespace Olve.Pipelines.UnitTests.Ci;
 
 public class CiPersistenceServiceTests
 {
+    internal static ManifestStore Manifests(ISnapshotStore store, EntityStore<CiBuild> builds) =>
+        new(new EntityStore<PipelineVersion>([]), builds, NullLogger<ManifestStore>.Instance, store);
+
+    private static CiPersistenceService Service(ISnapshotStore store, EntityStore<CiBuild> builds, ManifestStore? manifests = null,
+        EntityStore<PullRequest>? pulls = null, PersistenceReadiness? readiness = null, EntityStore<CiQueueEntry>? entries = null,
+        CiQueueService? queue = null, EntityStore<Preview>? previews = null) =>
+        new(pulls ?? new EntityStore<PullRequest>([]), new EntityStore<CiRun>([]), new EntityStore<CiAttempt>([]), builds,
+            manifests ?? Manifests(store, builds), new StorageOptions("bucket"), readiness ?? new PersistenceReadiness(),
+            NullLogger<CiPersistenceService>.Instance, store, entries, queue, previews);
+
     private static (CiPersistenceService Service, EntityStore<PullRequest> Store, PersistenceReadiness Readiness) Create(ISnapshotStore store)
     {
         var pulls = new EntityStore<PullRequest>([]);
         var readiness = new PersistenceReadiness();
-        return (new CiPersistenceService(pulls, new EntityStore<CiRun>([]), new EntityStore<CiAttempt>([]), new EntityStore<CiBuild>([]), new StorageOptions("bucket"), readiness, NullLogger<CiPersistenceService>.Instance, store), pulls, readiness);
+        return (Service(store, new EntityStore<CiBuild>([]), pulls: pulls, readiness: readiness), pulls, readiness);
     }
+
+    private static string Codes(char c) => "sha256:" + new string(c, 64);
+
+    private static string ManifestWithCode(char c) => ManifestFixture.Edit(r => r["codeHash"] = Codes(c));
+
+    private static string CanonicalHash(string manifest) =>
+        CanonicalJson.HashText(ManifestWriter.ToCanonicalJson(ManifestFixture.ParseNode(System.Text.Json.Nodes.JsonNode.Parse(manifest)!)));
 
     [Test]
     public async Task Tracked_pull_requests_survive_a_restart()
@@ -44,30 +65,61 @@ public class CiPersistenceServiceTests
     public async Task Builds_of_pull_requests_own_definitions_survive_a_restart()
     {
         var snapshots = new MemorySnapshotStore();
-        CiPersistenceService Service(EntityStore<CiBuild> builds) => new(new EntityStore<PullRequest>([]), new EntityStore<CiRun>([]),
-            new EntityStore<CiAttempt>([]), builds, new StorageOptions("bucket"), new PersistenceReadiness(), NullLogger<CiPersistenceService>.Instance, snapshots);
         var written = new EntityStore<CiBuild>([]);
-        var writer = Service(written);
+        var manifests = Manifests(snapshots, written);
+        var writer = Service(snapshots, written, manifests);
         await writer.StartingAsync(default);
-        var service = new CiBuildService(written, new IdProvider(), TimeProvider.System);
+        var service = new CiBuildService(written, manifests, new IdProvider(), TimeProvider.System);
         var pipelineId = Id.New<Pipeline>();
-        service.Finish(service.Start(pipelineId, new string('a', 40)), "{\"apiVersion\":\"2.0\"}", null);
+        service.Finish(service.Start(pipelineId, new string('a', 40)), ManifestWithCode('1'), null);
         service.Finish(service.Start(pipelineId, new string('b', 40)), null, ["Build/describe failed: the build failed (exit 1)."]);
         service.Start(pipelineId, new string('c', 40));
         await writer.SaveIfDirtyAsync();
-        service.Finish(service.Start(pipelineId, new string('a', 40)), "{\"apiVersion\":\"2.1\"}", null);
+        var first = CanonicalHash(ManifestWithCode('1'));
+        await Assert.That(snapshots.Objects.ContainsKey(StorageLayout.ManifestKey(first))).IsTrue();
+        service.Finish(service.Start(pipelineId, new string('a', 40)), ManifestWithCode('2'), null);
         await writer.SaveIfDirtyAsync();
 
         var read = new EntityStore<CiBuild>([]);
-        await Service(read).StartingAsync(default);
+        var readManifests = Manifests(snapshots, read);
+        await Service(snapshots, read, readManifests).StartingAsync(default);
 
-        await Assert.That(read.List().OrderBy(b => b.CommitSha).Select(b => (b.CommitSha[0], b.Status, b.Manifest, string.Join("|", b.Problems ?? []))))
+        await Assert.That(read.List().OrderBy(b => b.CommitSha).Select(b => (b.CommitSha[0], b.Status, b.ManifestHash, b.CodeHash, string.Join("|", b.Problems ?? []))))
             .IsEquivalentTo(new[]
             {
-                ('a', CiBuildStatus.Succeeded, (string?)"{\"apiVersion\":\"2.1\"}", ""),
-                ('b', CiBuildStatus.Failed, null, "Build/describe failed: the build failed (exit 1)."),
-                ('c', CiBuildStatus.Building, null, ""),
+                ('a', CiBuildStatus.Succeeded, (string?)CanonicalHash(ManifestWithCode('2')), (string?)Codes('2'), ""),
+                ('b', CiBuildStatus.Failed, null, null, "Build/describe failed: the build failed (exit 1)."),
+                ('c', CiBuildStatus.Building, null, null, ""),
             });
+        await Assert.That(readManifests.Parse(read.List().Single(b => b.CommitSha[0] == 'a').ManifestHash!).Map(m => m.CodeHash ?? "")).SucceededAndValue(v => v.IsEqualTo(Codes('2')));
+        await Assert.That(snapshots.Objects.ContainsKey(StorageLayout.ManifestKey(first))).IsFalse();
+    }
+
+    // Catches: a build object from before manifests were stored by hash losing its manifest, or keeping it inline (and in memory).
+    [Test]
+    public async Task A_build_object_holding_its_manifest_inline_moves_it_to_the_manifest_store()
+    {
+        var snapshots = new MemorySnapshotStore();
+        var pipelineId = Id.New<Pipeline>();
+        var sha = new string('a', 40);
+        var build = new CiBuild(Id.New<CiBuild>(), pipelineId, sha, CiBuildStatus.Succeeded, DateTimeOffset.UnixEpoch,
+            DateTimeOffset.UnixEpoch, Manifest: ManifestWithCode('3'));
+        snapshots.Objects[StorageLayout.CiBuildStateKey(pipelineId, sha)] = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(build, CiPersistenceJsonContext.Default.CiBuild);
+        snapshots.Objects[CiPersistenceService.Key] = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(
+            new CiStateSnapshot([], [], BuildKeys: [new CiBuildKey(pipelineId, sha)]), CiPersistenceJsonContext.Default.CiStateSnapshot);
+
+        var migrated = new EntityStore<CiBuild>([]);
+        await Service(snapshots, migrated).StartingAsync(default);
+        var read = new EntityStore<CiBuild>([]);
+        var readManifests = Manifests(snapshots, read);
+        await Service(snapshots, read, readManifests).StartingAsync(default);
+
+        var hash = CanonicalHash(ManifestWithCode('3'));
+        var expected = build with { ManifestHash = hash, CodeHash = Codes('3'), Manifest = null };
+        await Assert.That(migrated.List()).IsEquivalentTo([expected]);
+        await Assert.That(read.List()).IsEquivalentTo([expected]);
+        await Assert.That(System.Text.Encoding.UTF8.GetString(snapshots.Objects[StorageLayout.CiBuildStateKey(pipelineId, sha)])).DoesNotContain("\"manifest\"");
+        await Assert.That(readManifests.Parse(hash).Map(m => m.CodeHash ?? "")).SucceededAndValue(v => v.IsEqualTo(Codes('3')));
     }
 
     // Catches: losing the builds a snapshot from before builds had objects of their own held inline.
@@ -77,17 +129,15 @@ public class CiPersistenceServiceTests
         var snapshots = new MemorySnapshotStore();
         var pipelineId = Id.New<Pipeline>();
         var build = new CiBuild(Id.New<CiBuild>(), pipelineId, new string('a', 40), CiBuildStatus.Succeeded, DateTimeOffset.UnixEpoch,
-            DateTimeOffset.UnixEpoch, "{\"apiVersion\":\"2.0\"}");
+            DateTimeOffset.UnixEpoch, Manifest: ManifestWithCode('4'));
         snapshots.Objects[CiPersistenceService.Key] = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(
             new CiStateSnapshot([], [], [build]), CiPersistenceJsonContext.Default.CiStateSnapshot);
-        CiPersistenceService Service(EntityStore<CiBuild> builds) => new(new EntityStore<PullRequest>([]), new EntityStore<CiRun>([]),
-            new EntityStore<CiAttempt>([]), builds, new StorageOptions("bucket"), new PersistenceReadiness(), NullLogger<CiPersistenceService>.Instance, snapshots);
-        await Service(new EntityStore<CiBuild>([])).StartingAsync(default);
+        await Service(snapshots, new EntityStore<CiBuild>([])).StartingAsync(default);
 
         var read = new EntityStore<CiBuild>([]);
-        await Service(read).StartingAsync(default);
+        await Service(snapshots, read).StartingAsync(default);
 
-        await Assert.That(read.List()).IsEquivalentTo([build]);
+        await Assert.That(read.List()).IsEquivalentTo([build with { ManifestHash = CanonicalHash(ManifestWithCode('4')), CodeHash = Codes('4'), Manifest = null }]);
         await Assert.That(snapshots.Objects.ContainsKey(StorageLayout.CiBuildStateKey(pipelineId, build.CommitSha))).IsTrue();
         await Assert.That(System.Text.Json.JsonSerializer.Deserialize(snapshots.Objects[CiPersistenceService.Key],
             CiPersistenceJsonContext.Default.CiStateSnapshot)!.Builds).IsNull();
@@ -101,18 +151,19 @@ public class CiPersistenceServiceTests
         var snapshots = new MemorySnapshotStore();
         var pullStore = new EntityStore<PullRequest>([]);
         var buildStore = new EntityStore<CiBuild>([]);
-        var service = new CiPersistenceService(pullStore, new EntityStore<CiRun>([]), new EntityStore<CiAttempt>([]), buildStore,
-            new StorageOptions("bucket"), new PersistenceReadiness(), NullLogger<CiPersistenceService>.Instance, snapshots);
+        var manifests = Manifests(snapshots, buildStore);
+        var service = Service(snapshots, buildStore, manifests, pulls: pullStore);
         await service.StartingAsync(default);
         var pipelineId = Id.New<Pipeline>();
         var pulls = new PullRequestService(pullStore, new IdProvider(), PullRequestFixtures.AllowedAuthors);
         for (var number = 1; number <= 400; number++)
             pulls.Observe(pipelineId, "main", Pull(number: number), DateTimeOffset.UnixEpoch);
-        var builds = new CiBuildService(buildStore, new IdProvider(), TimeProvider.System);
-        var manifest = string.Concat(Enumerable.Repeat("{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}}},", 2_400));
+        var builds = new CiBuildService(buildStore, manifests, new IdProvider(), TimeProvider.System);
+        var manifest = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Manifests", "Fixtures", "olve-pipelines.manifest.json"));
         const int buildCount = 650;
-        for (var i = 0; i < buildCount; i++)
-            builds.Finish(builds.Start(pipelineId, i.ToString("x40")), manifest, null);
+        var built = builds.Finish(builds.Start(pipelineId, 0.ToString("x40")), manifest, null);
+        for (var i = 1; i < buildCount; i++)
+            buildStore.Set(built with { Id = Id.New<CiBuild>(), CommitSha = i.ToString("x40") });
         await service.SaveIfDirtyAsync();
 
         pulls.Observe(pipelineId, "main", Pull(number: 1, title: "Renamed"), DateTimeOffset.UnixEpoch.AddMinutes(1));
@@ -137,12 +188,11 @@ public class CiPersistenceServiceTests
         var pipelineId = Id.New<Pipeline>();
         tracked.Observe(pipelineId, "main", Pull(number: 3), DateTimeOffset.UnixEpoch);
         tracked.Observe(pipelineId, "main", Pull(number: 4), DateTimeOffset.UnixEpoch);
-        CiPersistenceService Service(EntityStore<CiQueueEntry> entries, CiQueueService queue) => new(new EntityStore<PullRequest>([]), new EntityStore<CiRun>([]),
-            new EntityStore<CiAttempt>([]), new EntityStore<CiBuild>([]), new StorageOptions("bucket"), new PersistenceReadiness(),
-            NullLogger<CiPersistenceService>.Instance, snapshots, entries, queue);
+        CiPersistenceService QueueService(EntityStore<CiQueueEntry> entries, CiQueueService queue) =>
+            Service(snapshots, new EntityStore<CiBuild>([]), entries: entries, queue: queue);
         var written = new EntityStore<CiQueueEntry>([]);
         var writtenQueue = new CiQueueService(written, new IdProvider(), TimeProvider.System);
-        var writer = Service(written, writtenQueue);
+        var writer = QueueService(written, writtenQueue);
         await writer.StartingAsync(default);
         tracked.TryGet(pipelineId, 3, out var three);
         tracked.TryGet(pipelineId, 4, out var four);
@@ -153,7 +203,7 @@ public class CiPersistenceServiceTests
 
         var read = new EntityStore<CiQueueEntry>([]);
         var readQueue = new CiQueueService(read, new IdProvider(), TimeProvider.System);
-        await Service(read, readQueue).StartingAsync(default);
+        await QueueService(read, readQueue).StartingAsync(default);
 
         await Assert.That(readQueue.Unfinished(pipelineId)).IsEquivalentTo(writtenQueue.Unfinished(pipelineId), TUnit.Assertions.Enums.CollectionOrdering.Matching);
         await Assert.That(readQueue.Limit(pipelineId)).IsEqualTo(new CiQueueLimit(pipelineId, 2, 3));
@@ -164,11 +214,9 @@ public class CiPersistenceServiceTests
     public async Task Previews_survive_a_restart()
     {
         var snapshots = new MemorySnapshotStore();
-        CiPersistenceService Service(EntityStore<Preview> previews) => new(new EntityStore<PullRequest>([]), new EntityStore<CiRun>([]),
-            new EntityStore<CiAttempt>([]), new EntityStore<CiBuild>([]), new StorageOptions("bucket"), new PersistenceReadiness(),
-            NullLogger<CiPersistenceService>.Instance, snapshots, previews: previews);
+        CiPersistenceService PreviewService(EntityStore<Preview> previews) => Service(snapshots, new EntityStore<CiBuild>([]), previews: previews);
         var written = new EntityStore<Preview>([]);
-        var writer = Service(written);
+        var writer = PreviewService(written);
         await writer.StartingAsync(default);
         var preview = new Preview(Id.New<Preview>(), Id.New<Pipeline>(), 7, PreviewState.Failing, Id.New<CiRun>(), 12, DateTimeOffset.UnixEpoch,
             [new Olve.Pipelines.Pipelines.Runs.AttemptLink("https://pr-7.example", "web")], Id.New<CiRun>(), 2, DateTimeOffset.UnixEpoch.AddMinutes(5));
@@ -176,7 +224,7 @@ public class CiPersistenceServiceTests
         await writer.SaveIfDirtyAsync();
 
         var read = new EntityStore<Preview>([]);
-        await Service(read).StartingAsync(default);
+        await PreviewService(read).StartingAsync(default);
 
         await Assert.That(read.List()).IsEquivalentTo([preview]);
     }

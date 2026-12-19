@@ -38,6 +38,10 @@ public static class StorageLayout
     public static string BuildBinaryKey(Id<Pipeline> pipelineId, string commitSha)
         => $"versions/{Format(pipelineId)}/builds/{commitSha}/step.tar.gz";
 
+    /// <summary>A manifest by its hash (<c>sha256:&lt;hex&gt;</c>), shared by every version and CI build that has it.</summary>
+    public static string ManifestKey(string manifestHash)
+        => $"manifests/{manifestHash.Replace(':', '-')}.json";
+
     public static string VersionManifestKey(Id<Pipeline> pipelineId, int versionNumber)
         => $"{VersionPrefix(pipelineId, versionNumber)}/manifest.json";
 

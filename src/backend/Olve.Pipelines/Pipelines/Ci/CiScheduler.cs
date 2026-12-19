@@ -11,15 +11,24 @@ namespace Olve.Pipelines.Pipelines.Ci;
 
 /// <summary>
 /// Each CI definition's plan: its manifest's <c>ci</c> stages, flattened like a pipeline's. A run's definition is its
-/// version's, or the build of its own tested commit. Singleton (versions and finished builds are immutable).
+/// version's, or the build of its own tested commit. Keeps the most recently used (versions and finished builds are
+/// immutable); a failure to read a manifest is not kept. Singleton.
 /// </summary>
-public class CiPlanCache(RunPlanCache plans, PipelineVersionService versions, CiBuildService builds)
+public class CiPlanCache(RunPlanCache plans, PipelineVersionService versions, CiBuildService builds, ManifestStore manifests)
 {
-    private readonly ConcurrentDictionary<Id<PipelineVersion>, Result<RunPlan>> _plans = new();
-    private readonly ConcurrentDictionary<Id<CiBuild>, Result<Manifest>> _manifests = new();
-    private readonly ConcurrentDictionary<Id<CiBuild>, Result<RunPlan>> _buildPlans = new();
-    private readonly ConcurrentDictionary<Id<PipelineVersion>, Result<RunPlan>> _closePlans = new();
-    private readonly ConcurrentDictionary<Id<CiBuild>, Result<RunPlan>> _buildClosePlans = new();
+    private readonly LruCache<Id<PipelineVersion>, Result<RunPlan>> _plans = new(RunPlanCache.Capacity);
+    private readonly LruCache<Id<CiBuild>, Result<Manifest>> _manifests = new(RunPlanCache.Capacity);
+    private readonly LruCache<Id<CiBuild>, Result<RunPlan>> _buildPlans = new(RunPlanCache.Capacity);
+    private readonly LruCache<Id<PipelineVersion>, Result<RunPlan>> _closePlans = new(RunPlanCache.Capacity);
+    private readonly LruCache<Id<CiBuild>, Result<RunPlan>> _buildClosePlans = new(RunPlanCache.Capacity);
+
+    /// <summary>The <c>codeHash</c> of the run's definition, without reading its manifest (null: none or unknown).</summary>
+    public string? CodeHash(CiRun run)
+    {
+        if (!run.OwnDefinition)
+            return versions.TryGet(run.VersionId, out var version) ? version.CodeHash : null;
+        return builds.TryGet(run.PipelineId, run.TestedSha, out var build) && build.Status is CiBuildStatus.Succeeded ? build.CodeHash : null;
+    }
 
     /// <summary>The binary the run's steps run: its version's, or its own build's.</summary>
     public bool BinaryKey(CiRun run, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out string? key)
@@ -41,12 +50,12 @@ public class CiPlanCache(RunPlanCache plans, PipelineVersionService versions, Ci
             return run.IsClose ? GetClose(run.VersionId) : Get(run.VersionId);
         if (!builds.TryGet(run.PipelineId, run.TestedSha, out var build) || build.Status is not CiBuildStatus.Succeeded)
             return new ConflictProblem("The pull request's definition isn't built.");
-        return (run.IsClose ? _buildClosePlans : _buildPlans).GetOrAdd(build.Id, _ => Manifest(build).TryPickProblems(out var problems, out var manifest)
+        return Cached(run.IsClose ? _buildClosePlans : _buildPlans, build.Id, _ => Manifest(build).TryPickProblems(out var problems, out var manifest)
             ? problems
             : run.IsClose ? FromOnClose(manifest) : FromCi(manifest, "The pull request's definition declares no CI."));
     }
 
-    private Result<RunPlan> GetClose(Id<PipelineVersion> versionId) => _closePlans.GetOrAdd(versionId, id =>
+    private Result<RunPlan> GetClose(Id<PipelineVersion> versionId) => Cached(_closePlans, versionId, id =>
         plans.Get(id).TryPickProblems(out var problems, out var plan) ? problems : FromOnClose(plan.Manifest));
 
     private static Result<RunPlan> FromOnClose(Manifest manifest) =>
@@ -54,12 +63,23 @@ public class CiPlanCache(RunPlanCache plans, PipelineVersionService versions, Ci
             ? RunPlan.From(manifest with { Stages = [onClose] })
             : new ConflictProblem("The definition declares no onClose.");
 
-    public Result<RunPlan> Get(Id<PipelineVersion> versionId) => _plans.GetOrAdd(versionId, id =>
+    public Result<RunPlan> Get(Id<PipelineVersion> versionId) => Cached(_plans, versionId, id =>
         plans.Get(id).TryPickProblems(out var problems, out var plan) ? problems : FromCi(plan.Manifest, "The version declares no CI."));
 
     /// <summary>A succeeded build's manifest, parsed.</summary>
-    public Result<Manifest> Manifest(CiBuild build) => _manifests.GetOrAdd(build.Id, _ =>
-        build.Manifest is { } text ? ManifestParser.Parse(text) : new ConflictProblem("The pull request's definition isn't built."));
+    public Result<Manifest> Manifest(CiBuild build) => Cached(_manifests, build.Id, _ =>
+        build.ManifestHash is { } hash ? manifests.Parse(hash) : new ConflictProblem("The pull request's definition isn't built."));
+
+    private static Result<T> Cached<TKey, T>(LruCache<TKey, Result<T>> cache, TKey key, Func<TKey, Result<T>> create) where TKey : notnull
+    {
+        if (cache.TryGet(key, out var cached))
+            return cached;
+        var value = create(key);
+        if (value.TryPickProblems(out var problems) && problems.Any(p => p.IsRetryable))
+            return value;
+        cache.Set(key, value);
+        return value;
+    }
 
     private static Result<RunPlan> FromCi(Manifest manifest, string noCi)
     {
@@ -153,6 +173,14 @@ public class CiScheduler(
 
         if (plans.Get(run).TryPickProblems(out var planProblems, out var plan))
         {
+            if (planProblems.Any(p => p.IsRetryable))
+            {
+                logger.LogProblems(LogLevel.Warning, planProblems, "CI run #{RunNumber} of pipeline '{PipelineId}' waits: its definition's manifest could not be read",
+                    run.Number, run.PipelineId);
+                _ = Task.Delay(ManifestStore.RetryAfter, time).ContinueWith(_ => Advance(runId), TaskScheduler.Default);
+                return;
+            }
+
             logger.LogProblems(LogLevel.Error, planProblems, "CI run #{RunNumber} of pipeline '{PipelineId}' has no usable plan in version {VersionNumber}; failing it",
                 run.Number, run.PipelineId, run.VersionNumber);
             Complete(run, RunStatus.Failed);

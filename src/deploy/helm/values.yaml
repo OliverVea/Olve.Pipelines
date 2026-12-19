@@ -74,10 +74,9 @@ resources:
     memory: 256Mi
   limits:
     cpu: 500m
-    # 256Mi ran out (OutOfMemoryException, 502s, failed saves) when every binding resumed at
-    # once after an expired GitHub token was replaced. Headroom, not a fix: memory grows with
-    # job events until restart (#26).
-    memory: 512Mi
+    # 512Mi ran out saving CI state after a flood of pull requests (OutOfMemoryException,
+    # crash loop), and prod idles near 700Mi; .NET caps its heap at 75% of this.
+    memory: 2Gi
 
 # The instance's own Garage (S3-compatible, single node); the access key and bucket are created at
 # startup from the credentials Secret (keys root-user, root-password, rpc-secret). Empty storage

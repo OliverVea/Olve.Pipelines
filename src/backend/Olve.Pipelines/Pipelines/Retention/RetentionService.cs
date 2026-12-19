@@ -18,7 +18,7 @@ namespace Olve.Pipelines.Pipelines.Retention;
 /// <see cref="RetentionOptions.DryRun"/>) delete in a crash-safe order — expired runs through
 /// <see cref="RunService.Delete"/> under the scheduling lock (cascading attempts; persistence drops their
 /// <c>run.json</c> only after an index without them is written), a persistence flush, then their other objects,
-/// leftover objects, Secrets and Jobs. A run resumed since the plan stays, and with it its objects and binary. Every sweep logs per-category counts; a dry run also logs each item it
+/// leftover objects, Secrets and Jobs; then CI's expired runs and builds (<see cref="CiRetentionPlanner"/>). A run resumed since the plan stays, and with it its objects and binary. Every sweep logs per-category counts; a dry run also logs each item it
 /// would delete. Best-effort: a failed listing skips that part, a failed sweep is retried next interval.
 /// Skipped entirely in Ephemeral storage mode.
 /// </summary>
@@ -105,7 +105,7 @@ public class RetentionService(
                 .Select(r => StorageLayout.BuildBinaryKey(r.PipelineId, r.TestedSha)).ToHashSet(StringComparer.Ordinal),
         };
 
-        var plan = RetentionPlanner.Plan(inputs, options);
+        var plan = RetentionPlanner.Plan(inputs, options) with { Ci = PlanCi(sp) };
         LogItems(plan, names);
 
         if (!options.DryRun)
@@ -115,7 +115,13 @@ public class RetentionService(
         return plan;
     }
 
-    /// <summary>The run whose <c>pl</c> binaries <c>/download</c> serves — the same query the endpoint uses.</summary>
+    private CiRetentionPlan PlanCi(IServiceProvider sp) =>
+        sp.GetService<EntityStore<CiRun>>() is { } runs
+            ? CiRetentionPlanner.Plan(time.GetUtcNow(), runs.List(), sp.GetService<EntityStore<CiAttempt>>()?.List() ?? [],
+                sp.GetService<EntityStore<PullRequest>>()?.List() ?? [], sp.GetService<EntityStore<CiBuild>>()?.List() ?? [],
+                sp.GetService<EntityStore<Preview>>()?.List() ?? [])
+            : new CiRetentionPlan([], []);
+
     /// <summary>CI runs whose binary must stay: running ones, and those that deployed a preview not yet removed (its teardown uses it).</summary>
     private static IEnumerable<CiRun> CiRunsInUse(IServiceProvider sp)
     {
@@ -124,6 +130,7 @@ public class RetentionService(
         return runs.Where(r => r.Status is RunStatus.Running || deployers.Contains(r.Id));
     }
 
+    /// <summary>The run whose <c>pl</c> binaries <c>/download</c> serves — the same query the endpoint uses.</summary>
     private static IReadOnlySet<Id<Run>> PinnedRuns(IServiceProvider sp) =>
         sp.GetService<CliReleaseQuery>() is { } cli && cli.TryGetLatest(out var attempt)
             ? new HashSet<Id<Run>> { attempt.RunId }
@@ -169,6 +176,8 @@ public class RetentionService(
                 logger.LogWarning("Retention: {FailedCount} of {ObjectCount} objects could not be deleted", failed, objects.Count);
         }
 
+        await ApplyCiAsync(sp, plan.Ci, objectStore, ct);
+
         if (plan.Secrets.Count == 0 && plan.Jobs.Count == 0)
             return;
 
@@ -177,6 +186,60 @@ public class RetentionService(
             await kubernetes.DeleteSecretAsync(ns, secret.Name, ct);
         foreach (var job in plan.Jobs)
             await kubernetes.DeleteJobAsync(ns, job.Name, ct);
+    }
+
+    /// <summary>
+    /// Deletes the plan's CI runs (with their attempts) and builds under the CI scheduling lock, waits until CI state no
+    /// longer lists them, then deletes the runs' objects (<c>ci/&lt;p&gt;/&lt;run&gt;/</c>). A run that started again or a
+    /// build a running run now uses stays.
+    /// </summary>
+    private async Task ApplyCiAsync(IServiceProvider sp, CiRetentionPlan ci, IRetentionObjectStore? objectStore, CancellationToken ct)
+    {
+        if (ci.ExpiredRuns.Count == 0 && ci.ExpiredBuilds.Count == 0)
+            return;
+
+        var runs = sp.GetRequiredService<CiRunService>();
+        var attempts = sp.GetRequiredService<CiAttemptService>();
+        var builds = sp.GetRequiredService<CiBuildService>();
+        var deleted = new List<CiRun>();
+        sp.GetRequiredService<CiSchedulingLock>().Run(() =>
+        {
+            foreach (var run in ci.ExpiredRuns)
+            {
+                if (!runs.TryGet(run.Id, out var current) || current.Status is RunStatus.Running)
+                    continue;
+                foreach (var attempt in attempts.ListByRun(run.Id))
+                    attempts.Delete(attempt.Id).DiscardResult();
+                runs.Delete(run.Id).DiscardResult();
+                deleted.Add(run);
+            }
+
+            foreach (var build in ci.ExpiredBuilds)
+            {
+                if (builds.TryGet(build.PipelineId, build.CommitSha, out var current) && current.Id == build.Id
+                    && !runs.ListByPipeline(build.PipelineId).Any(r => r is { Status: RunStatus.Running, OwnDefinition: true } && r.TestedSha == build.CommitSha))
+                    builds.Forget(build.PipelineId, build.CommitSha);
+            }
+        });
+
+        if (deleted.Count == 0 || objectStore is null)
+            return;
+        if (sp.GetServices<IHostedService>().OfType<CiPersistenceService>().FirstOrDefault() is { } persistence
+            && (await persistence.SavedAsync(ct)).TryPickProblems(out _))
+        {
+            logger.LogWarning("Retention: CI state could not be saved; the objects of {RunCount} deleted CI runs stay until the next sweep", deleted.Count);
+            return;
+        }
+
+        var keys = new List<string>();
+        foreach (var run in deleted)
+        {
+            if (await TryAsync($"list the objects of CI run #{run.Number}", () => objectStore.ListAsync($"{StorageLayout.CiRunPrefix(run.PipelineId, run.Number)}/", ct)) is { } listed)
+                keys.AddRange(listed.Select(o => o.Key));
+        }
+
+        if (keys.Count > 0 && await objectStore.DeleteAsync(keys, ct) is var failed and > 0)
+            logger.LogWarning("Retention: {FailedCount} of {ObjectCount} CI objects could not be deleted", failed, keys.Count);
     }
 
     private void LogItems(RetentionPlan plan, IReadOnlyDictionary<Id<Pipeline>, string> names)
@@ -198,6 +261,13 @@ public class RetentionService(
             logger.LogInformation("Retention {Verb} {Category} '{Group}': {ObjectCount} objects, {Bytes} bytes, last modified {LastModified:o}",
                 verb, group.Key.Category, group.Key.Group, group.Count(), group.Sum(o => o.Object.Size), group.Max(o => o.Object.LastModified));
 
+        foreach (var run in plan.Ci.ExpiredRuns)
+            logger.LogInformation("Retention {Verb} CI run #{RunNumber} of pipeline '{PipelineName}' ('{PipelineId}'), {RunStatus}, finished {FinishedAt:o}",
+                verb, run.Number, names.GetValueOrDefault(run.PipelineId, "(deleted pipeline)"), run.PipelineId, run.Status, run.FinishedAt ?? run.CreatedAt);
+        foreach (var build in plan.Ci.ExpiredBuilds)
+            logger.LogInformation("Retention {Verb} the CI build of '{CommitSha}' in pipeline '{PipelineName}' ('{PipelineId}'), {BuildStatus}",
+                verb, build.CommitSha, names.GetValueOrDefault(build.PipelineId, "(deleted pipeline)"), build.PipelineId, build.Status);
+
         foreach (var secret in plan.Secrets)
             logger.LogInformation("Retention {Verb} orphaned K8s Secret '{SecretName}' (created {Created:o})", verb, secret.Name, secret.Created);
         foreach (var job in plan.Jobs)
@@ -210,13 +280,13 @@ public class RetentionService(
         int Count(RetentionCategory c) => plan.Objects.Count(o => o.Category == c);
 
         logger.LogInformation(
-            "Retention sweep{DryRun}: runs {RunsKept} kept, {RunsExpired} expired; objects of expired runs {ExpiredRunObjects}, orphaned run objects {OrphanedRunObjects} ({OrphanedRuns} runs), result archives {ResultArchives}, binaries {BuildsDeleted} deleted / {BuildsKept} kept, trigger events {TriggerEvents}; {Bytes} bytes; K8s Secrets {Secrets}, Jobs {Jobs}{Unavailable}",
+            "Retention sweep{DryRun}: runs {RunsKept} kept, {RunsExpired} expired; objects of expired runs {ExpiredRunObjects}, orphaned run objects {OrphanedRunObjects} ({OrphanedRuns} runs), result archives {ResultArchives}, binaries {BuildsDeleted} deleted / {BuildsKept} kept, trigger events {TriggerEvents}; {Bytes} bytes; CI runs {CiRunsExpired} expired, CI builds {CiBuildsExpired} expired; K8s Secrets {Secrets}, Jobs {Jobs}{Unavailable}",
             options.DryRun ? " (dry run, nothing deleted)" : "",
             plan.RunsKept, plan.ExpiredRuns.Count,
             Count(RetentionCategory.ExpiredRun), Count(RetentionCategory.OrphanedRun),
             plan.Objects.Where(o => o.Category == RetentionCategory.OrphanedRun).Select(o => o.Group).Distinct().Count(),
             Count(RetentionCategory.ResultArchive), Count(RetentionCategory.Build), plan.BuildsKept, Count(RetentionCategory.TriggerEvent),
-            plan.Objects.Sum(o => o.Object.Size), plan.Secrets.Count, plan.Jobs.Count,
+            plan.Objects.Sum(o => o.Object.Size), plan.Ci.ExpiredRuns.Count, plan.Ci.ExpiredBuilds.Count, plan.Secrets.Count, plan.Jobs.Count,
             Unavailable(objectsUnavailable, jobsUnavailable, secretsUnavailable));
     }
 

@@ -139,6 +139,53 @@ public class RetentionServiceTests
         await Assert.That(setup.Objects.Deleted.Contains(key!)).IsEqualTo(deleted);
     }
 
+    // Catches: CI state kept forever, or a sweep deleting a CI run's objects but leaving the run (or the reverse).
+    [Test]
+    public async Task A_sweep_deletes_an_expired_CI_run_with_its_attempts_and_objects_and_an_unused_build()
+    {
+        var ids = new Olve.Pipelines.Jobs.IdProvider();
+        var ciRuns = new EntityStore<CiRun>();
+        var ciAttempts = new EntityStore<CiAttempt>();
+        var ciBuilds = new EntityStore<CiBuild>();
+        CiRun? old = null;
+        CiBuild? build = null;
+        var (service, setup) = Build(dryRun: false, configure: (services, version, objects, now) =>
+        {
+            CiRun Run(int number, int pull, DateTimeOffset at) => new(ids.Create<CiRun>(), version.PipelineId, number, pull, "t", "b", false,
+                number.ToString("x40"), number.ToString("x40"), "tree", "main", version.Id, version.Number, "{}", RunStatus.Succeeded, at, at, OwnDefinition: true);
+            old = Run(1, 5, now.AddDays(-400));
+            ciRuns.Set(old);
+            for (var n = 2; n <= CiRetentionPlanner.KeepLatestRuns + 1; n++)
+                ciRuns.Set(Run(n, 6, now));
+            ciAttempts.Set(new CiAttempt(ids.Create<CiAttempt>(), version.PipelineId, old.Id, 1, "test", 1,
+                new AttemptStatus.Succeeded(old.CreatedAt, old.CreatedAt), old.CreatedAt));
+            build = new CiBuild(ids.Create<CiBuild>(), version.PipelineId, old.TestedSha, CiBuildStatus.Succeeded, old.CreatedAt);
+            ciBuilds.Set(build);
+            var pulls = new EntityStore<PullRequest>();
+            pulls.Set(new PullRequest(ids.Create<PullRequest>(), version.PipelineId, 5, "t", "b", "h", false, PullRequestState.Merged, null, now.AddDays(-400), now));
+            pulls.Set(new PullRequest(ids.Create<PullRequest>(), version.PipelineId, 6, "t", "b", "h", false, PullRequestState.Open, null, now, now));
+            services.AddSingleton(ciRuns);
+            services.AddSingleton(ciAttempts);
+            services.AddSingleton(ciBuilds);
+            services.AddSingleton(pulls);
+            services.AddSingleton(new CiRunService(ciRuns, ids, TimeProvider.System));
+            services.AddSingleton(new CiAttemptService(ciAttempts, ciRuns, ids, TimeProvider.System));
+            services.AddSingleton(new CiBuildService(ciBuilds, Ci.CiPersistenceServiceTests.Manifests(new MemorySnapshotStore(), ciBuilds), ids, TimeProvider.System));
+            services.AddSingleton(new CiSchedulingLock());
+            objects.Objects.Add(new StoredObject($"{StorageLayout.CiRunPrefix(version.PipelineId, 1)}/test/1/log", now, 5));
+            objects.Objects.Add(new StoredObject($"{StorageLayout.CiRunPrefix(version.PipelineId, 10)}/test/1/log", now, 6));
+        });
+
+        var plan = await service.SweepAsync(CancellationToken.None);
+
+        await Assert.That(plan.Ci.ExpiredRuns.Select(r => r.Number)).IsEquivalentTo([1]);
+        await Assert.That(ciRuns.TryGet(old!.Id, out _)).IsFalse();
+        await Assert.That(ciAttempts.List().Any(a => a.RunId == old.Id)).IsFalse();
+        await Assert.That(ciBuilds.TryGet(build!.Id, out _)).IsFalse();
+        await Assert.That(setup.Objects.Deleted.Where(k => k.StartsWith("ci/", StringComparison.Ordinal)))
+            .IsEquivalentTo([$"{StorageLayout.CiRunPrefix(old.PipelineId, 1)}/test/1/log"]);
+    }
+
     [Test]
     public async Task DryRun_DeletesNothing()
     {

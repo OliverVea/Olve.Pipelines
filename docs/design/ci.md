@@ -253,7 +253,7 @@ changes that never went through CI, such as pushes straight to `main`.
 Persistence follows CD's: `ci-state.json` (PRs, queue, sequences, previews, the run and build indexes),
 `ci/<p>/<run>/run.json` (a run and its attempts) and `ci/<p>/builds/<sha>.json` (a build of a PR's own definition,
 naming its manifest by hash; the manifest is stored once under `manifests/`, like a version's), with step outputs, files and logs under `ci/<p>/<run>/<step>/<attempt>/`.
-Retention doesn't delete CI runs: they go with their pipeline. A binary stays while a preview it deployed isn't removed, so its teardown can run.
+Retention (`CiRetentionPlanner`) deletes a finished CI run beyond its pipeline's latest 200 once every pull request it tested was closed more than 30 days ago, unless a live preview refers to it or a kept run reused its steps, and a build of a PR's own definition once no running run, open PR's latest run or live preview uses it. A binary stays while a preview it deployed isn't removed, so its teardown can run.
 
 ## API
 

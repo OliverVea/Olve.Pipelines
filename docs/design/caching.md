@@ -142,7 +142,7 @@ What the server hashes, in canonical JSON (`CanonicalJson`):
 |---|---|
 | Pipeline and step (or cell) name | The cache is per step. A cell's axis values are in its name. |
 | Step version | What the step declares. A change here clears its cache. |
-| Code identity | `codeHash` for now; see §12. |
+| Code identity | The whole-program `codeHash` (below). |
 | Input by content | Each input value; each file ref reduced to `path` + `sha256`, a filtered view to its `contentHash`. |
 | Values from uncached steps, by origin | See below. |
 | The step's config values | `ctx.config` entries (`StepDescriptor.ConfigEntries`, `Manifest.cs:136`) resolved from the run's config snapshot. A changed value doesn't bump the step's version, so the key has to carry it. |
@@ -155,6 +155,11 @@ outputs of cached steps (run or reused) are keyed by content. This rule is what 
 hold. A deploy's output is often byte-identical every run (`HelmRelease` is
 `{release, namespace, image, url}`, `src/sdk/src/library/models.ts:43-54`), so keyed by content, the
 smoke tests after it would hit.
+
+**Code identity is the whole-program `codeHash`.** Every key includes the manifest's `codeHash`, so a
+result made by older code is never reused. The cost is that any code change clears every step's
+cache, a change to one handler included. A per-step code hash (the step's handler and what it
+imports) comes later and keeps the hits of steps whose code didn't change.
 
 **Not in the key:** secret values (the server never sees them; rotating a token doesn't clear the
 cache), the run number, the version stamp, timestamps, the commit unless it is an input.
@@ -175,13 +180,13 @@ is set. Such a step either fails without the secret or declares `none`.
 
 ## 5. Defaults: cached, unless a step says `none`
 
-- **Caching is on by default.** A step opts out with `cache: 'none'` (the name is still to settle;
-  see §12).
-- **Every library step declares its own policy**, so the default (and any heuristic for it, §12)
-  applies only to a user's own step that says nothing. `gitHubSource` is cached: it is pinned by its
-  `sha`, and its token only grants access. It declares a secret (`github-source.ts:71`), so under a
-  default of "not cached when it has secrets" it would otherwise be `none`, and by §4 nothing
-  downstream of the source step would ever hit.
+- **A step that doesn't say is cached.** A step opts out with `cache: 'none'` (the name is still to
+  settle; see §12). The service doesn't guess: declaring secrets or `clusterAccess` doesn't make a
+  step uncached. `gitHubSource` declares a secret (`github-source.ts:71`) and is cached: it is pinned
+  by its `sha`, and its token only grants access.
+- **A user's own step with side effects must say `none`.** A custom deploy, publish or notification
+  that forgets it is reused instead of run: the run shows it succeeded, and nothing happened. This is
+  the price of the plain default, and the authoring docs say it where they introduce `cache`.
 - **Library steps with side effects declare `none` themselves:** `helmDeployInCluster`,
   `helmDeployOverSsh`, `composeDeploy`, `mirrorToRepo`, the static-site deploys and previews, and
   `imageBuild` without `contentTag`. That last one tags the image with the run's version and passes
@@ -327,18 +332,6 @@ changed, which is what #205 asks for.
 
 ## 12. Open questions
 
-- **The default for a user's own step that doesn't say.**
-  - Cached unless it declares secrets or `clusterAccess` (recommended): those usually mean it
-    changes something outside. This is safe only because library steps declare their own policy
-    (§5): `gitHubSource` has a secret and must stay cached.
-  - Cached, and the author says `none`: simpler, but a forgotten `none` on a custom deploy reuses
-    a deploy that never happened.
-- **Code identity.**
-  - Include the whole-program `codeHash` in every key for now: never stale, but any code change
-    clears every step's cache, including a change to one handler. Later, a per-step code hash (the
-    step's handler and what it imports).
-  - Only the step's version: keeps more hits, but a changed handler reuses results of the old code
-    with no error.
 - **Durations and garbage collection.** TTLs per step; a maximum age for reuse; and what happens when
   a reused output's files or images are gone (files: retention pins them, §3.4; images: a registry
   can delete a `contentTag` image, so a hit on an image the registry no longer has should miss,

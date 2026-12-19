@@ -7,10 +7,31 @@ needs Oliver's approval of the spec diff alone before any code is built.
 
 ## 1. Why
 
-Most of a push's time goes to steps whose result can't have changed: unit tests of a part of the repo
-the commit didn't touch, a build of a project whose sources and packages are the same, an image whose
-context is identical. `pl run critical-path` shows where the time goes. Caching skips that work and
-reuses the earlier result.
+Where a push's time goes was measured on 2026-12-19 with `pl run critical-path` (succeeded runs
+only; SHARE is a step's part of the summed critical path):
+
+| Pipeline | Command | Runs | Per run | Largest shares |
+|---|---|---|---|---|
+| Olve.Pipelines v2 | `pl run critical-path "Olve.Pipelines v2" --from 400 --to 425` | 17 | 14m25s | beta-test 25.5%, build-cli (windows) 19.0%, publish-cli 14.1%, real-system-test 9.0%, publish-images 8.1%, promote 7.1%, deploy-prod 6.7%, test 3.2%, spec 2.4%, source 2.1% |
+| Olve.Trains | `pl run critical-path "Olve.Trains" --from 250 --to 269` | 12 | 14m20s | stage-engine 32.1%, test 30.8%, visual-review 11.4%, publish-engine 7.2%, publish-itch 6.8%, build 5.2%, source 3.9%, web-image 2.5% |
+
+For Olve.Pipelines most of a push's latency is deploys, tests against the deployed beta and
+publishing: steps that act on the world or check it, which a cache must never skip. The work a cache
+could reuse is at most about a quarter: build-cli (20.2% with the linux cell), test and spec. And
+build-cli reads `ctx.run.version` into the binary, so its input differs on every run; it hits only
+once the version stops being part of what it builds. For Olve.Trains the picture is different: test
+(30.8%) and possibly stage-engine (32.1%) are large, and where their input is unchanged a cache
+shortens a push.
+
+CI already reuses a step on an identical tree ([ci.md](ci.md#reuse-by-identical-tree)). Over the
+finished CI runs #ci212–#ci307 of Olve.Pipelines v2 (95 runs, 63 distinct trees, 31 pull requests;
+read with `pl ci get --json "Olve.Pipelines v2#ci<n>"`), 54 of 499 step executions were reused and
+only 11 ran again on a tree where the same step had already succeeded. The other 434 ran on a tree
+that differed somewhere; how many of them had a step input that did not change was not measured. That
+is the work a per-step key reaches and a tree key does not: the same steps across pull requests and
+reruns. So caching's larger win is likely total compute rather than push latency.
+
+Caching reuses an earlier result when a step's own input is the same.
 
 The model follows Dagger's: a function's result is cached by its content-addressed inputs, and each
 function sets its own cache policy (per-function cache control since Dagger 0.19.4, from the blog post

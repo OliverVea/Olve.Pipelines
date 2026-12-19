@@ -386,6 +386,9 @@ model Attempt {
   timings?: AttemptTimings | null;
   answers?: Record<ExternalAnswer> | null;
   links?: AttemptLink[] | null;
+
+  /** The image the step ran in: as written, or resolved from an input (`repository:tag@sha256:…`). Null until its Job is created. */
+  image?: string | null;
 }
 
 /** An attempt that is waiting, scheduled or in progress, by address. */

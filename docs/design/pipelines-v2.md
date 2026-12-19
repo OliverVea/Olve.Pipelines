@@ -4,8 +4,8 @@ The design of typed pipelines: how a pipeline is written, compiled, versioned an
 is in [docs/setup](../setup/index.md) (the authoring API in [pipeline-reference.md](../setup/pipeline-reference.md)
 and `src/sdk/README.md`); areas with a design of their own are [ci.md](ci.md),
 [pipeline-config.md](pipeline-config.md), [external-inputs.md](external-inputs.md),
-[matrix-builds.md](matrix-builds.md), [preview-environments.md](preview-environments.md) and
-[spec-first.md](spec-first.md). What comes next is in [roadmap.md](roadmap.md).
+[matrix-builds.md](matrix-builds.md), [preview-environments.md](preview-environments.md),
+[caching.md](caching.md) and [spec-first.md](spec-first.md). What comes next is in [roadmap.md](roadmap.md).
 
 ## 1. Goals
 
@@ -16,8 +16,8 @@ and `src/sdk/README.md`); areas with a design of their own are [ci.md](ci.md),
 3. **Introspectable.** The models, steps and wiring are plain data in a manifest, so the GUI and
    `pl` can render forms, run plans, typed inputs/outputs and history without running user code.
 
-Not built: output caching and environments/tags (see [Open questions](#9-open-questions) and the
-[roadmap](roadmap.md)).
+Not built: output caching (designed in [caching.md](caching.md)) and environments/tags (see
+[Open questions](#9-open-questions) and the [roadmap](roadmap.md)).
 
 ## 2. Concepts at a glance
 
@@ -554,7 +554,7 @@ runs/<pipelineId>/<run>/<step>/<attempt>/log
 
 **File refs carry the full address** — `{ run, step, attempt, path, sha256 }` — so continues and
 reruns reuse earlier outputs by reference without copying files, the harness can verify downloads,
-and content dedup is possible later.
+and inputs can be compared by content, which output caching keys on ([caching.md](caching.md)).
 
 **Queries** the service supports: `run/step[@attempt]` → output; latest successful output of a step
 across runs (promote; later the environments view); run by version stamp.
@@ -751,8 +751,9 @@ Every non-2xx answer but 401/403 (empty) has one body, `ApiProblem`:
 
 ## 9. Open questions
 
-- **Output caching** (reuse a succeeded attempt's output for the same step, code and input) and
-  promotion over environments are not built; see the [roadmap](roadmap.md). Manual rollback
+- **Output caching** (a step's key derived from its input, a hit reusing the earlier attempt) is
+  designed in [caching.md](caching.md), not built; promotion over environments is not built either
+  (see the [roadmap](roadmap.md)). Manual rollback
   (`pl rollback --until-stage`) is built ([rollback.md](../setup/rollback.md)); automatic rollback
   from checks, per-step rollback actions and rollback across pipeline versions are not.
 - No warning when a continue or rerun would roll an environment back to an older build.

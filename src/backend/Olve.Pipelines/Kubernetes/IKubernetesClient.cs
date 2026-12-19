@@ -14,6 +14,9 @@ public interface IKubernetesClient
     Task UpdateSecretAsync(string ns, string secretName, Dictionary<string, string> data, CancellationToken ct = default);
     Task DeleteSecretAsync(string ns, string secretName, CancellationToken ct = default);
 
+    /// <summary>Creates a Secret of <paramref name="type"/>, or replaces the data of the one that exists (of the same type).</summary>
+    Task UpsertSecretAsync(string ns, string secretName, string type, Dictionary<string, string> data, CancellationToken ct = default);
+
     /// <summary>The Secret's values and version, null when it doesn't exist. No values is an empty dictionary.</summary>
     Task<SecretRevision?> GetSecretRevisionAsync(string ns, string secretName, CancellationToken ct = default);
 

@@ -15,9 +15,9 @@ const STORAGE_SECRET = 'olve-pipelines-minio';
 const STORAGE_ACCESS_KEY = 'olve-pipelines';
 // Every Job the server starts carries both labels.
 const SERVER_JOBS = 'app=olve-pipelines,olve-role';
-// The server's Secrets have no labels: its pipelines' secret values and its Jobs' URL Secrets.
+// The server's Secrets have no labels: its pipelines' secret values and image pull Secrets, and its Jobs' URL Secrets.
 const SERVER_SECRET =
-  /^olve-pipeline-[0-9a-f]{32}$|^olve-urls-[0-9a-f]{32}(-preflight)?$|^olve-(ci|build|map|fh)-[a-z0-9-]+-urls$/;
+  /^olve-pipeline-[0-9a-f]{32}(-pull)?$|^olve-urls-[0-9a-f]{32}(-preflight)?$|^olve-(ci|build|map|fh)-[a-z0-9-]+-urls$/;
 
 const step = (ctx: CommandContext, message: string) => ctx.out.line(`==> ${message}`);
 

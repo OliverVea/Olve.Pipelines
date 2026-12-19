@@ -16,6 +16,7 @@ public class PipelineSecretCopyService(
     PipelineSecretEvents secretEvents,
     PipelineService pipelines,
     PipelineSecretExpiryService expiries,
+    PipelinePullSecretService pullSecrets,
     IKubernetesClient kubernetes,
     KubernetesOptions options,
     ILogger<PipelineSecretCopyService> logger)
@@ -56,6 +57,7 @@ public class PipelineSecretCopyService(
             target.Name, target.Id, request.Overwrite);
 
         expiries.Copy(source.Id, target.Id, plan);
+        await pullSecrets.SyncAsync(targetId, ct);
         secretEvents.OnChanged.Invoke(targetId);
         return new CopySecretsResponse(copied);
     }

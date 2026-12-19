@@ -117,6 +117,13 @@ internal static class ManifestFixture
         Step(root, "deploy-beta").ReplaceImageWith("artifact");
     }
 
+    /// <summary>Pulls images from <paramref name="host"/> with the declared GITHUB_TOKEN (or <paramref name="password"/>) as password.</summary>
+    public static void ImagePull(JsonObject root, string host = "registry.ovea.pro", JsonNode? username = null, string password = "GITHUB_TOKEN") =>
+        root["imagePull"] = new JsonObject
+        {
+            [host] = new JsonObject { ["username"] = username ?? "olve", ["password"] = new JsonObject { ["secret"] = password } },
+        };
+
     /// <summary>The step runs in the image its input <paramref name="key"/> names instead of a fixed image.</summary>
     public static void ReplaceImageWith(this JsonObject step, string key)
     {

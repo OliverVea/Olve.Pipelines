@@ -105,7 +105,7 @@ public static class ManifestParser
     private static Manifest? ParseManifest(Ctx ctx, JsonElement e)
     {
         const string p = "$";
-        if (!ctx.Object(e, p, ["apiVersion", "name", "input", "harness", "models", "secrets", "triggers", "stages", "failureHandlers"], ["description", "config", "retention", "codeHash", "ci"]))
+        if (!ctx.Object(e, p, ["apiVersion", "name", "input", "harness", "models", "secrets", "triggers", "stages", "failureHandlers"], ["description", "config", "retention", "codeHash", "ci", "imagePull"]))
             return null;
 
         var apiVersion = ctx.String(e, "apiVersion", p);
@@ -128,11 +128,34 @@ public static class ManifestParser
         var codeHash = ctx.OptionalString(e, "codeHash", p);
         var hasCi = e.TryGetProperty("ci", out var ciElement);
         var ci = hasCi ? ParseCi(ctx, ciElement, "ci") : null;
+        var hasImagePull = e.TryGetProperty("imagePull", out _);
+        var imagePull = hasImagePull ? ctx.Dictionary(e, "imagePull", p, (v, path) => ParseImagePullCredential(ctx, v, path)) : null;
 
-        if ((hasCi && ci is null) || apiVersion is null || name is null || input is null || harness is null || models is null || secrets is null
+        if ((hasCi && ci is null) || (hasImagePull && imagePull is null) || apiVersion is null || name is null || input is null || harness is null || models is null || secrets is null
             || triggers is null || stages is null || failureHandlers is null || config is null || (hasRetention && retention is null))
             return null;
-        return new Manifest(apiVersion, name, description, input, harness, models, secrets, triggers, stages, failureHandlers) { Config = config, Retention = retention, CodeHash = codeHash, Ci = ci };
+        return new Manifest(apiVersion, name, description, input, harness, models, secrets, triggers, stages, failureHandlers) { Config = config, Retention = retention, CodeHash = codeHash, Ci = ci, ImagePull = imagePull };
+    }
+
+    private static ImagePullCredential? ParseImagePullCredential(Ctx ctx, JsonElement e, string path)
+    {
+        if (!ctx.Object(e, path, ["username", "password"], [])) return null;
+        string? username = null, usernameSecret = null;
+        var usernameEl = e.GetProperty("username");
+        if (usernameEl.ValueKind == JsonValueKind.String) username = usernameEl.GetString();
+        else usernameSecret = ParseSecretRef(ctx, usernameEl, Ctx.Child(path, "username"), "a string or {secret}");
+        var password = ParseSecretRef(ctx, e.GetProperty("password"), Ctx.Child(path, "password"), "{secret}");
+        return (username ?? usernameSecret) is null || password is null ? null : new ImagePullCredential(username, usernameSecret, password);
+    }
+
+    private static string? ParseSecretRef(Ctx ctx, JsonElement e, string path, string expected)
+    {
+        if (e.ValueKind != JsonValueKind.Object)
+        {
+            ctx.Error(ManifestIssueCodes.WrongType, path, $"expected {expected}");
+            return null;
+        }
+        return ctx.Object(e, path, ["secret"], []) ? ctx.String(e, "secret", path) : null;
     }
 
     private static ManifestCi? ParseCi(Ctx ctx, JsonElement e, string path)

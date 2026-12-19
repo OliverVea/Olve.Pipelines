@@ -28,7 +28,7 @@ public sealed class SetSecretHandler(PipelineSecretService secrets, ConfigActiva
         var id = PipelineViews.PipelineId(request.PipelineId);
         var result = await secrets.SetAsync(id, request.Name, request.Body.Value, request.Body.ExpiresAt, cancellationToken);
         if (!result.TryPickProblems(out var problems))
-            result = SecretViews.Recheck(gate, services, id, await secrets.ListSetAsync(id, cancellationToken));
+            result = await SecretViews.RecheckAsync(gate, services, id, await secrets.ListSetAsync(id, cancellationToken), cancellationToken);
         if (result.TryPickProblems(out problems))
         {
             var problem = ApiProblems.Of([.. problems]);
@@ -57,7 +57,7 @@ public sealed class DeleteSecretHandler(PipelineSecretService secrets, ConfigAct
                 "The config referenced by version {0} uses secret '{1}'; delete it with force to hold new runs until it is set again.", version, request.Name)));
         var result = await secrets.DeleteAsync(id, request.Name, cancellationToken);
         if (!result.TryPickProblems(out var problems))
-            result = SecretViews.Recheck(gate, services, id, await secrets.ListSetAsync(id, cancellationToken));
+            result = await SecretViews.RecheckAsync(gate, services, id, await secrets.ListSetAsync(id, cancellationToken), cancellationToken);
         if (result.TryPickProblems(out problems))
         {
             var problem = ApiProblems.Of([.. problems]);
@@ -112,12 +112,15 @@ public static class SecretViews
         ExpiresAt = s.ExpiresAt,
     };
 
-    public static Result Recheck(ConfigActivationService gate, IServiceProvider services, Id<Pipeline> pipelineId, IReadOnlySet<string>? setSecrets)
+    public static async Task<Result> RecheckAsync(ConfigActivationService gate, IServiceProvider services, Id<Pipeline> pipelineId, IReadOnlySet<string>? setSecrets, CancellationToken ct)
     {
         if (gate.Recheck(pipelineId, setSecrets).TryPickProblems(out var problems, out var activated))
             return Result.Failure(problems);
         if (activated is not null)
+        {
+            await services.GetRequiredService<PipelinePullSecretService>().SyncAsync(pipelineId, ct);
             ConfigService.ReleaseHeldPush(services, pipelineId);
+        }
         return Result.Success();
     }
 

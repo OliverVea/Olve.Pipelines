@@ -61,6 +61,9 @@ public sealed record HarnessJobRequest(
     /// <c>rollback</c> for a step's own rollback action.</summary>
     public string Mode { get; init; } = HarnessJobBuilder.RunMode;
 
+    /// <summary>The pipeline's image pull Secret (<see cref="PipelineSecrets.PullName"/>) the pod names; null when its manifest has no <c>imagePull</c>.</summary>
+    public string? PullSecretName { get; init; }
+
     /// <summary>
     /// Builds the request from an attempt's identity; the step fields come from the pinned manifest. A cell's Job runs
     /// its matrix step (<see cref="StepName"/>, also the <c>olve-step</c> label) with <see cref="Cell"/>. An attempt in
@@ -261,7 +264,8 @@ public static partial class HarnessJobBuilder
                         EnableServiceLinks: false,
                         ServiceAccountName: serviceAccount,
                         Tolerations: options.HelperNodes?.Tolerations,
-                        Affinity: options.HelperNodes?.Affinity)),
+                        Affinity: options.HelperNodes?.Affinity,
+                        ImagePullSecrets: request.PullSecretName is { } pull ? [new K8sSecretRef(pull)] : null)),
                 BackoffLimit: 0,
                 TtlSecondsAfterFinished: options.TtlSecondsAfterFinished,
                 ActiveDeadlineSeconds: options.DeadlineSeconds(request.TimeoutSeconds)));

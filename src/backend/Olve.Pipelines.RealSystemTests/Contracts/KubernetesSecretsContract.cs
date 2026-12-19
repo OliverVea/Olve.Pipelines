@@ -109,6 +109,36 @@ public abstract class KubernetesSecretsContract : ContractSuite
         await Assert.That(await s.Client.GetSecretRevisionAsync(s.Namespace, name)).IsNull();
     }
 
+    private const string DockerConfigType = "kubernetes.io/dockerconfigjson";
+
+    [Test]
+    public async Task TypedUpsert_CreatesThenReplacesTheValues()
+    {
+        Rule();
+        await using var s = await SubjectAsync();
+        var name = s.NewName();
+        const string first = """{"auths":{"registry.example":{"username":"u","password":"1","auth":"dTox"}}}""";
+        const string second = """{"auths":{"registry.example":{"username":"u","password":"2","auth":"dToy"}}}""";
+
+        await s.Client.UpsertSecretAsync(s.Namespace, name, DockerConfigType, new() { [".dockerconfigjson"] = first });
+        await s.Client.UpsertSecretAsync(s.Namespace, name, DockerConfigType, new() { [".dockerconfigjson"] = second });
+
+        await Assert.That(await s.Client.GetSecretAsync(s.Namespace, name)).IsEquivalentTo(new Dictionary<string, string> { [".dockerconfigjson"] = second });
+    }
+
+    [Test]
+    public async Task TypedUpsert_OverASecretOfAnotherType_Throws_AndKeepsIt()
+    {
+        Rule();
+        await using var s = await SubjectAsync();
+        var name = s.NewName();
+        await s.Client.CreateSecretAsync(s.Namespace, name, new() { ["A"] = "1" });
+
+        await Assert.That(async () => await s.Client.UpsertSecretAsync(s.Namespace, name, DockerConfigType,
+            new() { [".dockerconfigjson"] = """{"auths":{}}""" })).Throws<HttpRequestException>();
+        await Assert.That((await s.Client.GetSecretAsync(s.Namespace, name))!["A"]).IsEqualTo("1");
+    }
+
     [Test]
     public async Task Update_ReplacesAllValues()
     {

@@ -23,7 +23,7 @@ public sealed class HarnessJobFactory(S3UrlPresigner presigner, HarnessOptions o
     public async Task<Result<HarnessJobSpec>> CreateStepJobAsync(
         HarnessAttemptIdentity attempt, string binaryKey, string versionStamp, StepDescriptor step, string image, JsonElement? input,
         IReadOnlyList<string>? cases = null, IReadOnlyDictionary<string, string>? callbackUrls = null, MatrixCell? cell = null,
-        bool rollbackAction = false, CancellationToken ct = default)
+        bool rollbackAction = false, string? pullSecretName = null, CancellationToken ct = default)
     {
         var lateExpiry = options.LateUrlExpiry(step.TimeoutSeconds);
 
@@ -45,7 +45,7 @@ public sealed class HarnessJobFactory(S3UrlPresigner presigner, HarnessOptions o
             attempt, versionStamp, image, step.TimeoutSeconds, step.Secrets,
             new HarnessUrls(stepUrl, inputUrl, resultUrl, fileUrls) { CallbackUrls = callbackUrls ?? new Dictionary<string, string>() },
             step.ClusterAccess, cell) with
-        { Cases = cases ?? [] };
+        { Cases = cases ?? [], PullSecretName = pullSecretName };
         if (rollbackAction && !attempt.InPreflight)
             request = request with { Mode = HarnessJobBuilder.RollbackMode };
         return HarnessJobBuilder.Build(request, options);
@@ -70,7 +70,8 @@ public sealed class HarnessJobFactory(S3UrlPresigner presigner, HarnessOptions o
             new HarnessUrls(stepUrl, inputUrl, ResultUrl: null, new Dictionary<string, string>()),
             Role: HarnessJobBuilder.FailureHandlerRole,
             UrlSecretNameOverride: dispatch.UrlSecretName,
-            ClusterAccess: dispatch.Handler.ClusterAccess);
+            ClusterAccess: dispatch.Handler.ClusterAccess)
+        { PullSecretName = dispatch.PullSecretName };
         return HarnessJobBuilder.Build(request, options);
     }
 

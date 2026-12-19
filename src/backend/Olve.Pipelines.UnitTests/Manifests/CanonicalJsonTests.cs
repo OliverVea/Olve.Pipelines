@@ -55,11 +55,21 @@ public class CanonicalJsonTests
     }
 
     [Test]
-    public async Task AStepWithImageFrom_WritesBackToItsExactBytes()
+    [Arguments("imageFrom")]
+    [Arguments("imagePull, literal username")]
+    [Arguments("imagePull, secret username")]
+    public async Task AnOptionalField_WritesBackToItsExactBytes(string field)
     {
-        var text = Edit(ImageFromBuild);
+        Action<System.Text.Json.Nodes.JsonObject> edit = field switch
+        {
+            "imageFrom" => ImageFromBuild,
+            "imagePull, literal username" => r => ImagePull(r),
+            "imagePull, secret username" => r => ImagePull(r, username: new System.Text.Json.Nodes.JsonObject { ["secret"] = "GITHUB_TOKEN" }),
+            _ => throw new ArgumentOutOfRangeException(nameof(field)),
+        };
+        var text = Edit(edit);
 
-        await Assert.That(ManifestWriter.ToCanonicalJson(Mutate(ImageFromBuild))).IsEqualTo(CanonicalJson.Serialize(JsonDocument.Parse(text).RootElement));
+        await Assert.That(ManifestWriter.ToCanonicalJson(Mutate(edit))).IsEqualTo(CanonicalJson.Serialize(JsonDocument.Parse(text).RootElement));
     }
 
     [Test]

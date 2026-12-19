@@ -53,7 +53,7 @@ public class ReconcileBuildTests
         };
         var service = new PipelineReconcileService(
             runner, d.VersionService, d.ActivationService, d.Gate, new FakeSecretNames(),
-            d.PipelineService, d.EntityVersions, d.SchedulingLock, NullLogger<PipelineReconcileService>.Instance);
+            d.PipelineService, d.EntityVersions, d.SchedulingLock, d.PullSecrets, NullLogger<PipelineReconcileService>.Instance);
         return new Ctx(d, binding, service, k8s, storage);
     }
 

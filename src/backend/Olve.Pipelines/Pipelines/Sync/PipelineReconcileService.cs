@@ -38,6 +38,7 @@ public class PipelineReconcileService(
     PipelineService pipelines,
     AttachmentStore<Pipeline, EntityVersionMap> history,
     RunSchedulingLock schedulingLock,
+    PipelinePullSecretService pullSecrets,
     ILogger<PipelineReconcileService> logger) : IConfigReconciler
 {
     public async Task<Result<ReconcileReport>> ReconcileAsync(PipelineConfigBinding binding, string commitSha, CancellationToken ct)
@@ -51,6 +52,8 @@ public class PipelineReconcileService(
         var applied = Apply(binding.PipelineId, commitSha, manifestText, setSecrets);
         if (applied.TryPickProblems(out _, out var report))
             return applied; // logged by the caller, like a failed build
+        if (report.Pending is null)
+            await pullSecrets.SyncAsync(binding.PipelineId, ct);
 
         logger.LogInformation("Reconciled '{Repo}@{Sha}' ({Path}) for pipeline '{PipelineId}' in {ElapsedMs}ms: version {VersionNumber} ({Outcome}{Pending}); changed steps {ChangedSteps}, models {ChangedModels}",
             binding.Repo, commitSha, binding.Path, binding.PipelineId, sw.ElapsedMilliseconds, report.Version.Number,

@@ -37,6 +37,9 @@ public static partial class ManifestValidator
     [GeneratedRegex("^[A-Z_][A-Z0-9_]*$")]
     private static partial Regex SecretNameRegex();
 
+    [GeneratedRegex(@"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*(?::[0-9]{1,5})?$")]
+    private static partial Regex RegistryHostRegex();
+
     [GeneratedRegex("^[a-z][a-zA-Z0-9]*$")]
     private static partial Regex ConfigNameRegex();
 
@@ -91,6 +94,7 @@ public static partial class ManifestValidator
             CheckHeader();
             CheckModels();
             CheckSecrets();
+            CheckImagePull();
             CheckConfig();
             CheckTriggers();
 
@@ -149,6 +153,20 @@ public static partial class ManifestValidator
                 var path = $"secrets[{i}].name";
                 if (!SecretNameRegex().IsWholeMatch(s.Name)) Error(ManifestIssueCodes.SecretNameInvalid, path, $"secret name '{s.Name}' must match {SecretNameRegex()}");
                 if (!_secrets.Add(s.Name)) Error(ManifestIssueCodes.SecretDuplicate, path, $"secret '{s.Name}' is declared more than once");
+            }
+        }
+
+        private void CheckImagePull()
+        {
+            foreach (var (host, credential) in m.ImagePull ?? new Dictionary<string, ImagePullCredential>())
+            {
+                var path = $"imagePull[{host}]";
+                if (!RegistryHostRegex().IsMatch(host))
+                    Error(ManifestIssueCodes.ImagePullHostInvalid, path, $"imagePull: '{host}' is not a registry host (host or host:port, lower case)");
+                if (credential.UsernameSecret is { } user && !_secrets.Contains(user))
+                    Error(ManifestIssueCodes.ImagePullSecretUndeclared, $"{path}.username.secret", $"imagePull '{host}' uses secret '{user}', which is not in the pipeline's secrets");
+                if (!_secrets.Contains(credential.PasswordSecret))
+                    Error(ManifestIssueCodes.ImagePullSecretUndeclared, $"{path}.password.secret", $"imagePull '{host}' uses secret '{credential.PasswordSecret}', which is not in the pipeline's secrets");
             }
         }
 

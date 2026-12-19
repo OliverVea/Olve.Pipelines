@@ -75,6 +75,7 @@ public static class KubernetesConfiguration
         builder.Services.AddTransient<IAttemptLiveLogs, HarnessAttemptLiveLogs>();
         builder.Services.AddHostedService<PodWatchService>();
         builder.Services.AddHostedService<LeftoverJobCleanupService>();
+        builder.Services.AddHostedService<PipelinePullSecretSweep>();
         builder.Services.AddSingleton<IFailureHandlerLauncher, HarnessFailureHandlerLauncher>();
     }
 

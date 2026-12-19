@@ -30,6 +30,9 @@ public sealed record FailureHandlerDispatch(
 
     public string JobName => JobNamePrefix + DispatchId;
 
+    /// <summary>The image pull Secret the pod names; null when the pinned manifest has no <c>imagePull</c>.</summary>
+    public string? PullSecretName { get; init; }
+
     /// <summary>The Job's URL Secret (<c>&lt;job&gt;-urls</c>, like map-trigger and build Jobs).</summary>
     public string UrlSecretName => $"{JobName}-urls";
 
@@ -78,7 +81,8 @@ public static class FailureHandlerPlanner
 
             dispatches.Add(new FailureHandlerDispatch(
                 DispatchId(run, i, fh.Step.Name), pipeline, run, version, fh.Step, ConfigDelivery.WithConfig(inputJson, fh.Step, run.Config),
-                inScope.Select(a => a.StepName).ToList()));
+                inScope.Select(a => a.StepName).ToList())
+            { PullSecretName = PipelineSecrets.PullNameFor(pipeline.Id, manifest) });
         }
 
         return (dispatches, skipped);

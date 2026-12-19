@@ -123,7 +123,7 @@ public class KubernetesJobExecutor(
         {
             specResult = await factory.CreateStepJobAsync(
                 id, launch.BinaryKey, launch.VersionStamp, launch.Step, launch.Image, input.RootElement, launch.Cases, callbackUrls, launch.Cell,
-                launch.RollbackAction, ct);
+                launch.RollbackAction, launch.PullSecretName, ct);
         }
 
         if (specResult.TryPickProblems(out var specProblems, out var spec))

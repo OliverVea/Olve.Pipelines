@@ -233,6 +233,25 @@ public partial class KubernetesClient : IKubernetesClient, IDisposable
         }
     }
 
+    public async Task UpsertSecretAsync(string ns, string secretName, string type, Dictionary<string, string> data, CancellationToken ct = default)
+    {
+        var secret = new K8sSecret("v1", "Secret", new K8sMetadata(secretName), type, EncodeSecretData(data));
+        using var created = await _httpClient.PostAsJsonAsync($"api/v1/namespaces/{ns}/secrets", secret, KubernetesJsonContext.Default.K8sSecret, ct);
+        if (created.IsSuccessStatusCode)
+            return;
+        // No response body in the message: a refused Secret's body may quote its data.
+        if (created.StatusCode != System.Net.HttpStatusCode.Conflict)
+            throw new HttpRequestException($"Failed to create K8s Secret '{secretName}': {created.StatusCode}", null, created.StatusCode);
+
+        using var request = new HttpRequestMessage(HttpMethod.Put, $"api/v1/namespaces/{ns}/secrets/{secretName}")
+        {
+            Content = JsonContent.Create(secret, KubernetesJsonContext.Default.K8sSecret),
+        };
+        using var replaced = await _httpClient.SendAsync(request, ct);
+        if (!replaced.IsSuccessStatusCode)
+            throw new HttpRequestException($"Failed to replace K8s Secret '{secretName}': {replaced.StatusCode}", null, replaced.StatusCode);
+    }
+
     public async Task<bool> TryUpdateSecretAsync(string ns, string secretName, Dictionary<string, string> data, string resourceVersion, CancellationToken ct = default)
     {
         var secret = new K8sSecret(

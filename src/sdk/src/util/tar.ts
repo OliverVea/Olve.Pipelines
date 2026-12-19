@@ -3,7 +3,6 @@
 // sha256s). Extraction uses Bun.Archive.
 import {
   closeSync,
-  createReadStream,
   createWriteStream,
   lstatSync,
   openSync,
@@ -15,6 +14,7 @@ import {
   writeSync,
 } from 'node:fs';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createGzip } from 'node:zlib';
 
@@ -66,60 +66,67 @@ function paxRecord(key: string, value: string): string {
   return `${total}${body}`;
 }
 
-/** Writes `entries` (sorted by path here) as an uncompressed tar to `out`. */
-export function writeTar(out: string, entries: readonly TarEntry[]): void {
+/** The tar stream of `entries` (sorted by path here), in chunks read from disk as it is consumed. */
+function* tarChunks(entries: readonly TarEntry[]): Generator<Uint8Array> {
   const sorted = [...entries].sort((a, b) =>
     a.path < b.path ? -1 : a.path > b.path ? 1 : 0,
   );
+  const pad = (size: number) => (size % 512 ? new Uint8Array(512 - (size % 512)) : null);
+  for (const e of sorted) {
+    const name = e.type === 'dir' && !e.path.endsWith('/') ? e.path + '/' : e.path;
+    const link = e.type === 'symlink' ? e.target : '';
+    let size = 0;
+    if (e.type === 'file') size = lstatSync(e.source).size;
+    const pax: string[] = [];
+    if (enc.encode(name).length > 100) pax.push(paxRecord('path', name));
+    if (enc.encode(link).length > 100) pax.push(paxRecord('linkpath', link));
+    if (pax.length) {
+      const body = enc.encode(pax.join(''));
+      yield header('././@PaxHeader', body.length, 0o644, 'x');
+      yield body;
+      const p = pad(body.length);
+      if (p) yield p;
+    }
+    const shortName = enc.encode(name).length > 100 ? name.slice(0, 99) : name;
+    const mode = e.type === 'symlink' ? 0o777 : e.mode;
+    const flag = e.type === 'dir' ? '5' : e.type === 'symlink' ? '2' : '0';
+    yield header(
+      shortName,
+      size,
+      mode,
+      flag,
+      link.length > 100 ? link.slice(0, 99) : link,
+    );
+    if (e.type === 'file') {
+      const src = openSync(e.source, 'r');
+      try {
+        let left = size;
+        while (left > 0) {
+          const buf = new Uint8Array(Math.min(1 << 20, left));
+          const n = readSync(src, buf, 0, buf.length, null);
+          if (n <= 0) throw new Error(`${e.source} shrank while archiving`);
+          yield buf.subarray(0, n);
+          left -= n;
+        }
+      } finally {
+        closeSync(src);
+      }
+      const p = pad(size);
+      if (p) yield p;
+    }
+  }
+  yield new Uint8Array(1024);
+}
+
+/** Writes `entries` (sorted by path here) as an uncompressed tar to `out`. */
+export function writeTar(out: string, entries: readonly TarEntry[]): void {
   const tmp = `${out}.partial`;
   const fd = openSync(tmp, 'w');
-  const write = (b: Uint8Array) => {
-    let off = 0;
-    while (off < b.length) off += writeSync(fd, b, off, b.length - off);
-  };
-  const pad = (size: number) => {
-    const r = size % 512;
-    if (r) write(new Uint8Array(512 - r));
-  };
   try {
-    for (const e of sorted) {
-      const name = e.type === 'dir' && !e.path.endsWith('/') ? e.path + '/' : e.path;
-      const link = e.type === 'symlink' ? e.target : '';
-      let size = 0;
-      if (e.type === 'file') size = lstatSync(e.source).size;
-      const pax: string[] = [];
-      if (enc.encode(name).length > 100) pax.push(paxRecord('path', name));
-      if (enc.encode(link).length > 100) pax.push(paxRecord('linkpath', link));
-      if (pax.length) {
-        const body = enc.encode(pax.join(''));
-        write(header('././@PaxHeader', body.length, 0o644, 'x'));
-        write(body);
-        pad(body.length);
-      }
-      const shortName = enc.encode(name).length > 100 ? name.slice(0, 99) : name;
-      const mode = e.type === 'symlink' ? 0o777 : e.mode;
-      const flag = e.type === 'dir' ? '5' : e.type === 'symlink' ? '2' : '0';
-      write(
-        header(shortName, size, mode, flag, link.length > 100 ? link.slice(0, 99) : link),
-      );
-      if (e.type === 'file') {
-        const src = openSync(e.source, 'r');
-        try {
-          const buf = new Uint8Array(1 << 20);
-          let left = size;
-          while (left > 0) {
-            const n = readSync(src, buf, 0, Math.min(buf.length, left), null);
-            if (n <= 0) throw new Error(`${e.source} shrank while archiving`);
-            write(buf.subarray(0, n));
-            left -= n;
-          }
-        } finally {
-          closeSync(src);
-        }
-        pad(size);
-      }
+    for (const b of tarChunks(entries)) {
+      let off = 0;
+      while (off < b.length) off += writeSync(fd, b, off, b.length - off);
     }
-    write(new Uint8Array(1024));
   } finally {
     closeSync(fd);
   }
@@ -153,25 +160,42 @@ export function dirEntries(dir: string, prefix = ''): TarEntry[] {
   return out;
 }
 
-/** gzip `src` into `out` (streaming; zlib writes mtime 0, so output is deterministic). */
-export async function gzipFile(src: string, out: string, level = 6): Promise<void> {
-  const tmp = `${out}.partial`;
-  await pipeline(createReadStream(src), createGzip({ level }), createWriteStream(tmp));
-  renameSync(tmp, out);
+/** `chunks` regrouped into blocks of exactly `size` bytes (the last one shorter): Bun's gzip output depends on how its input is chunked. */
+function* rechunk(chunks: Iterable<Uint8Array>, size: number): Generator<Uint8Array> {
+  let block = new Uint8Array(size);
+  let used = 0;
+  for (let c of chunks) {
+    while (c.length) {
+      const n = Math.min(size - used, c.length);
+      block.set(c.subarray(0, n), used);
+      used += n;
+      c = c.subarray(n);
+      if (used === size) {
+        yield block;
+        block = new Uint8Array(size);
+        used = 0;
+      }
+    }
+  }
+  if (used) yield block.subarray(0, used);
 }
 
-/** Writes a deterministic `.tar.gz`. */
+/** Writes a deterministic `.tar.gz`, gzipping the tar as it is produced (no uncompressed copy on disk). */
 export async function writeTarGz(
   out: string,
   entries: readonly TarEntry[],
   level = 6,
 ): Promise<void> {
-  const tar = `${out}.tar-tmp`;
+  const tmp = `${out}.partial`;
   try {
-    writeTar(tar, entries);
-    await gzipFile(tar, out, level);
+    await pipeline(
+      Readable.from(rechunk(tarChunks(entries), 1 << 16)),
+      createGzip({ level }),
+      createWriteStream(tmp),
+    );
+    renameSync(tmp, out);
   } finally {
-    rmSync(tar, { force: true });
+    rmSync(tmp, { force: true });
   }
 }
 

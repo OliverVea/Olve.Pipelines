@@ -35,12 +35,12 @@ What is being worked on next, agreed with Oliver, and the known gaps. The design
 1. **Caching.** Spend less time redoing work that hasn't changed. Start from where the time goes
    (`pl run critical-path`), then:
    - **Output caching** ([caching.md](caching.md)): a step's cache key is derived from its input
-     (step version, input values with files compared by content, and parts the server adds), and
-     the server looks it up in its own record of succeeded attempts. Caching is on by default; steps
-     with side effects (the library's deploys, `mirrorToRepo`) declare `cache: 'none'`, and nothing
-     downstream of a fresh `none` attempt hits. `gitHubSource` outputs per-file hashes, and a step
-     that needs part of the repository takes a filtered view of `Source`, so its key covers exactly
-     what it reads. A hit is a reused attempt (succeeded, linked to the attempt that ran), never a
+     (step content, input values with files compared by content, and parts the server adds), and
+     the server looks it up in its own record of succeeded attempts. A pipeline opts in; then a step
+     is cached unless it declares `cache: 'none'` (the library's deploys, `mirrorToRepo`), and
+     nothing downstream of a fresh `none` attempt hits. `gitHubSource` outputs per-file hashes, and a
+     step that needs part of the repository takes a filtered view of `Source`, so its key covers the
+     files it reads. A hit is a reused attempt (succeeded, linked to the attempt that ran), never a
      skip.
    - **Build caching**: `imageBuild` reuses kaniko layers from `cacheRepo` (by default next to a
      pushed image).

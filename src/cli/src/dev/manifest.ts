@@ -6,7 +6,10 @@ export type JsonObject = { [key: string]: Json };
 export type DevStep = {
   name: string;
   kind: string;
+  /** The fixed image; empty for a step with `imageFrom`. */
   image: string;
+  /** The input whose pushed image the step runs in. */
+  imageFrom?: string;
   output: string | null;
   secrets: string[];
   /** The tagged mappings (`{ref}`, `{const}`, nested objects) the input is built from. */
@@ -182,6 +185,7 @@ function parseStep(step: JsonObject, isFailureHandler: boolean): DevStep {
     name: str(step.name) ?? '',
     kind: str(step.kind) ?? 'custom',
     image: str(step.image) ?? '',
+    ...(str(step.imageFrom) !== undefined ? { imageFrom: str(step.imageFrom) } : {}),
     output: str(step.output) ?? null,
     secrets: arr(step.secrets).flatMap((s) => (typeof s === 'string' ? [s] : [])),
     input: structuredClone(obj(step.input) ?? {}),

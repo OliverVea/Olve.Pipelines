@@ -60,6 +60,9 @@ export {
 } from './core/external.ts';
 export {
   step,
+  fromInput,
+  type ImageFrom,
+  type ImageSpec,
   type Step,
   type AnyStep,
   type StepDef,
@@ -109,6 +112,7 @@ export {
   Pipeline,
   type PipelineDef,
   type RetentionPolicy,
+  type ImagePullCredential,
   type InRefs,
   type InitialAvail,
   type WhenCond,

@@ -140,7 +140,18 @@ export const StepDescriptor = z
       .string()
       .min(1)
       .describe("A label for the step's kind: 'custom' unless the step names one."),
-    image: z.string().min(1).describe('Container image the step runs in.'),
+    image: z
+      .string()
+      .min(1)
+      .optional()
+      .describe('Container image the step runs in. Exactly one of image and imageFrom.'),
+    imageFrom: z
+      .string()
+      .min(1)
+      .optional()
+      .describe(
+        'The input whose PushedImage the step runs in (repository:tag@digest). Exactly one of image and imageFrom.',
+      ),
     inputTypes: z
       .record(z.string(), InputType)
       .describe('Declared input entries, keyed like input.json.'),
@@ -387,7 +398,19 @@ export const Manifest = z
       .describe('Every model referenced by the pipeline (input, step inputs/outputs).'),
     secrets: z
       .array(z.strictObject({ name: secretName, description: z.string() }))
-      .describe('All declared secrets (steps + poll triggers), sorted by name.'),
+      .describe('All declared secrets (steps, triggers and imagePull), sorted by name.'),
+    imagePull: z
+      .record(
+        z.string(),
+        z.strictObject({
+          username: z.union([z.string(), z.strictObject({ secret: secretName })]),
+          password: z.strictObject({ secret: secretName }),
+        }),
+      )
+      .optional()
+      .describe(
+        'Pull credentials by registry host (host or host:port), from the pipeline secrets; omitted when none.',
+      ),
     config: z
       .array(
         z.strictObject({

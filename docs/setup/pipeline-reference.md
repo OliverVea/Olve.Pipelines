@@ -106,7 +106,7 @@ is read from the run's config when the step runs. See [Library steps](#library-s
 export const deployBeta = step({
   name: "deploy-beta",                  // identity: lower-case kebab, ≤ 63 chars; not "input"/"failure"
   description: "Deploys to beta.",      // required (may be ""); shown in the UI
-  image: "alpine:3.22",                 // any x86-64 image — the harness brings its own runtime
+  image: "alpine:3.22",                 // any x86-64 image (the harness brings its own runtime), or fromInput(key)
   input: { artifact: M.BuildArtifact }, // model | optional(model) | cells(model) | plain zod schema | external(model, …)
   output: M.BetaDeployment,             // a model, or omitted (no output)
   secrets: [SSH_PRIVATE_KEY],
@@ -185,6 +185,23 @@ export const deployBeta = step({
   manual "deploy to prod?" step defeats a pipeline that should flow on its own.
 - The image needs a shell only if the handler runs shell commands (`ctx.sh`); `ctx.exec` works on
   distroless images.
+- **`image: fromInput(key)`** runs the step in an image built earlier in the run: the `PushedImage`
+  its input `key` holds, pulled as `repository:tag@digest`.
+
+  ```ts
+  const buildImage = steps.imageBuild({ name: "build-image", description: "", repository: "registry.example.com/app-build", push: true, contentTag: true, context: ".pipelines/images/build" });
+  const test = implement(step({ name: "test", description: "Runs the tests.", image: fromInput("build"), input: { build: PushedImage, source: Source } }),
+    async ({ build }, ctx) => { /* runs inside build.repository:build.tag@build.digest */ });
+  ```
+
+  The input must be a required model input with the fields of `PushedImage` (`repository`, `tag`,
+  `digest`; a model of the pipeline's own with them counts): not `optional(…)`, `cells(…)`, external
+  or a `BuiltImage` tarball, which has no digest a registry serves. The image is resolved when the
+  attempt's Job is created and recorded on the attempt (`pl step attempts`, the attempt panel); a
+  digest that isn't `sha256:<64 hex>` fails the attempt before it starts. A new image is run data, so
+  it doesn't bump the step's version; rollbacks and reruns run in the image their input names. A
+  matrix step's cells share the image; a failure handler can't use `fromInput`. A private registry
+  needs [pull credentials](#image-pull-credentials).
 - **`retries: n`** is an idempotency claim: a failed attempt is retried automatically, as a new
   attempt in a fresh pod, until the step has failed 1 + n times in a row. Cancelled and obsolete
   attempts and scheduler-side failures are never retried; a continue resets the count. Without it,
@@ -636,6 +653,24 @@ applies is the active version's. The window of builds a [rollback](rollback.md) 
 the pipeline's retained runs. Changing it makes a new version like any other change to the
 definition.
 
+### Image pull credentials
+
+`imagePull` maps registry hosts to credentials from the pipeline's secrets, for every step image
+pulled from that host, fixed or `fromInput`, and for failure handlers:
+
+```ts
+const REGISTRY_TOKEN = secret("REGISTRY_TOKEN", "Pull token for ghcr.io");
+export default pipeline({
+  name: "my-app", description: "…", input: M.DeployRequest,
+  imagePull: { "ghcr.io": { username: "my-bot", password: REGISTRY_TOKEN } },
+})
+```
+
+The host is `host` or `host:port`, lower case. `password` is a secret; `username` is a string or a
+secret. The secrets become pipeline secrets like a step's, set with `pl secret set`; the service
+builds a pull Secret from them and the active version's `imagePull` and names it in every step pod.
+Without `imagePull` the node's own registry configuration does the pull.
+
 ### Stages
 
 Stages run in order; the steps of one stage run in parallel. A stage is a **barrier**: the next stage
@@ -828,6 +863,8 @@ reconcile (`pl dev validate`). A pipeline that fails any check never becomes a v
 | A matrix exclude naming an unknown axis or value | TS, describe, reconcile |
 | A matrix with 0 or more than 4 axes, a bad axis name or value, a repeated value, no cells or more than 64, an unknown failure strategy, `maxParallel` below 1; a matrix failure handler | describe, reconcile |
 | A matrix step read other than whole through `cells(…)`, or `cells(…)` reading anything but a matrix step | TS, describe, reconcile |
+| `fromInput(key)` naming an input that isn't a required `PushedImage`-shaped model (optional, `cells`, external, plain schema, a tarball for TS), or no input at all; `fromInput` on a failure handler | TS, describe, reconcile |
+| An `imagePull` host that isn't `host` or `host:port` in lower case; a credential secret that isn't a pipeline secret | describe, reconcile |
 | No `main` in `package.json`, or a `main` whose file is missing | build |
 | Output nothing consumes | reconcile **warning** only (fine for gate steps like `test`) |
 

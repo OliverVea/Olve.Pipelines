@@ -10,6 +10,7 @@ import {
   config,
   external,
   FailureContext,
+  fromInput,
   hmacSha256,
   model,
   optional,
@@ -21,6 +22,7 @@ import {
   step,
   z,
   Source,
+  PushedImage,
 } from '../../src/index.ts';
 import { describePipeline, DescribeError } from '../../src/describe/describe.ts';
 import { Manifest, manifestJsonSchema } from '../../src/describe/manifest-schema.ts';
@@ -596,12 +598,12 @@ describe('describe-time checks', () => {
     [
       'a blank image',
       () => base().stage(s({ name: 's', image: ' ' })),
-      ["step 's': image must be a non-empty string"],
+      ["step 's': image must be a non-empty string or fromInput(key)"],
     ],
     [
       'no image',
       () => base().stage(s({ name: 's', image: undefined })),
-      ["step 's': image must be a non-empty string"],
+      ["step 's': image must be a non-empty string or fromInput(key)"],
     ],
     [
       'an empty kind',
@@ -1319,5 +1321,144 @@ describe('retention', () => {
         pipeline({ name: 't', input: Req, retention: { [key]: value } }).stage(make),
       ),
     ).toEqual([`retention.${key} must be a non-negative integer`]),
+  );
+});
+
+describe('step images', () => {
+  const manifestOf = (p: unknown) => describePipeline(p, { harness });
+  const push = s({ name: 'push', input: { req: Req }, output: PushedImage });
+  const runIn = (input: Record<string, unknown>, key = 'img') =>
+    s({ name: 'run', image: fromInput(key), input });
+  const stepNamed = (m: any, name: string) =>
+    m.stages.flatMap((st: any) => st.steps).find((x: any) => x.name === name);
+
+  test('fromInput records imageFrom in place of image', () => {
+    const m = manifestOf(
+      base()
+        .stage(push)
+        .stage(runIn({ img: PushedImage })),
+    );
+    const run = stepNamed(m, 'run');
+    expect(run.imageFrom).toBe('img');
+    expect('image' in run).toBe(false);
+    expect(stepNamed(m, 'push').image).toBe('alpine');
+    expect(Manifest.safeParse(m).success).toBe(true);
+  });
+
+  test('a model of its own with the PushedImage fields counts', () => {
+    const Mine = model(
+      'Mine',
+      z.object({ repository: z.string(), tag: z.string(), digest: z.string() }),
+    );
+    const mine = s({ name: 'mine', input: { req: Req }, output: Mine });
+    expect(
+      problems(
+        base()
+          .stage(mine)
+          .stage(runIn({ img: Mine })),
+      ),
+    ).toEqual([]);
+  });
+
+  test.each([
+    [
+      'an input it does not have',
+      () =>
+        base()
+          .stage(push)
+          .stage(runIn({ img: PushedImage }, 'nope')),
+      ["step 'run': imageFrom 'nope' is not one of its inputs"],
+    ],
+    [
+      'an optional input',
+      () =>
+        base()
+          .stage(push)
+          .stage(runIn({ img: optional(PushedImage) })),
+      ["step 'run': imageFrom 'img' must be a required PushedImage input"],
+    ],
+    [
+      'a model without the image fields',
+      () =>
+        base()
+          .stage(make)
+          .stage(runIn({ img: Art })),
+      ["step 'run': imageFrom 'img' must be a required PushedImage input"],
+    ],
+    [
+      'an external input',
+      () =>
+        base()
+          .stage(make)
+          .stage(runIn({ art: Art, img: external(PushedImage, { title: 'Image?' }) })),
+      [
+        "step 'run': imageFrom 'img' is an external input; the image must be known when the Job is created",
+      ],
+    ],
+    [
+      'a failure handler',
+      () =>
+        base()
+          .stage(make)
+          .onFailure(
+            s({ name: 'fh', image: fromInput('ctx'), input: { ctx: FailureContext } }),
+          ),
+      ["failure handler 'fh': imageFrom is not allowed on a failure handler"],
+    ],
+  ])('refuses %s', (_name, p, expected) => expect(problems(p())).toEqual(expected));
+
+  test('imagePull records each host with its secrets, which become pipeline secrets', () => {
+    const m = manifestOf(
+      pipeline({
+        name: 't',
+        input: Req,
+        imagePull: {
+          'registry.ovea.pro': { username: 'olve', password: T },
+          'ghcr.io': { username: S, password: T },
+        },
+      }).stage(make),
+    );
+    expect(m.imagePull).toEqual({
+      'ghcr.io': { username: { secret: 'S_KEY' }, password: { secret: 'TOKEN' } },
+      'registry.ovea.pro': { username: 'olve', password: { secret: 'TOKEN' } },
+    });
+    expect(m.secrets.map((x) => x.name)).toEqual(['S_KEY', 'TOKEN']);
+    expect(Manifest.safeParse(m).success).toBe(true);
+    expect('imagePull' in manifestOf(base().stage(make))).toBe(false);
+  });
+
+  test.each([
+    [
+      'Registry.Ovea.Pro',
+      { username: 'u', password: T },
+      [
+        "imagePull: 'Registry.Ovea.Pro' is not a registry host (host or host:port, lower case)",
+      ],
+    ],
+    [
+      'https://ghcr.io',
+      { username: 'u', password: T },
+      [
+        "imagePull: 'https://ghcr.io' is not a registry host (host or host:port, lower case)",
+      ],
+    ],
+    [
+      'registry.ovea.pro:5000',
+      { username: 1, password: 'plain' },
+      [
+        "imagePull 'registry.ovea.pro:5000': username must be a string or a secret",
+        "imagePull 'registry.ovea.pro:5000': password must be a secret",
+      ],
+    ],
+  ])('imagePull %p is refused', (host, credential, expected) =>
+    expect(
+      problems(
+        pipeline({
+          name: 't',
+          input: Req,
+          imagePull: { [host]: credential as never },
+        }).stage(make),
+      ),
+    ).toEqual(expected),
   );
 });

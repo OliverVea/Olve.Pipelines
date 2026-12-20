@@ -131,6 +131,15 @@ from the `harness-base` image (once, into `<dir>/.olve/lib/<tag>/`), stages `/ol
 back to `<dir>/.olve/work`. This catches what source runs can't: a missing shell or tool in the
 image, no `/tmp` (kaniko), libc surprises. Needs Docker.
 
+A step with `image: fromInput(key)` runs in the image its input names, `repository:tag@digest`, by
+the service's rule; `pl dev describe` shows it as `from input <key>`. Docker pulls it with your own
+registry login (`imagePull` applies only on the instance). `--image <ref>` runs it in another image,
+e.g. one built locally that no registry has:
+
+```sh
+pl dev run test --docker --image app-build:dev
+```
+
 ## 4. Run the whole pipeline locally
 
 ```sh

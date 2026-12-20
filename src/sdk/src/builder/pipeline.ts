@@ -323,11 +323,18 @@ export interface RetentionPolicy {
   buildGraceDays?: number;
 }
 
+/** Credentials for pulling step images from one registry, from the pipeline's secrets. */
+export interface ImagePullCredential {
+  username: string | Secret;
+  password: Secret;
+}
+
 export interface PipelineData {
   readonly name: string;
   readonly description: string | undefined;
   readonly input: AnyModel;
   readonly retention: RetentionPolicy | undefined;
+  readonly imagePull: Readonly<Record<string, ImagePullCredential>> | undefined;
   readonly nodes: StageNode[];
   readonly triggers: TriggerNode[];
   readonly failureHandlers: FailureHandlerNode[];
@@ -377,6 +384,11 @@ export interface PipelineDef<In extends AnyModel> {
   input: In;
   /** Retention overrides for this pipeline's runs and binaries (unset fields keep the instance's values). */
   retention?: RetentionPolicy;
+  /**
+   * Pull credentials by registry host (`host` or `host:port`), for every step image from that host,
+   * fixed or `fromInput`. The secrets become pipeline secrets like a step's.
+   */
+  imagePull?: Readonly<Record<string, ImagePullCredential>>;
 }
 
 export class Pipeline<In extends AnyModel, A extends AvailMap> {
@@ -397,6 +409,7 @@ export class Pipeline<In extends AnyModel, A extends AvailMap> {
       description: def.description,
       input: def.input,
       retention: def.retention,
+      imagePull: def.imagePull,
       nodes: [],
       triggers: shared?.triggers ?? [],
       failureHandlers: shared?.failureHandlers ?? [],

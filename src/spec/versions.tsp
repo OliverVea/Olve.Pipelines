@@ -11,6 +11,8 @@ model PipelineVersionSummary {
   @format("uuid") id: string;
   number: int32;
   manifestHash: string;
+
+  /** The commit the manifest was described from; null for a version from no commit. */
   commitSha: string | null;
 
   /** Step name → the step's version (bumped when its content changes). */
@@ -31,6 +33,7 @@ model PipelineVersion {
 
 /** The pipeline's activation state (null = no version yet) and its versions, newest first. */
 model PipelineVersions {
+  /** The active version or the switch in progress; null when the pipeline has no version yet. */
   activation: PipelineActivation | null;
   versions: PipelineVersionSummary[];
 }
@@ -94,12 +97,16 @@ model ManifestIssue {
   severity: ManifestIssueSeverity;
   message: string;
   path: string;
+
+  /** Null for an issue that concerns no single step. */
   step: string | null;
 }
 
 /** The reconcile checks' verdict on a manifest; `manifestHash` is set when it parses. */
 model ManifestValidation {
   valid: boolean;
+
+  /** Null when the manifest doesn't parse. */
   manifestHash: string | null;
   errors: ManifestIssue[];
   warnings: ManifestIssue[];

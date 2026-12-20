@@ -12,10 +12,10 @@ namespace Pipelines;
 model StageView {
   @format("uuid") id: string;
 
-  /** The stage's name in commands, an alias of its id. */
+  /** The stage's name in commands, an alias of its id; null when the pipeline doesn't name the stage. */
   systemName: string | null;
 
-  /** The stage's name in the UI; falls back to `systemName`. */
+  /** The stage's name in the UI; falls back to `systemName`; null when the pipeline gives none. */
   displayName: string | null;
 }
 
@@ -52,15 +52,17 @@ model PlannedRollbackStep {
   /**
    * A newer attempt of the step that started running and did not succeed (failed, cancelled, lost or still running):
    * that attempt's build. It may have applied part of that build, so the step reruns even when `current` is the target.
+   * Null when there is no such attempt.
    */
   attempted: int32 | null;
 
+  /** The build the step goes back to; null when the step stays as it is. */
   target: int32 | null;
 
-  /** The commit the target build ran the step with (its input's `source.sha`, else the commit its run was pushed for). */
+  /** The commit the target build ran the step with (its input's `source.sha`, else the commit its run was pushed for); null without a target or when neither is known. */
   commit: string | null;
 
-  /** Why the step can't be rerun with the target's input, such as a missing recorded input; the plan then refuses. */
+  /** Why the step can't be rerun with the target's input, such as a missing recorded input; the plan then refuses. Null when it can. */
   problem: string | null;
 }
 
@@ -74,6 +76,7 @@ model PlannedRollbackStage {
   /** The build it goes back to; null when it stays as it is (`reason` says why). */
   target: int32 | null;
 
+  /** Why the stage stays as it is or can't go back; null when it goes back to `target`. */
   reason: string | null;
   steps: PlannedRollbackStep[];
 }
@@ -82,6 +85,8 @@ model PlannedRollbackStage {
 model RollbackCandidate {
   run: int32;
   versionStamp: string;
+
+  /** The commit the build ran (its input's `source.sha`, else the commit its run was pushed for); null when neither is known. */
   commit: string | null;
 
   /** When the build finished the cut stage. */
@@ -137,26 +142,39 @@ model RollbackRequest {
   steps: RollbackExpectedStep[];
 }
 
-enum RollbackOutcome {
-  /** A rollback run started. */
-  started,
-
-  /** A rollback of this cut or an earlier one was running; the request joined it. */
-  joined,
-
-  /** Every stage already runs its target: only the blocks were set (on the cut stage's steps). */
-  nothingToDo,
-
-  /** The plan refused: nothing was redeployed, and the cut stage's steps are blocked. */
-  refused,
+/** A rollback run started: `run` is its number. */
+model RollbackResultStarted {
+  outcome: "started";
+  plan: RollbackPlan;
+  run: int32;
 }
 
-model RollbackResult {
-  outcome: RollbackOutcome;
+/** A rollback of this cut or an earlier one was running; the request joined it: `run` is its number. */
+model RollbackResultJoined {
+  outcome: "joined";
   plan: RollbackPlan;
+  run: int32;
+}
 
-  /** The rollback run started or joined. */
-  run: int32 | null;
+/** Every stage already runs its target: only the blocks were set (on the cut stage's steps). */
+model RollbackResultNothingToDo {
+  outcome: "nothingToDo";
+  plan: RollbackPlan;
+}
+
+/** The plan refused: nothing was redeployed, and the cut stage's steps are blocked. */
+model RollbackResultRefused {
+  outcome: "refused";
+  plan: RollbackPlan;
+}
+
+/** What a rollback request did, discriminated on `outcome`. */
+@discriminated(#{ envelope: "none", discriminatorPropertyName: "outcome" })
+union RollbackResult {
+  started: RollbackResultStarted,
+  joined: RollbackResultJoined,
+  nothingToDo: RollbackResultNothingToDo,
+  refused: RollbackResultRefused,
 }
 
 /** One step a rollback run reruns. `status` is its latest attempt's (`pending` before it has one). */
@@ -178,13 +196,19 @@ model RollbackRun {
   cut: RollbackCut;
   steps: RollbackRunStep[];
   reverts: int32[];
+
+  /** Who started the rollback; null when it wasn't recorded. */
   startedBy: string | null;
+
   createdAt: utcDateTime;
+
+  /** Null while the run is Running. */
   finishedAt: utcDateTime | null;
 }
 
 /** A pipeline's rollback state: its newest rollback run (`blocked-steps` lists the steps a rollback blocked). */
 model RollbackStatus {
+  /** Null when the pipeline has no rollback run. */
   latest: RollbackRun | null;
 }
 

@@ -15,16 +15,19 @@ enum ReconcileResult {
 
 model ReconcileStatus {
   result: ReconcileResult;
+
+  /** When the last reconcile finished (succeeded or failed, a failed fetch included); null until one has. */
   lastSyncTime: utcDateTime | null;
+
   problems: string[];
   warnings: string[];
 
-  /** The config commit the last reconcile attempt was for. */
+  /** The config commit the last reconcile attempt was for, set when it starts (so already while `NeverRun`); null until one started, and on an `Error` from a first fetch that failed. */
   sha: string | null;
 
   inProgress: boolean;
 
-  /** The version the last successful reconcile switched to. */
+  /** The version the last successful reconcile switched to, kept through later errors; null until a reconcile succeeded. */
   versionNumber: int32 | null;
 }
 
@@ -35,6 +38,7 @@ model HeadCommit {
   /** The full commit message. */
   message: string;
 
+  /** Null when GitHub didn't give the committer date. */
   committedAt: utcDateTime | null;
 }
 
@@ -46,10 +50,13 @@ model PipelineBinding {
   branch: string;
   path: string;
 
-  /** The pipeline-secret key holding a GitHub token, for the authenticated rate limit. */
+  /** The pipeline-secret key holding a GitHub token, for the authenticated rate limit; null when none is set. */
   credentialsSecret: string | null;
 
+  /** The branch head the push trigger last saw; null until a push check read it. */
   lastPushSha: string | null;
+
+  /** The config commit last reconciled successfully; null until one was. */
   lastReconciledSha: string | null;
 
   /** Null until a push check read the branch: only pipelines with a push trigger check it. */
@@ -68,28 +75,36 @@ model PipelineBindingStatus {
   repo: string;
   branch: string;
   path: string;
+
+  /** As on the binding: null until a push check read the branch head. */
   lastPushSha: string | null;
+
+  /** As on the binding: null until a reconcile succeeded. */
   lastReconciledSha: string | null;
 
   /** Null until a push check read the branch: only pipelines with a push trigger check it. */
   head: HeadCommit | null;
 
   result: ReconcileResult;
+
+  /** As `ReconcileStatus.lastSyncTime`: null until a reconcile finished. */
   lastSyncTime: utcDateTime | null;
+
   problems: string[];
   warnings: string[];
 
-  /** The config commit the last reconcile attempt was for. */
+  /** As `ReconcileStatus.sha`: set when a reconcile starts; null until one started, and on an `Error` from a first fetch that failed. */
   reconcileSha: string | null;
 
   reconcileInProgress: boolean;
 
-  /** The version the last successful reconcile switched to. */
+  /** As `ReconcileStatus.versionNumber`: kept through later errors; null until a reconcile succeeded. */
   reconciledVersion: int32 | null;
 
+  /** The active version or the switch in progress; null when the pipeline has no version yet. */
   activation: PipelineActivation | null;
 
-  /** A version reconcile produced that waits for its config or secrets, with the reasons. */
+  /** A version reconcile produced that waits for its config or secrets, with the reasons; null when none waits. */
   pending?: PendingVersionInfo | null;
 }
 

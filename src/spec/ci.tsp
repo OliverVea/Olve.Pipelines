@@ -80,9 +80,16 @@ model CiRunSummary {
   mainSha: string;
 
   createdAt: utcDateTime;
+
+  /** Null while the run is Running. */
   finishedAt: utcDateTime | null;
+
+  /** The CI run that superseded this one; null unless it is Superseded. */
   supersededByNumber: int32 | null;
+
+  /** Why the service cancelled it; null unless it is Cancelled, and for a cancel someone asked for. */
   cancelReason: CiCancelReason | null;
+
   steps: CiStepState[];
 }
 
@@ -105,30 +112,51 @@ model CiAttemptRef {
 model CiRunStep {
   name: string;
   status: RunStepStatus;
+
+  /** As on a CD run's step: the latest attempt's skip, failure or cancel reason, or why an `excluded` step isn't part of the run; null otherwise. */
   reason: string | null;
+
   attemptCount: int32;
+
+  /** Null while the step has no attempt. */
   latestAttempt: int32 | null;
+
+  /** Null until an attempt succeeds. */
   succeededAttempt: int32 | null;
+
+  /** Null without an attempt, and while it is `waiting` or `scheduled` or for a scheduler skip. */
   startedAt: utcDateTime | null;
+
+  /** Null without an attempt and until it finishes. */
   finishedAt: utcDateTime | null;
+
+  /** Null when the latest attempt hasn't started. */
   phases?: AttemptPhases | null;
+
+  /** Null when the attempt it shows reported none. */
   links?: AttemptLink[] | null;
+
+  /** The attempt the latest one reuses; null when the latest attempt wasn't reused. */
   reusedFrom: CiAttemptRef | null;
+
+  /** A matrix step's cells, in cell order; null for a plain step. */
   cells?: CiRunStepCell[] | null;
 }
 
 model CiRunStepCell {
   ...RunStepCell;
+
+  /** The attempt the cell's latest one reuses; null when it wasn't reused. */
   reusedFrom: CiAttemptRef | null;
 }
 
 model CiRunStage {
   index: int32;
 
-  /** The stage's name in commands, when the pipeline names it. */
+  /** The stage's name in commands, when the pipeline names it; null otherwise. */
   systemName?: string | null;
 
-  /** The stage's name for people, when the pipeline gives one. */
+  /** The stage's name for people, when the pipeline gives one; null otherwise. */
   displayName?: string | null;
 
   when: RunStageCondition[];
@@ -157,25 +185,28 @@ model CiAttempt {
   number: int32;
   status: AttemptStatus;
   createdAt: utcDateTime;
+
+  /** The output of a `succeeded` attempt (a reused one's is copied); null for every other status, and for a step without an output model. */
   output?: AttemptOutput | null;
 
-  /** The assembled `input.json`. */
+  /** The assembled `input.json`; null for a scheduler skip or an attempt that failed before running. */
   input?: string | null;
 
+  /** The Job's pod times, read when it finished; null before that, for a cancelled or reused attempt, and for one that never ran a Job. */
   timings?: AttemptTimings | null;
+
+  /** What the attempt links to; null when it reported none (a reused attempt's are copied). */
   links?: AttemptLink[] | null;
 
-  /** The image the step ran in: as written, or resolved from an input (`repository:tag@sha256:…`). Null until its Job is created, and for a reused attempt. */
+  /**
+   * The image the step runs in: as written, or resolved from an input (`repository:tag@sha256:…`). Set when the
+   * launch resolves it, before the Job is created; null until then, for an attempt that never launched, for a reused
+   * attempt, and for attempts recorded before 2026-12-19.
+   */
   image?: string | null;
 
+  /** The attempt this one reuses (then it is `succeeded` and ran no Job); null for an attempt that ran. */
   reusedFrom: CiAttemptRef | null;
-}
-
-enum QueueEntryState {
-  queued,
-  testing,
-  merged,
-  removed,
 }
 
 /** How a pull request entered the queue: through the API, by GitHub auto-merge being turned on, or by the `olve-queue` label. */
@@ -185,8 +216,8 @@ enum QueueEntryVia {
   label,
 }
 
-/** A pull request's place in the merge queue. */
-model QueueEntry {
+/** What every queue entry has, whatever its state. */
+model QueueEntryFields {
   pull: int32;
   title: string;
   branch: string;
@@ -194,27 +225,61 @@ model QueueEntry {
   /** The head it was enqueued at; a push to the pull request removes it from the queue. */
   headSha: string;
 
-  state: QueueEntryState;
-
-  /** 1-based among the entries not yet finished; null once merged or removed. */
-  position: int32 | null;
-
   enqueuedAt: utcDateTime;
   via: QueueEntryVia;
 
-  /** Who asked, for an entry enqueued through the API. */
+  /** Who asked, for an entry enqueued through the API; null for one enqueued by auto-merge or the label. */
   enqueuedBy: string | null;
 
   /** The queue runs that tested it, newest first. */
   runs: int32[];
+}
 
-  finishedAt: utcDateTime | null;
+/** Waiting for a queue run to take it. */
+model QueueEntryQueued {
+  state: "queued";
+  ...QueueEntryFields;
 
-  /** For a removed entry: why (`test failed`, `pushed`, `closed`, `dequeued by <login>`, `conflict`). */
-  reason: string | null;
+  /** 1-based among the entries not yet finished. */
+  position: int32;
+}
 
-  /** For an entry removed by a failed run: the failed step. */
+/** In the queue run testing it now. */
+model QueueEntryTesting {
+  state: "testing";
+  ...QueueEntryFields;
+
+  /** 1-based among the entries not yet finished. */
+  position: int32;
+}
+
+/** Merged by the queue. */
+model QueueEntryMerged {
+  state: "merged";
+  ...QueueEntryFields;
+  finishedAt: utcDateTime;
+}
+
+/** Taken out of the queue without merging. */
+model QueueEntryRemoved {
+  state: "removed";
+  ...QueueEntryFields;
+  finishedAt: utcDateTime;
+
+  /** Why (`test failed`, `pushed`, `closed`, `dequeued by <login>`, `conflict`). */
+  reason: string;
+
+  /** The failed step, for an entry removed by a failed run; null otherwise. */
   failedStep: string | null;
+}
+
+/** A pull request's place in the merge queue, discriminated on `state`. */
+@discriminated(#{ envelope: "none", discriminatorPropertyName: "state" })
+union QueueEntry {
+  queued: QueueEntryQueued,
+  testing: QueueEntryTesting,
+  merged: QueueEntryMerged,
+  removed: QueueEntryRemoved,
 }
 
 /** The merge queue: entries still to merge in order, then those merged or removed in the last day, newest first. */
@@ -241,7 +306,10 @@ model Pull {
   /** The latest run was tested on a `main` that has moved since. */
   stale: boolean;
 
+  /** Null when the pull request has no CI run. */
   latestRun: CiRunSummary | null;
+
+  /** Its merge-queue entry, also a finished one still listed; null when it has none. */
   queue: QueueEntry | null;
 
   /** Null when the pull request never had one. */

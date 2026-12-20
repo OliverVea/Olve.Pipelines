@@ -363,7 +363,8 @@ Each attempt is a Kubernetes Job in the instance's runner namespace, under the r
 2. **Step container** — the step's declared image — runs
    `/olve/lib/ld-linux-x86-64.so.2 --library-path /olve/lib /olve/step run <step>`. That works on
    debian, Alpine (musl), kaniko and distroless images; child processes use the image's own libc and
-   tools. `TMPDIR=/olve/tmp`.
+   tools. `TMPDIR=/olve/tmp`. The attempt records the image it ran in, shown by
+   `pl step attempts` and in the run view's attempt panel.
 3. The harness validates the input, calls the handler, validates the output strictly, and uploads
    `output.json` + output files as `result.tar.gz` through a pre-signed PUT.
 4. The service unpacks it into storage under `runs/<pipelineId>/<run>/<step>/<attempt>/` and keeps

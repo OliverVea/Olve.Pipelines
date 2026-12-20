@@ -1,7 +1,7 @@
 # Step images: a step runs in an image built earlier in the run
 
-Status: the server runs a step with `imageFrom` (§3–§6), records each attempt's image and builds a
-pipeline's pull Secret from `imagePull` (§7) (issue #205). Showing the image (§8), the SDK's
+Status: the server runs a step with `imageFrom` (§3–§6), records each attempt's image and shows it (`pl step attempts`, the run view; §8) and builds a
+pipeline's pull Secret from `imagePull` (§7) (issue #205). The SDK's
 `fromInput` and `imagePull`, and `pl dev` (§9) are not built. The API change in [§8](#8-showing-the-image) needs
 Oliver's approval of the spec diff alone before any code is built.
 
@@ -245,7 +245,7 @@ scope: they belong to a later rethink of secrets.
 ## 8. Showing the image
 
 Each attempt shows the image it ran in: in the API, in the run view's attempt panel and in
-`pl run get`. The step sheet shows `Image: from input build` for a step with `imageFrom`
+`pl step attempts`. The step sheet shows `Image: from input build` for a step with `imageFrom`
 (`src/frontend/src/components/step-sheet.ts:325`, `ManifestStep` in
 `src/frontend/src/model/manifest.ts:56`).
 

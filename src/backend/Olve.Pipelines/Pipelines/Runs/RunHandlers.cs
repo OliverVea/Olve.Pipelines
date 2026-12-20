@@ -311,6 +311,7 @@ public static class RunViews
             Source = x.Value.Source,
         }),
         Links = ToApi(a.Links),
+        Image = a.Image,
     };
 
     public static Contract.AttemptLink[]? ToApi(IReadOnlyList<AttemptLink>? links)

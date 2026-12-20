@@ -4,6 +4,7 @@ using Olve.Pipelines.Pipelines;
 using Olve.Pipelines.Pipelines.Ci;
 using Olve.Pipelines.Pipelines.Runs;
 using Olve.Pipelines.Shared.Persistence;
+using Olve.Results.TUnit;
 using Olve.Utilities.Ids;
 using Olve.Utilities.Stores;
 using Contract = Olve.Pipelines.Api;
@@ -109,6 +110,8 @@ public class CiEndpointTests
     {
         var (s, run) = await Running();
         await using var _ = s;
+        var checkout = new CiHarnessAttempt(s.Latest(run, "checkout")!, s.Attempts, s.Runs, s.Get<CiPlanCache>(), s.Get<CiPersistenceService>());
+        await Assert.That(checkout.RecordImage("alpine:3.22")).Succeeded();
         s.Succeed(run, "checkout", """{"tree":"x"}""");
         var id = s.Pipeline.Id.Value.Value;
 
@@ -116,7 +119,7 @@ public class CiEndpointTests
         var output = await new GetCiStepOutputHandler(s.Get<CiAttemptResolver>()).HandleAsync(new Contract.CiRunStepsOutputRequest(id, run.Number, "checkout", null), default);
         var none = await new GetCiStepOutputHandler(s.Get<CiAttemptResolver>()).HandleAsync(new Contract.CiRunStepsOutputRequest(id, run.Number, "build", null), default);
 
-        await Assert.That(((Contract.CiRunsAttemptsResponse.Ok)attempts).Body.Items.Select(a => a.StepName)).IsEquivalentTo(["checkout", "build", "test"]);
+        await Assert.That(((Contract.CiRunsAttemptsResponse.Ok)attempts).Body.Items.Select(a => (a.StepName, a.Image))).IsEquivalentTo([("checkout", "alpine:3.22"), ("build", null), ("test", null)]);
         await Assert.That(((Contract.CiRunStepsOutputResponse.Ok)output).Body.Output!.Value.GetProperty("tree").GetString()).IsEqualTo("x");
         await Assert.That(((Contract.CiRunStepsOutputResponse.NotFound)none).Body.Detail).IsEqualTo("CI run #1 has no successful attempt of step 'build'.");
     }

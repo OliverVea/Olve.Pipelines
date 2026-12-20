@@ -25,7 +25,7 @@ import type { Toolchain } from './toolchain';
 
 /** The step-pod init image, the server's default (`HarnessImage.cs`; `test/harness-image.test.ts` checks they match). */
 export const HARNESS_BASE_IMAGE =
-  'ghcr.io/olivervea/olve-pipelines-harness-base:src-a256f7f2115b';
+  'ghcr.io/olivervea/olve-pipelines-harness-base:src-16f4f1681e9d';
 export const HARNESS_BASE_ENV = 'OLVE_HARNESS_BASE';
 const CASES_ENV = 'OLVE_CASES';
 const CELL_ENV = 'OLVE_CELL';

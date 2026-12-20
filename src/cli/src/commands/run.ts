@@ -36,18 +36,21 @@ import type { Slice } from '@olve/client';
 import type { Command } from '../registry';
 
 export function printOutcome(out: Output, label: string, start: RunStart): void {
-  const run = start.run;
-  if (start.outcome === 'started' && run) {
-    out.line(formatAddress(label, run.number));
-    out.line(`started run #${run.number} on v${run.versionNumber} (${run.versionStamp})`);
-  } else if (start.outcome === 'deduplicated' && run) {
-    out.line(formatAddress(label, run.number));
-    out.line(`deduplicated: run #${run.number} already has this input (${run.status})`);
+  if (start.outcome === 'started') {
+    out.line(formatAddress(label, start.run.number));
+    out.line(
+      `started run #${start.run.number} on v${start.run.versionNumber} (${start.run.versionStamp})`,
+    );
+  } else if (start.outcome === 'deduplicated') {
+    out.line(formatAddress(label, start.run.number));
+    out.line(
+      `deduplicated: run #${start.run.number} already has this input (${start.run.status})`,
+    );
   } else if (start.outcome === 'queued') {
     out.line(
       'queued: the pipeline is switching versions; the run starts when the switch completes',
     );
-  } else out.line(start.outcome);
+  } else out.line((start as { outcome: string }).outcome);
 }
 
 /** The trigger's name and how its event came, or who started the run. */

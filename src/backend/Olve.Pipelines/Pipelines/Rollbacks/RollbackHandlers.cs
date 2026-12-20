@@ -34,23 +34,19 @@ public sealed class ExecuteRollbackHandler(
         var outcome = rollbacks.Execute(id, request.Body.UntilStage, request.Body.Build, expected, by, set);
         return (await durability.SavedAsync(outcome, cancellationToken)).TryPickProblems(out var problems, out var done)
             ? RunViews.Fail<Contract.RollbacksExecuteResponse>(problems, p => new Contract.RollbacksExecuteResponse.NotFound(p), p => new Contract.RollbacksExecuteResponse.Conflict(p), p => new Contract.RollbacksExecuteResponse.BadRequest(p), p => new Contract.RollbacksExecuteResponse.ServiceUnavailable(p))
-            : new Contract.RollbacksExecuteResponse.Ok(new Contract.RollbackResult
-            {
-                Outcome = done switch
-                {
-                    RollbackOutcome.Started => Contract.RollbackOutcome.Started,
-                    RollbackOutcome.Joined => Contract.RollbackOutcome.Joined,
-                    RollbackOutcome.NothingToDo => Contract.RollbackOutcome.NothingToDo,
-                    _ => Contract.RollbackOutcome.Refused,
-                },
-                Plan = views.ToApi(done.Plan),
-                Run = done switch
-                {
-                    RollbackOutcome.Started s => s.Run.Number,
-                    RollbackOutcome.Joined j => j.Run.Number,
-                    _ => null,
-                },
-            });
+            : new Contract.RollbacksExecuteResponse.Ok(ToApi(views, done));
+    }
+
+    private static Contract.RollbackResult ToApi(RollbackViews views, RollbackOutcome done)
+    {
+        var plan = views.ToApi(done.Plan);
+        return done switch
+        {
+            RollbackOutcome.Started s => new Contract.RollbackResultStarted { Plan = plan, Run = s.Run.Number },
+            RollbackOutcome.Joined j => new Contract.RollbackResultJoined { Plan = plan, Run = j.Run.Number },
+            RollbackOutcome.NothingToDo => new Contract.RollbackResultNothingToDo { Plan = plan },
+            _ => new Contract.RollbackResultRefused { Plan = plan },
+        };
     }
 }
 

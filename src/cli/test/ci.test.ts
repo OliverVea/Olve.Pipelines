@@ -121,22 +121,24 @@ const pull = (overrides: Partial<PullDetail> = {}): PullDetail => ({
   ...overrides,
 });
 
-const entry = (overrides: Partial<QueueEntry> = {}): QueueEntry => ({
-  pull: 12,
-  title: 'Add CI',
-  branch: 'feat/ci',
-  headSha: HEAD,
-  state: 'queued',
-  position: 1,
-  enqueuedAt: '2026-11-15T10:00:00Z',
-  via: 'api',
-  enqueuedBy: 'oliver',
-  runs: [],
-  finishedAt: null,
-  reason: null,
-  failedStep: null,
-  ...overrides,
-});
+/** A queue entry as the server sends it: `position` only while unfinished. */
+const entry = (overrides: Record<string, unknown> = {}): QueueEntry => {
+  const e: Record<string, unknown> = {
+    pull: 12,
+    title: 'Add CI',
+    branch: 'feat/ci',
+    headSha: HEAD,
+    state: 'queued',
+    position: 1,
+    enqueuedAt: '2026-11-15T10:00:00Z',
+    via: 'api',
+    enqueuedBy: 'oliver',
+    runs: [],
+    ...overrides,
+  };
+  if (e.state === 'merged' || e.state === 'removed') delete e.position;
+  return e as QueueEntry;
+};
 
 const events = {
   stream: ['event: hello\ndata: {"type":"hello","lastEventId":"1-0"}\n\n'],
@@ -396,7 +398,7 @@ describe('merge queue', () => {
         return { body: entry({ position: 2 }) };
       if (req.path === `${ciPath}/queue/12` && req.method === 'DELETE')
         return {
-          body: entry({ state: 'removed', position: null, reason: 'dequeued by oliver' }),
+          body: entry({ state: 'removed', reason: 'dequeued by oliver' }),
         };
       return { status: 404 };
     });
@@ -452,7 +454,6 @@ describe('merge queue', () => {
           pull: 9,
           title: 'Old',
           state: 'removed',
-          position: null,
           runs: [8, 7],
           finishedAt: '2026-11-15T09:00:00Z',
           reason: 'test failed',
@@ -500,7 +501,6 @@ describe('merge queue', () => {
           finished: [
             entry({
               state: 'removed',
-              position: null,
               reason: 'test failed',
               failedStep: 'test',
             }),
@@ -532,7 +532,7 @@ describe('merge queue', () => {
       if (onPath(req, '/api/pipelines')) return { body: slice([alpha]) };
       if (req.path.startsWith('/api/events')) return events;
       checks += 1;
-      const old = entry({ state: 'removed', position: null, reason: 'pushed' });
+      const old = entry({ state: 'removed', reason: 'pushed' });
       const open =
         checks === 1
           ? entry({ position: 2 })

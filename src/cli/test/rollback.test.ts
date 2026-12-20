@@ -74,7 +74,9 @@ function server(p: RollbackPlan, outcome = 'started') {
     if (onPath(req, '/api/pipelines')) return { body: slice([alpha]) };
     if (req.path.startsWith(`/api/pipelines/${ID}/rollback/plan`)) return { body: p };
     if (req.path === `/api/pipelines/${ID}/rollback` && req.method === 'POST')
-      return { body: { outcome, plan: p, run: outcome === 'started' ? 14 : null } };
+      return {
+        body: { outcome, plan: p, ...(outcome === 'started' ? { run: 14 } : {}) },
+      };
     return { status: 404, body: { title: 'not found' } };
   });
 }

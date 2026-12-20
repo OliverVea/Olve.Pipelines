@@ -48,6 +48,13 @@ public class PipelineAvailabilityApiTests
         ((Contract.PipelinesAvailabilityResponse.Ok)await new GetPipelineAvailabilityHandler(s.D.PipelineService, s.D.AvailabilityService)
             .HandleAsync(new Contract.PipelinesAvailabilityRequest(s.Pipeline.Id.Value.Value, new Olve.Utilities.Paginations.OffsetPagination(0, 100)), default)).Body.Items;
 
+    private static (string Change, string By, int? SkippedCount) Row(Contract.PipelineAvailabilityEvent e) => e switch
+    {
+        Contract.PipelineAvailabilityEnabled x => ("enabled", x.By, x.SkippedCount),
+        Contract.PipelineAvailabilityDisabled x => ("disabled", x.By, null),
+        _ => throw new InvalidOperationException(e.GetType().Name),
+    };
+
     private static string Message(Contract.PipelinesDisableResponse response) => response switch
     {
         Contract.PipelinesDisableResponse.BadRequest b => $"400 {b.Body.Detail}",
@@ -155,9 +162,8 @@ public class PipelineAvailabilityApiTests
 
         await Assert.That(s.D.Starts.Start(s.Pipeline.Id, Input(), new RunTrigger(RunTriggerKind.Manual))).Succeeded();
         var history = await History(s);
-        await Assert.That(history.Select(e => (e.Change, e.By, e.SkippedCount)))
-            .IsEquivalentTo([(Contract.AvailabilityChange.Enabled, "claude-agent", (int?)1), (Contract.AvailabilityChange.Disabled, "oliver", (int?)null)]);
-        await Assert.That(history[1].Reason).IsEqualTo(Reason);
+        await Assert.That(history.Select(Row)).IsEquivalentTo([("enabled", "claude-agent", (int?)1), ("disabled", "oliver", (int?)null)]);
+        await Assert.That(((Contract.PipelineAvailabilityDisabled)history[1]).Reason).IsEqualTo(Reason);
         await Assert.That((await Health(s)).Disabled).IsNull();
     }
 
@@ -194,8 +200,7 @@ public class PipelineAvailabilityApiTests
         await Assert.That(s.D.Starts.Start(s.Pipeline.Id, Input(), new RunTrigger(RunTriggerKind.Manual))).Succeeded();
         await Assert.That(s.D.AvailabilityService.EnableDue()).IsEquivalentTo([s.Pipeline.Id]);
         await Assert.That(s.D.AvailabilityService.EnableDue()).IsEmpty();
-        var enabled = (await History(s))[0];
-        await Assert.That(enabled.Change).IsEqualTo(Contract.AvailabilityChange.Enabled);
+        var enabled = (Contract.PipelineAvailabilityEnabled)(await History(s))[0];
         await Assert.That(enabled.By).IsEqualTo(PipelineAvailabilityService.EnableAtActor);
         await Assert.That(enabled.At).IsEqualTo(enableAt);
     }
@@ -212,9 +217,8 @@ public class PipelineAvailabilityApiTests
 
         await Disable(s, "Router upgrade");
 
-        await Assert.That((await History(s)).Select(e => (e.Change, e.By)))
-            .IsEquivalentTo([(Contract.AvailabilityChange.Disabled, "oliver"), (Contract.AvailabilityChange.Enabled, PipelineAvailabilityService.EnableAtActor),
-                (Contract.AvailabilityChange.Disabled, "oliver")]);
+        await Assert.That((await History(s)).Select(e => (Row(e).Change, Row(e).By)))
+            .IsEquivalentTo([("disabled", "oliver"), ("enabled", PipelineAvailabilityService.EnableAtActor), ("disabled", "oliver")]);
         await Assert.That((await Health(s)).Disabled!.SkippedCount).IsEqualTo(0);
     }
 

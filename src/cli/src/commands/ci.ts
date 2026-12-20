@@ -82,7 +82,8 @@ export function pullNote(p: Pull): string {
   if (p.draft) notes.push('draft');
   if (p.conflict) notes.push('conflict');
   if (p.stale) notes.push('stale');
-  if (p.queue?.position != null) notes.push(`queued #${p.queue.position}`);
+  if (p.queue?.state === 'queued' || p.queue?.state === 'testing')
+    notes.push(`queued #${p.queue.position}`);
   else if (p.queue) notes.push(`queue: ${p.queue.state}`);
   const run = p.latestRun ? runNote(p.latestRun) : '';
   if (run) notes.push(run);
@@ -126,9 +127,16 @@ export function runRows(runs: readonly CiRunSummary[]): string[] {
   );
 }
 
+/** A queue entry on a pull request's page: its state, its place while unfinished, why it was removed. */
+function queueSummary(e: QueueEntry): string {
+  if (e.state === 'queued' || e.state === 'testing') return `${e.state} #${e.position}`;
+  if (e.state === 'removed') return `removed (${e.reason})`;
+  return e.state;
+}
+
 /** A queue entry's state: its place while queued, the run testing it, why it was removed. */
 export function queueState(e: QueueEntry): string {
-  if (e.state === 'queued' && e.position != null) return `queued #${e.position}`;
+  if (e.state === 'queued') return `queued #${e.position}`;
   if (e.state === 'testing' && e.runs.length) return `testing in #ci${e.runs[0]}`;
   if (e.state === 'removed' && e.reason)
     return `removed (${e.reason}${e.failedStep ? `: ${e.failedStep}` : ''})`;
@@ -140,12 +148,14 @@ export function queueRows(entries: readonly QueueEntry[], finished: boolean): st
     ['PR', 'STATE', 'RUNS', 'VIA', finished ? 'FINISHED' : 'ENQUEUED', 'TITLE', 'NOTE'],
     entries.map((e) => [
       `#${e.pull}`,
-      e.state === 'queued' && e.position != null ? `queued #${e.position}` : e.state,
+      e.state === 'queued' ? `queued #${e.position}` : e.state,
       e.runs.length ? e.runs.map((n) => `#ci${n}`).join(' ') : '-',
       e.via === 'api' && e.enqueuedBy ? `api (${e.enqueuedBy})` : e.via,
-      time(finished ? e.finishedAt : e.enqueuedAt),
+      time(finished && 'finishedAt' in e ? e.finishedAt : e.enqueuedAt),
       e.title,
-      e.reason ? `${e.reason}${e.failedStep ? `: ${e.failedStep}` : ''}` : '',
+      e.state === 'removed'
+        ? `${e.reason}${e.failedStep ? `: ${e.failedStep}` : ''}`
+        : '',
     ]),
   );
 }
@@ -387,10 +397,7 @@ ${pagingHelp('Pull requests', 20)}
           pull.stale ? 'stale: tested on a main that has moved since' : '',
         ].filter(Boolean);
         for (const f of flags) ctx.out.line(`note:      ${f}`);
-        if (pull.queue)
-          ctx.out.line(
-            `queue:     ${pull.queue.state}${pull.queue.position != null ? ` #${pull.queue.position}` : ''}${pull.queue.reason ? ` (${pull.queue.reason})` : ''}`,
-          );
+        if (pull.queue) ctx.out.line(`queue:     ${queueSummary(pull.queue)}`);
         ctx.out.line();
         if (pull.runs.length === 0) ctx.out.line('(no CI runs)');
         else ctx.out.lines(runRows(pull.runs));

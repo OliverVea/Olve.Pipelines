@@ -95,16 +95,9 @@ public static class PipelineViews
         Skipped = [.. d.Skipped.Select(k => new Api.SkippedTrigger { Kind = SkippedKind(k.Kind), Trigger = k.Trigger, At = k.At, Detail = k.Detail })],
     };
 
-    public static Api.PipelineAvailabilityEvent ToApi(AvailabilityEvent e) => new()
-    {
-        Id = AvailabilityId(e),
-        Change = e.Disabled ? Api.AvailabilityChange.Disabled : Api.AvailabilityChange.Enabled,
-        By = e.By,
-        At = e.At,
-        Reason = e.Reason,
-        EnableAt = e.EnableAt,
-        SkippedCount = e.SkippedCount,
-    };
+    public static Api.PipelineAvailabilityEvent ToApi(AvailabilityEvent e) => e.Disabled
+        ? new Api.PipelineAvailabilityDisabled { Id = AvailabilityId(e), By = e.By, At = e.At, Reason = e.Reason ?? "", EnableAt = e.EnableAt }
+        : new Api.PipelineAvailabilityEnabled { Id = AvailabilityId(e), By = e.By, At = e.At, SkippedCount = e.SkippedCount ?? 0 };
 
     /// <summary>An availability event's id: when it happened and what changed; events are kept, never edited.</summary>
     public static string AvailabilityId(AvailabilityEvent e) =>

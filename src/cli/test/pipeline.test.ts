@@ -397,8 +397,6 @@ describe('pipeline disable and enable', () => {
                 change: 'enabled',
                 by: 'enable-at',
                 at: '2026-11-27T12:00:00Z',
-                reason: null,
-                enableAt: null,
                 skippedCount: 3,
               },
               {
@@ -407,7 +405,6 @@ describe('pipeline disable and enable', () => {
                 at: disabled.at,
                 reason: disabled.reason,
                 enableAt: disabled.enableAt,
-                skippedCount: null,
               },
             ]),
           },

@@ -48,8 +48,22 @@ public sealed class PipelinesApi(HttpClient http)
     public async Task<Run> StartRunAsync(Guid pipelineId, JsonObject input)
     {
         var start = await ReadAsync<RunStart>(await http.PostAsync($"api/pipelines/{pipelineId}/runs", JsonBody(input)));
-        return start.Run ?? throw new InvalidOperationException($"The run did not start: {start.Outcome}");
+        return start switch
+        {
+            RunStartStarted s => s.Run,
+            RunStartDeduplicated d => d.Run,
+            _ => throw new InvalidOperationException($"The run did not start: {Outcome(start)}"),
+        };
     }
+
+    /// <summary>A start's <c>outcome</c> as on the wire.</summary>
+    public static string Outcome(RunStart start) => start switch
+    {
+        RunStartStarted => "started",
+        RunStartDeduplicated => "deduplicated",
+        RunStartQueued => "queued",
+        _ => start.GetType().Name,
+    };
 
     /// <summary>The start's outcome, for a start that may queue rather than run.</summary>
     public async Task<RunStart> RequestRunAsync(Guid pipelineId, JsonObject input) =>

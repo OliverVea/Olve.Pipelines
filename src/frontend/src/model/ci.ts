@@ -98,7 +98,9 @@ export function previewCell(p: Pull): PreviewCell | null {
 
 /** The tag after an open pull request's row: its place in the queue. */
 export const queuePill = (p: Pull): string | null =>
-  p.queue?.position != null ? `queue ${p.queue.position}` : null;
+  p.queue?.state === 'queued' || p.queue?.state === 'testing'
+    ? `queue ${p.queue.position}`
+    : null;
 
 /** Hover text of the stale tag: the main the run was tested on, and main now. */
 export const staleTitle = (run: CiRunSummary, head: string | null): string =>

@@ -9,7 +9,7 @@
 # from Garage via a pre-signed GET. Both bases are pinned by digest so the build is reproducible.
 # See harness/README.md for the env contract and the pod template.
 
-FROM debian:trixie-slim@sha256:353279db7fe205451ab3aaf24621c31ce51c344b72fc8a1e9e8003dc03833747 AS glibc
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS glibc
 RUN mkdir -p /out/lib \
  && cp -L /lib64/ld-linux-x86-64.so.2 \
           /lib/x86_64-linux-gnu/libc.so.6 \

@@ -35,13 +35,27 @@ model StepHistoryItem {
   @format("uuid") attemptId: string;
   attemptNumber: int32;
   status: AttemptState;
+
+  /** The skip, failure or cancel reason; null for any other status, and for a failure or cancel without one. */
   reason: string | null;
+
   createdAt: utcDateTime;
+
+  /** Null while it is `waiting` or `scheduled`, for a scheduler skip, and for an attempt cancelled before it started. */
   startedAt: utcDateTime | null;
+
+  /** Null until it finished. */
   finishedAt: utcDateTime | null;
+
+  /** The step's version in the run's pinned version; null when that version is gone or doesn't list the step. */
   stepVersion: int32 | null;
+
   stepVersionChanged: boolean;
+
+  /** Null when the attempt hasn't started (see `startedAt`). */
   phases?: AttemptPhases | null;
+
+  /** Null when the attempt reported none. */
   links?: AttemptLink[] | null;
 
   /** The cell the attempt ran, in a matrix step's history; null for a plain step. */
@@ -54,7 +68,11 @@ model ReliabilityWindow {
   toRun: int32;
   runs: int32;
   requestedRuns: int32;
+
+  /** Null when the report covers no runs. */
   from: utcDateTime | null;
+
+  /** Null when the report covers no runs. */
   to: utcDateTime | null;
 
   /** Fewer runs than requested, because older ones were deleted. */

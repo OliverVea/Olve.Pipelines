@@ -17,12 +17,13 @@ model ConfigSnapshotSummary {
   author: string;
   createdAt: utcDateTime;
 
-  /** The snapshot this one restored, for a rollback. */
+  /** The snapshot this one restored, for a rollback; null for an ordinary save. */
   restoredFrom: int32 | null;
 }
 
 /** The config document as saved: the YAML and its snapshot (null before the first save, with empty `yaml`). */
 model ConfigDocument {
+  /** Null before the first save. */
   snapshot: ConfigSnapshotSummary | null;
   yaml: string;
 }
@@ -40,7 +41,7 @@ model ConfigCheck {
   missingSecrets: string[];
   changedDefaults: ChangedDefault[];
 
-  /** The effective config (canonical JSON) when valid. */
+  /** The effective config (canonical JSON); null when the document isn't valid for the version. */
   effective: string | null;
 
   /** Required entries without a value. */
@@ -50,8 +51,14 @@ model ConfigCheck {
 /** A save: the new snapshot, its checks against the active and the pending version, and the version it activated, if any. */
 model ConfigSaveResult {
   snapshot: ConfigSnapshotSummary;
+
+  /** The check against the active version; null when the pipeline has no version yet. */
   active: ConfigCheck | null;
+
+  /** The check against the pending version; null when none waits. */
   pending: ConfigCheck | null;
+
+  /** The pending version this save activated; null when it activated none. */
   activatedVersion: int32 | null;
 }
 

@@ -10,6 +10,8 @@ namespace Pipelines;
 /** First event of every connection: the id a reconnect should resume from. */
 model StreamHello {
   type: "hello";
+
+  /** The newest event's id at connect time, to resume from; this server always sets it. */
   lastEventId: string | null;
 }
 
@@ -51,6 +53,8 @@ model AttemptChanged {
 model VersionChanged {
   type: "version";
   @format("uuid") pipelineId: string;
+
+  /** The version added, deleted or now active (for `draining`, the switch's target); null for `none`. */
   version: int32 | null;
   change: string;
 }
@@ -93,6 +97,8 @@ model ConfigChanged {
 model PendingChanged {
   type: "pending";
   @format("uuid") pipelineId: string;
+
+  /** The version now waiting; null when none waits any more. */
   version: int32 | null;
 }
 

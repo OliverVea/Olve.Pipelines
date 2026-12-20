@@ -162,7 +162,7 @@ public class KubernetesJobExecutorTests
     private static string ImageInput(string tag, string digest) =>
         $$"""{"sha":"abcdef1","mode":"normal","repository":"registry.ovea.pro/olve-trains-build","tag":"{{tag}}","digest":"{{digest}}"}""";
 
-    // Catches: the Job running the manifest's image instead of the input's, or the image recorded after the save the Job waits for.
+    // Catches: the Job running the manifest's image instead of the input's, the image recorded after the save the Job waits for, or the API not serving it.
     [Test]
     public async Task AStepWithImageFrom_RunsInTheImageItsInputNames_PinnedByDigest_AndRecordsIt()
     {
@@ -177,6 +177,7 @@ public class KubernetesJobExecutorTests
         await Assert.That(h.K8s.LastJob!.Spec.Template.Spec.Containers.Single().Image).IsEqualTo(expected);
         await Assert.That(recordedWhenCreated).IsEqualTo(expected);
         await Assert.That(savesWhenCreated).IsGreaterThan(0);
+        await Assert.That(RunViews.ToApi(h.Hello).Image).IsEqualTo(expected);
     }
 
     [Test]

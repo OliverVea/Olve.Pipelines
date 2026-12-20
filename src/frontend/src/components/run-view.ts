@@ -869,6 +869,12 @@ export class RunView extends LitElement {
                                 <dd class="mono">${a.inputHash.slice(7, 17)}</dd>`
                             : nothing
                         }
+                        ${
+                          a.image
+                            ? html`<dt>Image</dt>
+                                <dd class="mono">${a.image}</dd>`
+                            : nothing
+                        }
                       </dl>
                       ${
                         as.reason && as.reason !== st?.reason

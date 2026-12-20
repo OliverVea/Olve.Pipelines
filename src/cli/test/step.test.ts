@@ -57,6 +57,32 @@ describe('step', () => {
     ).toHaveLength(1);
   });
 
+  test('attempts lists each attempt with the image its Job ran, - before its Job exists', async () => {
+    const digest = `sha256:${'a'.repeat(64)}`;
+    const { fetch } = fakeFetch((req) => {
+      if (onPath(req, '/api/pipelines')) return { body: slice([alpha]) };
+      if (req.path.split('?')[0]!.endsWith('/steps/build/attempts'))
+        return {
+          body: slice([
+            {
+              ...attempt(1, 'failed', { reason: 'x' }),
+              image: `ghcr.io/o/app:v1@${digest}`,
+            },
+            { ...attempt(2, 'scheduled'), image: null },
+          ]),
+        };
+      return { status: 404 };
+    });
+    const result = await pl(['step', 'attempts', 'alpha#15/build'], { fetch });
+    expect(result.code).toBe(0);
+    const lines = result.stdout.trimEnd().split('\n');
+    expect(lines[0]).toMatch(/^ATTEMPT\s+STATUS\s+CREATED\s+TOOK\s+IMAGE$/);
+    expect(lines[1]).toMatch(
+      new RegExp(`^alpha#15/build@1\\s+failed .*ghcr\\.io/o/app:v1@${digest}$`),
+    );
+    expect(lines[2]).toMatch(/^alpha#15\/build@2\s+scheduled .* -$/);
+  });
+
   test('logs prints the text of the latest attempt without the result envelope', async () => {
     const { fetch } = fakeFetch((req) =>
       onPath(req, '/api/pipelines')

@@ -201,6 +201,7 @@ public class CiRunViewService(
         Input = a.Input,
         Timings = a.Timings is null ? null : RunViews.ToApi(a.Timings),
         Links = RunViews.ToApi(a.Links),
+        Image = a.Image,
         ReusedFrom = ToApi(a.ReusedFrom),
     };
 

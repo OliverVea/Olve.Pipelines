@@ -280,6 +280,52 @@ pl step file <pipeline>#<run>/<step>[@<attempt>]/<path> [-o <file>]
   },
   {
     noun: 'step',
+    verb: 'attempts',
+    operands: 1,
+    options: [...PAGING_OPTIONS],
+    flags: [...PAGING_FLAGS],
+    summary: "A step's attempts in one run, with the image each ran in",
+    detail: `pl step attempts <pipeline>#<run>/<step> [--limit <n>] [--offset <n>] [--all]
+
+  Oldest first. IMAGE is the image the attempt's Job ran: as the step names it, or for a step
+  whose image comes from an input, \`repository:tag@sha256:…\`; \`-\` before its Job exists.
+
+${pagingHelp('Attempts', 100)}`,
+    async run(ctx) {
+      const addr = await resolveStep(ctx.api, ctx.args.operand(0)!);
+      const path = {
+        pipelineId: addr.id,
+        number: addr.address.run,
+        step: addr.address.step,
+      };
+      const { slice } = await readPaged(ctx.args, (page) =>
+        call(runStepsAttempts({ client: ctx.api, path, query: page })),
+      );
+      const items = slice.items;
+      ctx.out.emit(slice, () => {
+        if (items.length === 0) {
+          ctx.out.line(`(no attempts of '${addr.address.step}' in #${addr.address.run})`);
+          return;
+        }
+        ctx.out.lines(
+          table(
+            ['ATTEMPT', 'STATUS', 'CREATED', 'TOOK', 'IMAGE'],
+            items.map((a) => [
+              formatAddress(addr.label, a.runNumber, a.stepName, a.number),
+              a.status.type,
+              time(a.createdAt),
+              duration(a.timings?.stepStartedAt, a.timings?.stepFinishedAt),
+              a.image ?? '-',
+            ]),
+          ),
+        );
+        const footer = pageFooter(slice, 'attempt(s)');
+        if (footer) ctx.out.line(footer);
+      });
+    },
+  },
+  {
+    noun: 'step',
     verb: 'rerun',
     operands: 1,
     summary: 'Rerun one step as a new attempt (a failed or cancelled run continues)',

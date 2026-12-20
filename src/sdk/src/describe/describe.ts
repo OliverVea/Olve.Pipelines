@@ -1,8 +1,10 @@
 // `describe`: evaluates the pipeline into the manifest and runs every describe-time check. All problems are collected and reported together.
 import { z } from 'zod';
 import { isModel } from '../core/models.ts';
+import { isSecret } from '../core/secrets.ts';
 import {
   pipelineData,
+  type ImagePullCredential,
   type PipelineData,
   type RetentionPolicy,
   type StageNode,
@@ -70,6 +72,7 @@ export function describePipeline(pipeline: unknown, opts: DescribeOptions): Mani
   const failureHandlers = describeFailureHandlers(ctx, data.failureHandlers);
   const triggers = describeTriggers(ctx, data.triggers);
   const retention = describeRetention(ctx, data.retention);
+  const imagePull = describeImagePull(ctx, data.imagePull);
   const ci =
     opts.ci === undefined
       ? undefined
@@ -87,6 +90,7 @@ export function describePipeline(pipeline: unknown, opts: DescribeOptions): Mani
     codeHash: opts.codeHash ?? 'sha256:' + '0'.repeat(64),
     models: ctx.modelsSection(),
     secrets: ctx.secretsSection(),
+    ...(imagePull ? { imagePull } : {}),
     ...ctx.configSection(),
     triggers,
     stages,
@@ -114,6 +118,39 @@ function describeRetention(
     else retention[key] = v;
   }
   return retention;
+}
+
+/** The same rule as the service's validator: host or host:port, lower case. */
+const REGISTRY_HOST =
+  /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*(?::[0-9]{1,5})?$/;
+
+function describeImagePull(
+  ctx: DescribeContext,
+  hosts: Readonly<Record<string, ImagePullCredential>> | undefined,
+): Record<string, unknown> | undefined {
+  if (hosts === undefined) return undefined;
+  const out: Record<string, unknown> = {};
+  for (const [host, c] of Object.entries(hosts)) {
+    const at = `imagePull '${host}'`;
+    if (!REGISTRY_HOST.test(host))
+      ctx.problems.push(
+        `imagePull: '${host}' is not a registry host (host or host:port, lower case)`,
+      );
+    const username =
+      typeof c?.username === 'string'
+        ? c.username
+        : isSecret(c?.username)
+          ? { secret: ctx.useSecret(c.username, at) }
+          : undefined;
+    const password = isSecret(c?.password)
+      ? { secret: ctx.useSecret(c.password, at) }
+      : undefined;
+    if (username === undefined)
+      ctx.problems.push(`${at}: username must be a string or a secret`);
+    if (password === undefined) ctx.problems.push(`${at}: password must be a secret`);
+    out[host] = { username, password };
+  }
+  return Object.keys(out).length ? out : undefined;
 }
 
 /** Canonical manifest text (what `describe` prints and the service hashes). */

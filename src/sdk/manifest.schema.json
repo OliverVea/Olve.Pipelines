@@ -206,6 +206,58 @@
           ],
           "type": "object"
         },
+        "imagePull": {
+          "additionalProperties": {
+            "additionalProperties": false,
+            "properties": {
+              "password": {
+                "additionalProperties": false,
+                "properties": {
+                  "secret": {
+                    "description": "Secret name; also the env var name in the step container.",
+                    "pattern": "^[A-Z_][A-Z0-9_]*$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "secret"
+                ],
+                "type": "object"
+              },
+              "username": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "secret": {
+                        "description": "Secret name; also the env var name in the step container.",
+                        "pattern": "^[A-Z_][A-Z0-9_]*$",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "secret"
+                    ],
+                    "type": "object"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "username",
+              "password"
+            ],
+            "type": "object"
+          },
+          "description": "Pull credentials by registry host (host or host:port), from the pipeline secrets; omitted when none.",
+          "propertyNames": {
+            "type": "string"
+          },
+          "type": "object"
+        },
         "input": {
           "description": "Pipeline input model.",
           "pattern": "^[A-Za-z][A-Za-z0-9_]*$",
@@ -250,7 +302,7 @@
           "type": "object"
         },
         "secrets": {
-          "description": "All declared secrets (steps + poll triggers), sorted by name.",
+          "description": "All declared secrets (steps, triggers and imagePull), sorted by name.",
           "items": {
             "additionalProperties": false,
             "properties": {
@@ -699,7 +751,12 @@
           "type": "object"
         },
         "image": {
-          "description": "Container image the step runs in.",
+          "description": "Container image the step runs in. Exactly one of image and imageFrom.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "imageFrom": {
+          "description": "The input whose PushedImage the step runs in (repository:tag@digest). Exactly one of image and imageFrom.",
           "minLength": 1,
           "type": "string"
         },
@@ -789,7 +846,6 @@
         "name",
         "description",
         "kind",
-        "image",
         "inputTypes",
         "input",
         "output",

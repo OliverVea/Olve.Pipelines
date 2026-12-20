@@ -1,6 +1,6 @@
 import type { z } from 'zod';
 import { STEP, type StepBrand } from './brands.ts';
-import type { AnyModel, Infer, Optional } from './models.ts';
+import type { AnyModel, Infer, Optional, Plain } from './models.ts';
 import type { External, ExternalLink } from './external.ts';
 import type { AnyConfigEntry } from './config.ts';
 import { configRefsIn } from './config-refs.ts';
@@ -52,6 +52,49 @@ export type ExternalLinksCheck<I> = {
     : unknown;
 };
 
+/** A step image taken from one of the step's inputs: a pushed image, pulled by its digest. */
+export interface ImageFrom<K extends string = string> {
+  readonly kind: 'imageFrom';
+  readonly input: K;
+}
+
+/**
+ * Run the step in the image its input `key` names (`repository:tag@digest`), e.g. one an
+ * `imageBuild` with `push: true` built earlier in the run. The input must be a required `PushedImage`.
+ */
+export function fromInput<const K extends string>(key: K): ImageFrom<K> {
+  return Object.freeze({ kind: 'imageFrom' as const, input: key });
+}
+
+export function isImageFrom(v: unknown): v is ImageFrom {
+  return (
+    typeof v === 'object' &&
+    v !== null &&
+    (v as { kind?: unknown }).kind === 'imageFrom' &&
+    typeof (v as { input?: unknown }).input === 'string'
+  );
+}
+
+type PushedImageShape = { repository: string; tag: string; digest: string };
+/** A required model input with a registry image's fields; a tarball (`BuiltImage`) has no pullable digest. */
+type IsPushedImage<E> = E extends AnyModel & { readonly kind: 'model' }
+  ? Plain<E> extends PushedImageShape
+    ? 'tar' extends keyof Plain<E>
+      ? false
+      : true
+    : false
+  : false;
+
+/** What `image` accepts: a fixed image, or `fromInput(key)` naming a required `PushedImage` input. */
+export type ImageSpec<I> =
+  | string
+  | {
+      [K in keyof I & string]: ImageFrom<K> &
+        (IsPushedImage<I[K]> extends true
+          ? unknown
+          : { readonly '❌': 'fromInput needs a required PushedImage input' });
+    }[keyof I & string];
+
 /** What a handler receives: the output view of every input entry. */
 export type StepInput<I> = Simplify<{ -readonly [K in keyof I]: InferEntry<I[K]> }>;
 
@@ -72,7 +115,7 @@ export interface Step<
   readonly kind: StepKind;
   readonly name: N;
   readonly description: string;
-  readonly image: string;
+  readonly image: string | ImageFrom;
   readonly input: I;
   readonly output: O;
   readonly secrets: readonly Secret<Sec>[];
@@ -123,8 +166,8 @@ export interface StepDef<
   name: LiteralName<N>;
   /** What the step does, shown in the UI. Required; may be empty. */
   description: string;
-  /** Any image: the harness brings its own runtime. */
-  image: string;
+  /** Any image (the harness brings its own runtime), or `fromInput(key)`: the image an input names. */
+  image: NoInfer<ImageSpec<I>>;
   input?: I & ExternalLinksCheck<I>;
   output?: O;
   secrets?: Sec;

@@ -53,7 +53,10 @@ export type ManifestStep = {
   name: string;
   description?: string;
   kind: string;
-  image: string;
+  /** Set unless the step takes its image from an input (`imageFrom`). */
+  image?: string;
+  /** The input whose pushed image the step runs in. */
+  imageFrom?: string;
   input: Record<string, Mapping>;
   inputTypes: Record<string, InputType>;
   output: string | null;

@@ -439,6 +439,18 @@ describe('pl dev', () => {
     expect(unknown.stderr).toContain("Unknown step 'nope'");
   });
 
+  test('--image needs --docker', async () => {
+    const r = await dev(
+      ['run', 'src', '--image', 'local/app:dev'],
+      fakeHarness(demoText),
+      pipelineDir(),
+    );
+    expect(r.code).not.toBe(0);
+    expect(r.stderr).toContain(
+      '--image needs --docker: from source the step runs in no image.',
+    );
+  });
+
   test('a step with a preflight runs it first; a failed preflight is the outcome and the handler does not run', async () => {
     const withPreflight = demoText.replace(
       '"externalInputs": {',

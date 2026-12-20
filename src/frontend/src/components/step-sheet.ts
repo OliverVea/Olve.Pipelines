@@ -322,7 +322,11 @@ export class StepSheet extends LitElement {
         <dt>Kind</dt>
         <dd>${def.kind}</dd>
         <dt>Image</dt>
-        <dd class="mono">${def.image}</dd>
+        ${
+          def.imageFrom
+            ? html`<dd>from input <span class="mono">${def.imageFrom}</span></dd>`
+            : html`<dd class="mono">${def.image}</dd>`
+        }
         ${
           def.output
             ? html`<dt>Output</dt>

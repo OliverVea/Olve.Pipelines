@@ -10,7 +10,7 @@ import {
   matrixCells,
   type Matrix,
 } from '../core/matrix.ts';
-import type { AnyStep } from '../core/steps.ts';
+import { isImageFrom, type AnyStep } from '../core/steps.ts';
 import { isImplementation } from '../core/handlers.ts';
 import { recordConfigRefs } from '../core/config-refs.ts';
 import type { MapperFunction, StageStepNode } from '../builder/pipeline.ts';
@@ -43,13 +43,11 @@ export function describeStep(
   const problems = ctx.problems;
   const s = node.step;
   const at = `step '${s.name}'`;
-  if (typeof s.image !== 'string' || s.image.trim() === '')
-    problems.push(`${at}: image must be a non-empty string`);
-
   const allEntries = Object.entries(s.input as Record<string, unknown>);
   const externalInputs = describeExternalInputs(ctx, at, allEntries, failureHandler);
   const entries = allEntries.filter(([, e]) => !isExternal(e));
   const inputTypes = describeInputTypes(ctx, at, entries);
+  const image = describeImage(ctx, s, allEntries, failureHandler);
 
   let input: Record<string, Mapping>;
   if (failureHandler) input = failureHandlerInput(ctx, at, entries, node);
@@ -99,7 +97,7 @@ export function describeStep(
     name: s.name,
     description: typeof s.description === 'string' ? s.description : '',
     kind: s.kind,
-    image: s.image,
+    ...image,
     inputTypes,
     input,
     output: s.output ? ctx.useModel(s.output, `${at} output`) : null,
@@ -123,6 +121,53 @@ export function describeStep(
     problems.push(`${at}: clusterAccess must be a boolean`);
   if (s.output && !isModel(s.output)) problems.push(`${at}: output must be a model`);
   return out;
+}
+
+const PUSHED_IMAGE_FIELDS = ['repository', 'tag', 'digest'] as const;
+
+/** The same rules as the service's validator: a fixed image, or a required model input shaped like `PushedImage`. */
+function describeImage(
+  ctx: DescribeContext,
+  s: AnyStep,
+  allEntries: InputEntries,
+  failureHandler: boolean,
+): { image: string } | { imageFrom: string } {
+  const at = `step '${s.name}'`;
+  if (!isImageFrom(s.image)) {
+    if (typeof s.image !== 'string' || s.image.trim() === '')
+      ctx.problems.push(`${at}: image must be a non-empty string or fromInput(key)`);
+    return { image: s.image as string };
+  }
+  const key = s.image.input;
+  const entry = allEntries.find(([k]) => k === key)?.[1];
+  if (failureHandler)
+    ctx.problems.push(
+      `failure handler '${s.name}': imageFrom is not allowed on a failure handler`,
+    );
+  else if (isExternal(entry))
+    ctx.problems.push(
+      `${at}: imageFrom '${key}' is an external input; the image must be known when the Job is created`,
+    );
+  else if (entry === undefined)
+    ctx.problems.push(`${at}: imageFrom '${key}' is not one of its inputs`);
+  else if (!isPushedImage(entry))
+    ctx.problems.push(`${at}: imageFrom '${key}' must be a required PushedImage input`);
+  return { imageFrom: key };
+}
+
+function isPushedImage(entry: unknown): boolean {
+  if (!isModel(entry)) return false;
+  let output: Record<string, unknown>;
+  try {
+    output = schemaViews(entry.schema).output as Record<string, unknown>;
+  } catch {
+    return false;
+  }
+  const props = (output.properties ?? {}) as Record<string, { type?: unknown }>;
+  const required = (output.required ?? []) as unknown[];
+  return PUSHED_IMAGE_FIELDS.every(
+    (f) => required.includes(f) && props[f]?.type === 'string',
+  );
 }
 
 function describeExternalInputs(

@@ -140,7 +140,7 @@ function renderStages(o: (line: string) => void, stages: StageNode[], indent: st
 }
 
 function stepLine(step: DevStep): string {
-  let line = `${step.name.padEnd(20)} ${step.image}`;
+  let line = `${step.name.padEnd(20)} ${step.imageFrom !== undefined ? `from input ${step.imageFrom}` : step.image}`;
   if (step.output) line += ` -> ${step.output}`;
   if (step.matrix)
     line += `  [matrix: ${step.matrix.axes.map((a) => a.name).join(' × ')}, ${cellsOf(step.matrix).length} cells]`;

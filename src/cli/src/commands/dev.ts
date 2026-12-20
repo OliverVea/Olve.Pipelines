@@ -451,6 +451,7 @@ ${dirOption}
       'field',
       'from',
       'input',
+      'image',
       'input-file',
       'secret',
     ],
@@ -491,7 +492,9 @@ ${dirOption}
   --secret NAME=value      Secret value (repeatable). Default: the step's declared secrets
                            from the environment; other pipeline secrets are not passed on
   --docker                 Compile with olve-build and run the binary in the step's image
-                           like the pod (/olve layout, bundled loader, same env)
+                           like the pod (/olve layout, bundled loader, same env). A step with
+                           \`fromInput\` runs in the image its input names (repository:tag@digest)
+  --image <ref>            With --docker: run in this image instead, e.g. one built locally
   --json                   Print the raw envelope on stdout, one line per cell for a matrix
                            step (step output goes to stderr)`,
     async run(ctx) {
@@ -504,6 +507,11 @@ ${dirOption}
         throw new CliError('Use either --input-file or --from, not both.');
       if (inputFile !== undefined && !existsSync(inputFile))
         throw new CliError(`Input file '${inputFile}' not found.`);
+      const image = ctx.args.option('image');
+      if (image !== undefined && !ctx.args.flag('docker'))
+        throw new CliError(
+          '--image needs --docker: from source the step runs in no image.',
+        );
       const secretOverrides = parseSecrets(ctx.args.options('secret'));
       const explicitConfig = await resolveConfig(ctx);
       const console = devConsole(ctx);
@@ -513,6 +521,7 @@ ${dirOption}
       const outcomes = await runOne(ctx, dev, stepName, inputFile, pairs, {
         secretOverrides,
         docker: ctx.args.flag('docker'),
+        ...(image !== undefined ? { image } : {}),
         warnUndeclaredSecrets: true,
         config,
       });

@@ -17,8 +17,10 @@ import {
   str,
   type DevManifest,
   type DevStep,
+  type Json,
   type JsonObject,
 } from './manifest';
+import { stepImage } from './images';
 import { ATTEMPT, Pool, RUN, Workspace } from './pool';
 import { cellName, type Cell } from './matrix';
 import type { Toolchain } from './toolchain';
@@ -64,6 +66,8 @@ export const outcomeStatus = (o: StepOutcome) => str(o.envelope?.status) ?? 'no 
 export type RunOptions = {
   secretOverrides: Record<string, string>;
   docker: boolean;
+  /** Run in this image (with docker) in place of the step's own. */
+  image?: string;
   warnUndeclaredSecrets: boolean;
   config?: JsonObject;
 };
@@ -125,7 +129,15 @@ export class DevSession {
     const harness = async (mode: HarnessMode): Promise<StepOutcome> => {
       rmSync(this.workspace.outputJson, { force: true }); // a usage or config failure writes none: never read a stale one
       const exitCode = options.docker
-        ? await this.runInDocker(manifest, step, secrets, extraEnv, name, mode)
+        ? await this.runInDocker(
+            manifest,
+            step,
+            secrets,
+            extraEnv,
+            name,
+            mode,
+            options.image,
+          )
         : await this.runFromSource(manifest, step, secrets, extraEnv, name, mode);
       return { envelope: this.readEnvelope(), exitCode };
     };
@@ -202,7 +214,11 @@ export class DevSession {
     extraEnv: Record<string, string>,
     name: string,
     mode: HarnessMode,
+    override?: string,
   ): Promise<number> {
+    const image =
+      override ??
+      stepImage(step, JSON.parse(readFileSync(this.workspace.inputJson, 'utf8')) as Json);
     await this.build();
     const libDir = await this.loaderLibs();
     this.stageDockerRoot(libDir);
@@ -218,14 +234,14 @@ export class DevSession {
     args.push(
       '-v',
       `${this.workspace.poolFiles}:/olve-pool:ro`,
-      step.image,
+      image,
       '--library-path',
       '/olve/lib',
       '/olve/step',
       mode,
       step.name,
     );
-    status(this.console, `running ${describeRun(mode, name)} in ${step.image}`);
+    status(this.console, `running ${describeRun(mode, name)} in ${image}`);
     const created = await this.run(
       { command: 'docker', args, env: secrets, onStderrLine: (l) => this.console.err(l) },
       this.signal,

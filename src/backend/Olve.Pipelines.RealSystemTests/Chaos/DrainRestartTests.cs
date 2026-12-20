@@ -39,7 +39,7 @@ public class DrainRestartTests
         var queued = await TryAsync(() => server.Api.RequestRunAsync(pipeline.Id, new JsonObject { ["message"] = "queued" }));
         await done;
 
-        Console.WriteLine($"chaos outcome: switch {(switched is null ? "not acknowledged" : "acknowledged")}, second start {queued?.Outcome.ToString() ?? "not acknowledged"}");
+        Console.WriteLine($"chaos outcome: switch {(switched is null ? "not acknowledged" : "acknowledged")}, second start {(queued is null ? "not acknowledged" : Hosting.PipelinesApi.Outcome(queued))}");
         var violations = new List<string>();
         if (switched is not null)
             await CheckTheSwitchAsync(server, pipeline, inFlight.Number, violations);

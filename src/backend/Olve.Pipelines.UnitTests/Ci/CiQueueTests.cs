@@ -433,9 +433,10 @@ public class CiQueueTests
 
         var queue = s.Get<CiRunViewService>().Queue(s.Pipeline.Id);
 
-        await Assert.That(queue.Entries.Select(e => (e.Pull, e.Position))).IsEquivalentTo([(7, (int?)1), (9, 2)], TUnit.Assertions.Enums.CollectionOrdering.Matching);
-        await Assert.That(queue.Finished.Select(e => (e.Pull, e.State, e.Reason)))
-            .IsEquivalentTo([(8, Contract.QueueEntryState.Removed, (string?)"dequeued by oliver")]);
+        await Assert.That(queue.Entries.Select(e => e is Contract.QueueEntryQueued q ? (q.Pull, q.Position) : default))
+            .IsEquivalentTo([(7, 1), (9, 2)], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(queue.Finished.Select(e => e is Contract.QueueEntryRemoved r ? (r.Pull, r.Reason) : default))
+            .IsEquivalentTo([(8, "dequeued by oliver")]);
     }
 
     private static EnqueuePullHandler Handler(CiScenario s) => new(

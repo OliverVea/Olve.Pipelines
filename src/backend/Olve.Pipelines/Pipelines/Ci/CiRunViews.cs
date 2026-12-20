@@ -159,35 +159,70 @@ public class CiRunViewService(
 
     public Contract.QueueEntry Entry(CiQueueEntry entry)
     {
-        var position = entry.IsFinished ? (int?)null : queue.Unfinished(entry.PipelineId).ToList().FindIndex(e => e.Id == entry.Id) + 1;
-        return new Contract.QueueEntry
+        var via = entry.Via switch
         {
-            Pull = entry.Pull,
-            Title = entry.Title,
-            Branch = entry.Branch,
-            HeadSha = entry.HeadSha,
-            State = entry.State switch
+            CiQueueVia.AutoMerge => Contract.QueueEntryVia.AutoMerge,
+            CiQueueVia.Label => Contract.QueueEntryVia.Label,
+            _ => Contract.QueueEntryVia.Api,
+        };
+        var finishedAt = entry.FinishedAt ?? entry.EnqueuedAt;
+        return entry.State switch
+        {
+            CiQueueState.Merged => new Contract.QueueEntryMerged
             {
-                CiQueueState.Testing => Contract.QueueEntryState.Testing,
-                CiQueueState.Merged => Contract.QueueEntryState.Merged,
-                CiQueueState.Removed => Contract.QueueEntryState.Removed,
-                _ => Contract.QueueEntryState.Queued,
+                Pull = entry.Pull,
+                Title = entry.Title,
+                Branch = entry.Branch,
+                HeadSha = entry.HeadSha,
+                EnqueuedAt = entry.EnqueuedAt,
+                Via = via,
+                EnqueuedBy = entry.EnqueuedBy,
+                Runs = entry.Runs,
+                FinishedAt = finishedAt,
             },
-            Position = position is > 0 ? position : null,
-            EnqueuedAt = entry.EnqueuedAt,
-            Via = entry.Via switch
+            CiQueueState.Removed => new Contract.QueueEntryRemoved
             {
-                CiQueueVia.AutoMerge => Contract.QueueEntryVia.AutoMerge,
-                CiQueueVia.Label => Contract.QueueEntryVia.Label,
-                _ => Contract.QueueEntryVia.Api,
+                Pull = entry.Pull,
+                Title = entry.Title,
+                Branch = entry.Branch,
+                HeadSha = entry.HeadSha,
+                EnqueuedAt = entry.EnqueuedAt,
+                Via = via,
+                EnqueuedBy = entry.EnqueuedBy,
+                Runs = entry.Runs,
+                FinishedAt = finishedAt,
+                Reason = entry.Reason ?? "",
+                FailedStep = entry.FailedStep,
             },
-            EnqueuedBy = entry.EnqueuedBy,
-            Runs = entry.Runs,
-            FinishedAt = entry.FinishedAt,
-            Reason = entry.Reason,
-            FailedStep = entry.FailedStep,
+            CiQueueState.Testing => new Contract.QueueEntryTesting
+            {
+                Pull = entry.Pull,
+                Title = entry.Title,
+                Branch = entry.Branch,
+                HeadSha = entry.HeadSha,
+                EnqueuedAt = entry.EnqueuedAt,
+                Via = via,
+                EnqueuedBy = entry.EnqueuedBy,
+                Runs = entry.Runs,
+                Position = Position(entry),
+            },
+            _ => new Contract.QueueEntryQueued
+            {
+                Pull = entry.Pull,
+                Title = entry.Title,
+                Branch = entry.Branch,
+                HeadSha = entry.HeadSha,
+                EnqueuedAt = entry.EnqueuedAt,
+                Via = via,
+                EnqueuedBy = entry.EnqueuedBy,
+                Runs = entry.Runs,
+                Position = Position(entry),
+            },
         };
     }
+
+    /// <summary>1-based among the pipeline's unfinished entries.</summary>
+    private int Position(CiQueueEntry entry) => queue.Unfinished(entry.PipelineId).ToList().FindIndex(e => e.Id == entry.Id) + 1;
 
     public static Contract.CiAttempt ToApi(CiAttempt a) => new()
     {

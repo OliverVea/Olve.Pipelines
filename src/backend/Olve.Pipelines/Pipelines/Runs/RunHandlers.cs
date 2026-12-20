@@ -170,18 +170,12 @@ public static class RunViews
         };
     }
 
-    public static Result<Contract.RunStart> ToApi(RunViewService views, Id<Pipeline> pipelineId, RunStartOutcome outcome)
+    public static Result<Contract.RunStart> ToApi(RunViewService views, Id<Pipeline> pipelineId, RunStartOutcome outcome) => outcome switch
     {
-        var (kind, run) = outcome switch
-        {
-            RunStartOutcome.Started s => (Contract.RunStartOutcome.Started, s.Run),
-            RunStartOutcome.Deduplicated d => (Contract.RunStartOutcome.Deduplicated, d.Existing),
-            _ => (Contract.RunStartOutcome.Queued, null),
-        };
-        if (run is null)
-            return new Contract.RunStart { Outcome = kind, Run = null };
-        return views.Get(pipelineId, run.Number).Map(detail => new Contract.RunStart { Outcome = kind, Run = ToApi(detail) });
-    }
+        RunStartOutcome.Started s => views.Get(pipelineId, s.Run.Number).Map<RunDetail, Contract.RunStart>(d => new Contract.RunStartStarted { Run = ToApi(d) }),
+        RunStartOutcome.Deduplicated d => views.Get(pipelineId, d.Existing.Number).Map<RunDetail, Contract.RunStart>(x => new Contract.RunStartDeduplicated { Run = ToApi(x) }),
+        _ => new Contract.RunStartQueued(),
+    };
 
     public static Contract.Run ToApi(RunDetail d)
     {

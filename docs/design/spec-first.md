@@ -147,7 +147,7 @@ Order, smallest and least coupled first, so the pattern settles before the big o
 8. Runs and Attempts — done 2026-10-28: `Run` is the whole run (the summary's fields plus version,
    commit, input, continuability, stages and config); `RunSummary` the list item; the list takes
    `offset`/`limit` and answers `RunList {items, offset, limit, total}` (the server's page type is
-   gone; since 2026-12-15 a `@paged` slice, `totalCount` for `total`). `RunStart {outcome, run}` answers start and rerun; `Attempt` keeps its discriminated
+   gone; since 2026-12-15 a `@paged` slice, `totalCount` for `total`). `RunStart` (a union on `outcome`, `run` on `started` and `deduplicated`) answers start and rerun; `Attempt` keeps its discriminated
    `status` (`@discriminated` union); the run-scoped step operations (`RunSteps`) and the
    cross-pipeline attempt list moved with it. Still hand-written: the file download (binary) and
    the log stream (SSE), with the manifest validation and the webhooks.

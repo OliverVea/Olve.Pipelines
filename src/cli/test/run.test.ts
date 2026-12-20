@@ -163,7 +163,7 @@ describe('trigger', () => {
     const { fetch, requests } = fakeFetch((req) =>
       onPath(req, '/api/pipelines')
         ? { body: slice([alpha]) }
-        : { body: { outcome: 'queued', run: null } },
+        : { body: { outcome: 'queued' } },
     );
     const queued = await pl(['trigger', ID, '--input', '{"sha":"abc"}'], { fetch });
     expect(queued.code).toBe(0);

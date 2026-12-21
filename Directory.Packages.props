@@ -20,10 +20,10 @@
     <PackageVersion Include="Olve.Validation" Version="0.69.0" />
     <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.22.0" />
     <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.22.0" />
-    <PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.21.0" />
+    <PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.22.0" />
     <PackageVersion Include="Rocks" Version="11.0.1" />
     <PackageVersion Include="AWSSDK.S3" Version="4.1.100.1" />
-    <PackageVersion Include="TUnit" Version="1.95.3" />
+    <PackageVersion Include="TUnit" Version="1.95.4" />
     <PackageVersion Include="YamlDotNet" Version="18.1.1" />
   </ItemGroup>
 

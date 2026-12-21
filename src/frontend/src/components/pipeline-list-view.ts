@@ -761,7 +761,7 @@ export class PipelineListView extends LitElement {
     try {
       await pipelinesDelete({ client: api, path: { pipelineId: id } });
     } catch (e) {
-      throw new Error(extractErrorMessage(e));
+      throw new Error(extractErrorMessage(e), { cause: e });
     }
     this._deleting = null;
     await this._load();

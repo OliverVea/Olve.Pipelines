@@ -8,6 +8,6 @@ namespace Olve.Pipelines.Kubernetes.Harness;
 internal static class HarnessImage
 {
     public const string Repository = "ghcr.io/olivervea/olve-pipelines-harness-base";
-    public const string Tag = "src-5c03b1cda023";
+    public const string Tag = "src-cef1a5755995";
     public const string Default = Repository + ":" + Tag;
 }

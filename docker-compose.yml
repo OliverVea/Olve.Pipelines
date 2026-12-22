@@ -156,7 +156,7 @@ services:
 
   # One-shot: build src/harness/base with kaniko and push it to the local registry.
   harness-build:
-    image: ghcr.io/osscontainertools/kaniko:v1.29.3-debug
+    image: ghcr.io/osscontainertools/kaniko:v1.29.4-debug
     command:
       - --context=dir:///workspace
       - --dockerfile=/workspace/Dockerfile
@@ -172,7 +172,7 @@ services:
   # One-shot: build pl from source for /download and /install.sh. The server doesn't wait for it; until
   # it lands, those answer "pl is still being built".
   pl-build:
-    image: oven/bun:1.4.5-slim
+    image: oven/bun:1.5.0-slim
     entrypoint: ["/bin/sh", "/repo/src/deploy/compose/pl-build.sh"]
     volumes:
       - .:/repo:ro

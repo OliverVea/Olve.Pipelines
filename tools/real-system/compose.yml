@@ -127,7 +127,7 @@ services:
       - k3s
 
   github:
-    image: oven/bun:1.4.5-slim
+    image: oven/bun:1.5.0-slim
     mem_limit: 2g
     command: ["bun", "/real-system/github-stand-in.ts"]
     working_dir: /tmp

@@ -1,4 +1,4 @@
-import { cpSync, mkdirSync } from 'node:fs';
+import { cpSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { type Ctx, type Infer, implement, step, Source } from '@olivervea/pipelines';
 import * as M from '../models';
@@ -97,10 +97,12 @@ export const buildCli = implement(
       'OLVE_VERSION',
     );
     ctx.log('built pl and olve', { version, name, olve: olveName });
-    return {
-      version,
-      binary: await ctx.output.file(path, { name }),
-      olve: await ctx.output.file(olvePath, { name: olveName }),
-    };
+    // The scratch volume is 1Gi: drop bun's cached cross-compile runtime and each binary once it is an output.
+    rmSync(join(ctx.tmpDir, 'home'), { recursive: true, force: true });
+    const binary = await ctx.output.file(path, { name });
+    rmSync(path);
+    const olve = await ctx.output.file(olvePath, { name: olveName });
+    rmSync(olvePath);
+    return { version, binary, olve };
   },
 );

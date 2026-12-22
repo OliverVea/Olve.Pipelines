@@ -27,7 +27,7 @@ import { BuiltImage, PushedImage, Source } from './models.ts';
  * osscontainertools, the maintained fork of the archived GoogleContainerTools/kaniko.
  */
 export const KANIKO_IMAGE =
-  'ghcr.io/osscontainertools/kaniko:v1.29.3-debug@sha256:b9229ece04c20943b9e18b01d7d9872ad65dcc633681a5109022f65b545c02a9';
+  'ghcr.io/osscontainertools/kaniko:v1.29.4-debug@sha256:7530b84d61662a85932d563bfc100cfa81918ec50d3ec6c779b87c30caa660df';
 
 /** The executor flags every build uses; part of `BUILD_RECIPE`. */
 export const KANIKO_BUILD_FLAGS: readonly string[] = [

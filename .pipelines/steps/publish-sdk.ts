@@ -17,7 +17,7 @@ export const publishSdk = implement(
     name: 'publish-sdk',
     description:
       'Publishes the packed SDK to npm under the prerelease dist-tag, when npm publishing is on: as the next free 2.0.0-beta.N when its content differs from the newest one on npm, nothing when it is the same.',
-    image: 'oven/bun:1.4.5-slim',
+    image: 'oven/bun:1.5.0-slim',
     input: { pkg: M.SdkPackage },
     output: M.SdkRelease,
     config: [PUBLISH],

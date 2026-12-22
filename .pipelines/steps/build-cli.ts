@@ -38,7 +38,7 @@ export const checkCli = implement(
   step({
     name: 'check-cli',
     description: 'Checks src/cli/: prettier, tsc and bun test.',
-    image: 'oven/bun:1.4.5-slim',
+    image: 'oven/bun:1.5.0-slim',
     input: { source: Source, spec: M.SpecBuild },
     timeoutSeconds: 900,
   }),
@@ -54,7 +54,7 @@ export const buildCli = implement(
   step({
     name: 'build-cli',
     description: 'Compiles pl and olve for one platform.',
-    image: 'oven/bun:1.4.5-slim',
+    image: 'oven/bun:1.5.0-slim',
     input: { source: Source, spec: M.SpecBuild },
     output: M.CliBinary,
     timeoutSeconds: 900,

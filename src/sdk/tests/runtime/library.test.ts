@@ -971,7 +971,9 @@ describe('steps.imageBuild: context, push', () => {
     const before = tagOf();
 
     expect(tagOf()).toBe(before);
-    expect(tagOf(BUILD_RECIPE.replace('v1.29.3', 'v1.29.2'))).not.toBe(before);
+    expect(tagOf(BUILD_RECIPE.replace(KANIKO_IMAGE, 'another-executor'))).not.toBe(
+      before,
+    );
     expect(tagOf(BUILD_RECIPE.replace('--use-new-run', '--single-snapshot'))).not.toBe(
       before,
     );

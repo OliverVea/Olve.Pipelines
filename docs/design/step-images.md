@@ -118,7 +118,7 @@ Both the SDK's describe (`describe/step.ts:46-47`) and `ManifestValidator.CheckS
 data, like any other input value. So **a new image doesn't bump the step version**: step history and
 step reliability span image changes, the same way they span code changes covered by `codeHash`.
 
-That is decided, and it is safe for caching: the caching design ([caching.md §4](caching.md#4-the-key) and [§10](caching.md#10-steps-that-run-in-an-image-built-in-the-run))
+That is decided, and it is safe for caching: the caching design ([caching.md §4](caching.md#4-the-key) and [§12](caching.md#12-steps-that-run-in-an-image-built-in-the-run))
 adds the resolved image digest to the key of a step with `imageFrom`, so a new image never reuses a
 result computed in the old one. The image an attempt ran in is shown per attempt (§8).
 
@@ -257,7 +257,7 @@ fixed image is recorded as written. The attempt JSON types are registered in the
 
 **The TypeSpec change, to be approved as a spec diff on its own first** (CLAUDE.md: a spec change
 needs Oliver's approval of the spec alone). It can go in the same spec diff as caching's `reusedFrom`
-([caching.md §8](caching.md#8-api-the-result-shows-the-cache)).
+([caching.md §10](caching.md#10-api-the-result-shows-the-cache)).
 
 ```tsp
 // src/spec/runs.tsp

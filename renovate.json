@@ -5,6 +5,10 @@
   ],
   "minimumReleaseAge": "3 days",
   "minimumReleaseAgeBehaviour": "timestamp-optional",
+  "timezone": "UTC",
+  "schedule": [
+    "* 0-3 * * 1,4"
+  ],
   "internalChecksFilter": "strict",
   "automerge": true,
   "automergeType": "label",

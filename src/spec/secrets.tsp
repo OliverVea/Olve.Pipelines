@@ -13,6 +13,8 @@ model PipelineSecret {
   id: string;
 
   name: string;
+
+  /** The description a declaration gives it; null when none does. */
   description: string | null;
 
   /** What declares it: steps, failure handlers, poll triggers or the binding. Empty for a set but unused secret. */
@@ -21,7 +23,7 @@ model PipelineSecret {
   /** Null when Kubernetes can't be read. */
   isSet: boolean | null;
 
-  /** False when a declared secret is optional for the current config. */
+  /** False when a declared secret is optional for the current config; null when that can't be told (no config to check against, or it doesn't validate). */
   needed?: boolean | null;
 
   /** When the value expires, as it was set; null when no expiry was given. */

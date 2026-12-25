@@ -103,7 +103,8 @@ export class TriggerPanel extends LitElement {
         query: this.rerunOf ? { rerunOf: this.rerunOf } : undefined,
         body: r.value,
       });
-      if (res?.run?.number) navigate(runPath(this.pipelineId, res.run.number));
+      if (res && res.outcome !== 'queued')
+        navigate(runPath(this.pipelineId, res.run.number));
       else this._outcome = `No run started: ${res?.outcome ?? 'unknown outcome'}.`;
     } catch (e) {
       this._errors = errorMessages(e);

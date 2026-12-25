@@ -57,22 +57,24 @@ const pull = (over: Partial<Pull> = {}): Pull => ({
   ...over,
 });
 
-const entry = (over: Partial<QueueEntry> = {}): QueueEntry => ({
-  pull: 147,
-  title: 'fix(sync): reconcile a binding whose path moved',
-  branch: 'OliverVea/binding-path',
-  headSha: 'e4f5a6b',
-  state: 'queued',
-  position: 1,
-  enqueuedAt: '2026-11-15T10:00:00Z',
-  via: 'api',
-  enqueuedBy: 'OliverVea',
-  runs: [],
-  finishedAt: null,
-  reason: null,
-  failedStep: null,
-  ...over,
-});
+/** A queue entry as the server sends it: `position` only while unfinished. */
+const entry = (over: Record<string, unknown> = {}): QueueEntry => {
+  const e: Record<string, unknown> = {
+    pull: 147,
+    title: 'fix(sync): reconcile a binding whose path moved',
+    branch: 'OliverVea/binding-path',
+    headSha: 'e4f5a6b',
+    state: 'queued',
+    position: 1,
+    enqueuedAt: '2026-11-15T10:00:00Z',
+    via: 'api',
+    enqueuedBy: 'OliverVea',
+    runs: [],
+    ...over,
+  };
+  if (e.state === 'merged' || e.state === 'removed') delete e.position;
+  return e as QueueEntry;
+};
 
 describe('a pull request row', () => {
   test.each([
@@ -101,7 +103,7 @@ describe('a pull request row', () => {
     ['queued', pull({ queue: entry({ position: 2 }) }), 'queue 2'],
     [
       'merged, out of the queue',
-      pull({ queue: entry({ state: 'merged', position: null }) }),
+      pull({ queue: entry({ state: 'merged', finishedAt: '2026-11-15T11:00:00Z' }) }),
       null,
     ],
   ] as [string, Pull, string | null][])('queue pill: %s', (_, p, pill) =>
@@ -152,7 +154,13 @@ describe('a queue entry note', () => {
   test.each([
     [
       'removed: its reason',
-      entry({ state: 'removed', reason: 'test failed', runs: [61] }),
+      entry({
+        state: 'removed',
+        finishedAt: '2026-11-15T11:00:00Z',
+        reason: 'test failed',
+        failedStep: null,
+        runs: [61],
+      }),
       { text: 'test failed' },
     ],
     ['queued again after a failed batch split', entry({ runs: [59] }), { split: 59 }],

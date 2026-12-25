@@ -12,9 +12,11 @@ namespace Pipelines;
 model Pipeline {
   @format("uuid") id: string;
   name: string;
+
+  /** Null when none was given. */
   description: string | null;
 
-  /** The bound repository (`owner/name`), if any. */
+  /** The bound repository (`owner/name`); null for a pipeline without a binding. */
   repo: string | null;
 
   health: PipelineHealth;
@@ -35,14 +37,20 @@ model RunStageCondition {
   values: unknown[];
 }
 
-/** A step and its latest attempt across runs (`status` null = never run). */
+/** A step and its latest attempt across runs. */
 model PipelineStepSummary {
   name: string;
+
+  /** The latest attempt's status; null when the step never ran, and then `runNumber` and `at` are null too. */
   status: AttemptState | null;
+
+  /** The run of the latest attempt; null when the step never ran. */
   runNumber: int32 | null;
+
+  /** When the latest attempt last changed status; null when the step never ran. */
   at: utcDateTime | null;
 
-  /** The latest attempt's links. */
+  /** The latest attempt's links; null when it reported none or the step never ran. */
   links?: AttemptLink[] | null;
 }
 
@@ -62,10 +70,10 @@ enum PipelineStatus {
 model PipelineHealth {
   status: PipelineStatus;
 
-  /** The newest run, whatever its status. */
+  /** The newest run, whatever its status; null when the pipeline has no runs. */
   lastRun: RunSummary | null;
 
-  /** The newest Succeeded or Failed run. */
+  /** The newest Succeeded or Failed run; null when there is none. */
   lastSettledRun: RunSummary | null;
 
   runningRuns: int32;
@@ -79,7 +87,7 @@ model PipelineHealth {
   /** Running runs held at a blocked step. */
   heldRuns: RunSummary[];
 
-  /** A version waiting for its config or secrets (or the active one, held), with the reasons. */
+  /** A version waiting for its config or secrets (or the active one, held), with the reasons; null when none waits. */
   pending?: PendingVersionInfo | null;
 
   /** Secrets expired or expiring within 14 days, soonest first. */
@@ -88,7 +96,7 @@ model PipelineHealth {
   /** Open pull requests and their CI; null when the pipeline declares no CI. */
   ci?: CiHealth | null;
 
-  /** Set while the pipeline is disabled: no new runs start. */
+  /** Set while the pipeline is disabled: no new runs start; null while it is enabled. */
   disabled?: PipelineDisabled | null;
 }
 
@@ -129,7 +137,7 @@ model SkippedTrigger {
 
   at: utcDateTime;
 
-  /** The pushed commit, or the polled value. */
+  /** The pushed commit, or the polled value; null for a webhook event, a queued start, and an event without the field. */
   detail: string | null;
 }
 
@@ -146,31 +154,46 @@ model EnablePipeline {
   push?: boolean;
 }
 
-enum AvailabilityChange {
-  Disabled: "disabled",
-  Enabled: "enabled",
-}
-
-/** One disable or enable of a pipeline. */
-model PipelineAvailabilityEvent {
-  /** The event's id: when it happened and what changed (`<ticks>-disable` or `<ticks>-enable`), so a client reading several pages dedupes by it. */
+/** A disable of a pipeline (also one that replaced the reason or enable-at of an earlier one). */
+model PipelineAvailabilityDisabled {
+  /** The event's id: when it happened and what changed (`<ticks>-disable`), so a client reading several pages dedupes by it. */
   id: string;
 
-  change: AvailabilityChange;
+  change: "disabled";
+
+  /** Who did it. */
+  by: string;
+
+  at: utcDateTime;
+
+  /** The reason given. */
+  reason: string;
+
+  /** The enable-at time given; null when none was (disabled until someone enables it). */
+  enableAt: utcDateTime | null;
+}
+
+/** An enable of a pipeline. */
+model PipelineAvailabilityEnabled {
+  /** The event's id: when it happened and what changed (`<ticks>-enable`), so a client reading several pages dedupes by it. */
+  id: string;
+
+  change: "enabled";
 
   /** Who did it; `enable-at` when it enabled itself at its enable-at time. */
   by: string;
 
   at: utcDateTime;
 
-  /** The reason given on disable; null on enable. */
-  reason: string | null;
+  /** How many trigger events were skipped while it was disabled. */
+  skippedCount: int32;
+}
 
-  /** The enable-at time given on disable; null on enable. */
-  enableAt: utcDateTime | null;
-
-  /** On enable: how many trigger events were skipped while it was disabled; null on disable. */
-  skippedCount: int32 | null;
+/** One disable or enable of a pipeline, discriminated on `change`. */
+@discriminated(#{ envelope: "none", discriminatorPropertyName: "change" })
+union PipelineAvailabilityEvent {
+  disabled: PipelineAvailabilityDisabled,
+  enabled: PipelineAvailabilityEnabled,
 }
 
 /** Counts of open pull requests into `main` by their latest CI run, and the merge queue's length. */
@@ -274,7 +297,7 @@ interface Pipelines {
 
   /** The pipeline's disables and enables, newest first (then by id): `limit` items (100 when left out, at most 500) from `offset` (default 0). */
   @summary("Get a pipeline's disable history")
-  @paged(#{ defaultLimit: 100, maxLimit: 500 })
+  @paged(#{ defaultLimit: 100, maxLimit: 500, noId: true })
   @get @route("{pipelineId}/availability") availability(
     @path @format("uuid") pipelineId: string,
   ): Slice<PipelineAvailabilityEvent> | NotFound | BadRequest;

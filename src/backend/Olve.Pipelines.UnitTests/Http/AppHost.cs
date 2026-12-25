@@ -16,7 +16,8 @@ using Olve.Pipelines.UnitTests.Scheduling;
 namespace Olve.Pipelines.UnitTests.Http;
 
 /// <summary>
-/// The real API (services, JSON, handlers, routes) on a TestServer, with auth off and no hosted services or storage,
+/// The real API (services, JSON, handlers, routes) on a TestServer, with auth off, no hosted services or storage (saves
+/// always succeed),
 /// and a pipeline on the self-deploy fixture's active version. State is seeded through <see cref="Get{T}"/>.
 /// </summary>
 internal sealed class AppHost : IAsyncDisposable
@@ -42,6 +43,7 @@ internal sealed class AppHost : IAsyncDisposable
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseTestServer();
         builder.Services.AddPipelineServices();
+        builder.Services.AddSingleton<Shared.Persistence.IStateDurability>(new FakeDurability());
         builder.Services.RemoveAll<IHostedService>();
         builder.Services.RemoveAll<IHostedLifecycleService>();
         builder.Services.AddSingleton<IAmazonS3>(new AmazonS3Client(new AnonymousAWSCredentials(), new AmazonS3Config { ServiceURL = "http://127.0.0.1:1" }));

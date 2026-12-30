@@ -48,7 +48,7 @@ public sealed record HarnessOptions
     public int TtlSecondsAfterFinished { get; init; } = KubernetesClient.StepJobTtlSeconds;
 
     /// <summary><c>sizeLimit</c> of the step pod's <c>olve</c> emptyDir (binary ~91 MB + work + files).</summary>
-    public string ScratchSizeLimit { get; init; } = "1Gi";
+    public string ScratchSizeLimit { get; init; } = "2Gi";
 
     /// <summary>What a step container requests; dispatch starts a step only where this fits. Also preflights and failure handlers.</summary>
     public string StepCpuRequest { get; init; } = "1";

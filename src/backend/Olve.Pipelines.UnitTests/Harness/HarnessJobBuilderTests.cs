@@ -109,7 +109,7 @@ public class HarnessJobBuilderTests
                     "resources": { "requests": { "cpu": "100m", "memory": "64Mi" }, "limits": { "memory": "256Mi" } }
                   }
                 ],
-                "volumes": [{ "name": "olve", "emptyDir": { "sizeLimit": "1Gi" } }],
+                "volumes": [{ "name": "olve", "emptyDir": { "sizeLimit": "2Gi" } }],
                 "restartPolicy": "Never",
                 "runtimeClassName": "gvisor",
                 "securityContext": { "seccompProfile": { "type": "RuntimeDefault" } },

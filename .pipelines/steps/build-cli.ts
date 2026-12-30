@@ -97,7 +97,7 @@ export const buildCli = implement(
       'OLVE_VERSION',
     );
     ctx.log('built pl and olve', { version, name, olve: olveName });
-    // The scratch volume is 1Gi: drop bun's cached cross-compile runtime and each binary once it is an output.
+    // The scratch volume is 2Gi: drop bun's cached cross-compile runtime and each binary once it is an output.
     rmSync(join(ctx.tmpDir, 'home'), { recursive: true, force: true });
     const binary = await ctx.output.file(path, { name });
     rmSync(path);

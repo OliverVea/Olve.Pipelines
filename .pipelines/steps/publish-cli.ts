@@ -22,7 +22,7 @@ export const publishCli = implement(
     const release = async (platform: keyof typeof CLI_FILES) => {
       const build = builds.find((b) => `${b.cell.os}-${b.cell.arch}` === platform);
       if (!build) throw new Error(`build-cli has no ${platform} cell`);
-      // Each binary is ~100 MB and the step's scratch space ~1 GiB: drop a fetched copy once it is re-emitted.
+      // Each binary is ~150 MB and the step's scratch space 2Gi: drop a fetched copy once it is re-emitted.
       const emit = async (ref: typeof build.output.binary, name: string) => {
         const fetched = await ctx.files.fetch(ref);
         const file = await ctx.output.file(fetched, { name });

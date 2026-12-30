@@ -328,7 +328,7 @@ config are reserved.
   doesn't, so set one when your runners use gVisor. Caches never
   block a build: an unreachable cache is skipped with a log line and kaniko pulls upstream, and
   kaniko falls back upstream when a mirror lacks an image.
-  **`push: true`** is for images too big to travel as a file (the step's scratch space is ~1 GiB):
+  **`push: true`** is for images too big to travel as a file (the step's scratch space is ~2 GiB):
   kaniko pushes to `repository` (which must name a registry host) and the output is a `PushedImage`.
   With **`contentTag: true`** the tag is `src-<hash>` of the build context's content and the build
   recipe (the pinned kaniko image and its flags), and the build is skipped when the registry already

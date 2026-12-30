@@ -132,7 +132,7 @@ Sources in priority order (highest wins): CLI args (`--Port 9090`), user secrets
 | `GitHub:ApiUrl` / `GitHub:CodeloadUrl` | `https://api.github.com` / `https://codeload.github.com` | Where bindings read config cursors, register webhooks and the build Job fetches tarballs (GitHub Enterprise, or a local stand-in for tests) |
 | `Harness:DefaultStepTimeoutSeconds` / `MaxStepTimeoutSeconds` / `StartupGraceSeconds` | `3600` / `21600` / `120` | Step Job `activeDeadlineSeconds` = min(timeout, max) + grace |
 | `Harness:UrlExpiryGraceSeconds` | `600` | Added to the deadline for step pre-signed URLs |
-| `Harness:ScratchSizeLimit` | `1Gi` | `sizeLimit` of the step pod's `/olve` emptyDir |
+| `Harness:ScratchSizeLimit` | `2Gi` | `sizeLimit` of the step pod's `/olve` emptyDir |
 | `Harness:StepCpuRequest` / `StepMemoryRequest` | `1` / `1536Mi` | What a step container requests (also preflights and failure handlers); a step starts only where this fits |
 | `Harness:StepMemoryLimit` | — | Optional step memory limit |
 | `Harness:BuildTimeoutSeconds` / `BuildScratchSizeLimit` | `900` / `4Gi` | Build/describe Job deadline and scratch size |

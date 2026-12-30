@@ -136,7 +136,7 @@ export interface ImageBuildTarballDef<
 
 /**
  * Registry mode: push to `repository` and output `PushedImage`, for images too big to travel as a
- * tarball (the step's scratch space is ~1 GiB).
+ * tarball (the step's scratch space is ~2 GiB).
  */
 export interface ImageBuildPushDef<
   N extends string,

@@ -343,7 +343,7 @@ A repo without a beta environment gets one all the same (homelab-dashboard: the 
 prove the deployment serves this commit (homelab-dashboard compares the served files with the
 source tree). The image goes through a registry (`imageBuild` with `push: true`) and the deploy pins
 it by digest, so its size is no limit; `imageBuild`'s tarball form only suits images of up to a few
-hundred MB (the step pod's scratch space is 1Gi). Then:
+hundred MB (the step pod's scratch space is 2Gi). Then:
 
 1. Check the pipeline locally (`pl dev describe`, `pl dev validate`).
 2. Push `.pipelines/`, then `pl binding create <owner/repo> --branch <deploy branch>

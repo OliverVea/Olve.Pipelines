@@ -611,6 +611,7 @@ describe('as an installed dependency (package exports, no tsconfig paths)', () =
 });
 
 describe('cancellation through the real loader', () => {
+  // Catches: a binary whose handler only awaits ctx.signal exiting at once (bun's unsettled top-level await, exit 13).
   test('SIGTERM to `ld-linux --library-path … step run` aborts ctx.signal, kills children, exits 143', async () => {
     const dir = join(tmp('sigterm'), 'pipeline');
     mkdirSync(dir, { recursive: true });
@@ -623,7 +624,14 @@ const slow = implement(
   step({ name: "slow", description: "", image: "alpine" }),
   async (_i, ctx) => { await ctx.sh("echo ready; sleep 30"); },
 );
-export default pipeline({ name: "slow", description: process.env.OLVE_BUILD_ENV_PROBE ?? "clean", input: Req }).stage(slow);
+const idle = implement(
+  step({ name: "idle", description: "", image: "alpine" }),
+  async (_i, ctx) => {
+    console.log("ready");
+    await new Promise((_, reject) => ctx.signal.addEventListener("abort", () => reject(new Error("stopped"))));
+  },
+);
+export default pipeline({ name: "slow", description: process.env.OLVE_BUILD_ENV_PROBE ?? "clean", input: Req }).stage(slow, idle);
 `,
     );
     // describe runs the binary with PATH only: the build Job's environment never shapes the manifest
@@ -631,31 +639,40 @@ export default pipeline({ name: "slow", description: process.env.OLVE_BUILD_ENV_
       build(dir, { out: join(dir, '..', 'out'), log: () => {} }),
     );
     expect(JSON.parse(b.manifest).description).toBe('clean');
-    const io = tmp('sigterm-io');
-    writeFileSync(join(io, 'input.json'), '{}');
-    const loader = '/lib64/ld-linux-x86-64.so.2';
-    const proc = Bun.spawn(
-      [loader, '--library-path', '/lib/x86_64-linux-gnu', b.binary, 'run', 'slow'],
-      {
-        env: { PATH: process.env.PATH!, OLVE_DIR: io, TMPDIR: join(io, 'tmp') },
-        stdout: 'pipe',
-        stderr: 'pipe',
-      },
-    );
-    const stdout = proc.stdout.getReader();
-    for (let seen = ''; !seen.includes('ready');) {
-      const { done, value } = await stdout.read();
-      if (done) throw new Error('the step ended before it was ready');
-      seen += new TextDecoder().decode(value);
+    for (const name of ['slow', 'idle']) {
+      const io = tmp(`sigterm-io-${name}`);
+      writeFileSync(join(io, 'input.json'), '{}');
+      const loader = '/lib64/ld-linux-x86-64.so.2';
+      const proc = Bun.spawn(
+        [loader, '--library-path', '/lib/x86_64-linux-gnu', b.binary, 'run', name],
+        {
+          env: { PATH: process.env.PATH!, OLVE_DIR: io, TMPDIR: join(io, 'tmp') },
+          stdout: 'pipe',
+          stderr: 'pipe',
+        },
+      );
+      const stdout = proc.stdout.getReader();
+      for (let seen = ''; !seen.includes('ready');) {
+        const { done, value } = await stdout.read();
+        if (done) throw new Error(`${name} ended before it was ready`);
+        seen += new TextDecoder().decode(value);
+      }
+      await Bun.sleep(500);
+      expect(proc.exitCode).toBeNull();
+      const t0 = Date.now();
+      proc.kill('SIGTERM');
+      expect(await proc.exited).toBe(EXIT.sigterm);
+      expect(Date.now() - t0).toBeLessThan(5000);
+      expect(
+        JSON.parse(readFileSync(join(io, 'work/output.json'), 'utf8')),
+      ).toMatchObject({
+        status: 'failed',
+        error: {
+          kind: 'handler',
+          message: expect.stringMatching(/cancelled \(SIGTERM\)/),
+        },
+      });
     }
-    const t0 = Date.now();
-    proc.kill('SIGTERM');
-    expect(await proc.exited).toBe(EXIT.sigterm);
-    expect(Date.now() - t0).toBeLessThan(5000);
-    expect(JSON.parse(readFileSync(join(io, 'work/output.json'), 'utf8'))).toMatchObject({
-      status: 'failed',
-      error: { kind: 'handler', message: expect.stringMatching(/cancelled \(SIGTERM\)/) },
-    });
   }, 60000);
 });
 

@@ -703,6 +703,51 @@ public class RollbackTests
         await Assert.That(Blocked(s)).IsEquivalentTo(new[] { "deploy-prod" });
     }
 
+    // Catches: a joined request whose --build differs from the running rollback's targets dropped silently (exit 0, joined).
+    [Test]
+    public async Task AJoinWithADifferentBuild_IsAConflict_AndChangesNothing()
+    {
+        var s = Scenario();
+        var a = Deployed(s);
+        var b = Deployed(s);
+        Deployed(s);
+        var running = ((RollbackOutcome.Started)Execute(s, Plan(s, "prod"), "prod")).Run;
+
+        var other = s.D.Rollbacks.Execute(s.Pipeline.Id, "prod", a.Number, [.. Plan(s, "prod", a.Number).Steps.Select(p => new ExpectedStep(p.Step, p.Current, p.Target!.Value))], "tester", AllSecrets);
+
+        await Assert.That(other.TryPickProblems(out var problems)).IsTrue();
+        await Assert.That(problems!.Single()).IsTypeOf<ConflictProblem>();
+        await Assert.That(problems!.Single().FormattedMessage).IsEqualTo(
+            $"Rollback run #{running.Number} (until prod) is running and goes to summary #{b.Number}, deploy-prod #{b.Number}; your plan differs (summary #{a.Number}, deploy-prod #{a.Number}). Wait for it (`pl wait rollback`) and plan again.");
+        await Assert.That(s.Get(running).Status).IsEqualTo(RunStatus.Running);
+        await Assert.That(Blocked(s)).IsEquivalentTo(new[] { "deploy-prod" });
+    }
+
+    // Catches: a later request joining once the running rollback had already reverted its cut stage: that rollback's
+    // attempt counts as the target build there, so the request goes one build further back, and joining dropped it.
+    // A repeat of the running rollback itself still agrees with it (a stage already on the target is left unchanged).
+    [Test]
+    public async Task ALaterCutAlreadyReverted_IsAConflict_ARepeatStillJoins()
+    {
+        var s = Scenario();
+        Deployed(s);
+        var b = Deployed(s);
+        Deployed(s);
+        var running = ((RollbackOutcome.Started)Execute(s, Plan(s))).Run;
+        await Assert.That(Execute(s, Plan(s))).IsTypeOf<RollbackOutcome.Joined>();
+        await Assert.That(Execute(s, Plan(s, "prod"), "prod")).IsTypeOf<RollbackOutcome.Joined>();
+        s.Succeed(running, "summary");
+        s.Succeed(running, "deploy-prod");
+
+        await Assert.That(Execute(s, Plan(s))).IsTypeOf<RollbackOutcome.Joined>();
+        var later = s.D.Rollbacks.Execute(s.Pipeline.Id, "prod", null, [.. Plan(s, "prod").Steps.Select(p => new ExpectedStep(p.Step, p.Current, p.Target!.Value))], "tester", AllSecrets);
+        await Assert.That(later.TryPickProblems(out var problems)).IsTrue();
+        await Assert.That(problems!.Single()).IsTypeOf<ConflictProblem>();
+        await Assert.That(problems!.Single().FormattedMessage).StartsWith($"Rollback run #{running.Number} (until beta) is running and goes to summary #{b.Number}, deploy-prod #{b.Number}, deploy-beta #{b.Number}; your plan differs");
+        await Assert.That(s.Active(running)).IsEquivalentTo(new[] { "deploy-beta" });
+        await Assert.That(Blocked(s)).IsEquivalentTo(new[] { "deploy-beta" });
+    }
+
     // Catches: a rollback with a later cut lifting the earlier one's blocks, which let held runs deploy the stages in between.
     [Test]
     public async Task ALaterCut_AddsItsStagesSteps_AndLiftsNone()

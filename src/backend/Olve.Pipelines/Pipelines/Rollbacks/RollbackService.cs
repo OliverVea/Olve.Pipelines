@@ -36,8 +36,9 @@ public sealed record RollbackState(Run? Latest);
 /// the plan resolved it (<see cref="StageRef.Steps"/>; a matrix step by its own name). Normal runs are held there like at
 /// any blocked step; the rollback run itself ignores step blocks. It lifts only by hand, step by step
 /// (<c>pl step unblock</c>); a later rollback adds its own cut stage's steps and lifts nothing.</item>
-/// <item><b>One rollback per pipeline cut at a time.</b> The same cut, or a later one, joins the running rollback; an
-/// earlier cut cancels it and takes over.</item>
+/// <item><b>One rollback per pipeline cut at a time.</b> The same cut, or a later one, joins the running rollback when
+/// its plan takes each of its steps to the running one's target; a plan that differs is a conflict (nothing changes; wait
+/// and plan again). An earlier cut cancels it and takes over.</item>
 /// </list>
 /// Transient.
 /// </summary>
@@ -79,6 +80,13 @@ public class RollbackService(
                             return refusedProblems;
                         return new RollbackOutcome.Refused(plan);
                     }
+                    // A join is only for what the running one already does: every step of this plan, to the same target.
+                    if (plan.Steps.Any(s => !running.Rollback!.TryGetStep(s.Step, out var step) || step.TargetRunNumber != s.Target))
+                        return new ConflictProblem(
+                            "Rollback run #{0} (until {1}) is running and goes to {2}; your plan differs ({3}). Wait for it (`pl wait rollback`) and plan again.",
+                            running.Number, running.Rollback!.Cut.Name,
+                            string.Join(", ", running.Rollback!.Steps.Select(s => $"{s.StepName} #{s.TargetRunNumber}")),
+                            string.Join(", ", plan.Steps.Select(s => $"{s.Step} #{s.Target}")));
                     logger.LogInformation("Rollback of pipeline '{PipelineId}' until {Stage} joins running rollback run #{RunNumber}",
                         pipelineId, plan.Cut.Name, running.Number);
                     return new RollbackOutcome.Joined(plan, running);

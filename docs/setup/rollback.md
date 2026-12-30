@@ -28,7 +28,9 @@ to roll back to: `.stage({ systemName: 'beta' }, deployBeta)`.
    blocked step; the steps of later stages are not blocked, so a run gets past the cut only once
    its steps are unblocked. The rollback run itself ignores step blocks.
 3. **Preempt.** Attempts running or waiting at or after the cut are cancelled, and so are the other
-   runs that had reached it. The rollback run is never superseded by a normal run.
+   runs that had reached it. The rollback run is never superseded by a normal run, and a normal run
+   whose attempt meets the rollback run's at the same step (a `pl step rerun`, say) is cancelled
+   (`cancelled: rollback run #<n>`), not superseded: `pl wait` reports it `Cancelled`.
 4. **Roll back each step.** **Every step from the cut on is rolled back**, whatever it does. By
    default a **rollback run** reruns each step with the input its target build ran it with (for a
    deploy: image digests, the chart's source tree), on that build's pinned pipeline version and

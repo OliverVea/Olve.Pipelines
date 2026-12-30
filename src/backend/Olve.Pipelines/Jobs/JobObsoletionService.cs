@@ -7,7 +7,8 @@ namespace Olve.Pipelines.Jobs;
 /// Latest-wins among not-yet-started (Waiting or Scheduled) attempts sharing a (pipeline, step name) key. The loser
 /// becomes Obsolete; the scheduler then supersedes the loser's run by the winner's run. Decided when an attempt is
 /// added, and again when one starts waiting: an attempt that ran its preflight meanwhile was InProgress, not a
-/// contender, when a newer one was added.
+/// contender, when a newer one was added. A rollback run's attempt always wins; a normal run's attempt that loses to one
+/// is cancelled instead (its run ends Cancelled, not Superseded).
 /// </summary>
 public class JobObsoletionService(AttemptService attempts, RunService runs, ILogger<JobObsoletionService> logger)
 {
@@ -39,7 +40,7 @@ public class JobObsoletionService(AttemptService attempts, RunService runs, ILog
         // runnable attempt survives for the key.
         // A rollback run's attempt is never superseded: it wins over every other run's (then latest-wins).
         var winner = contenders
-            .OrderByDescending(a => runs.TryGet(a.RunId, out var r) && r.Rollback is not null)
+            .OrderByDescending(IsRollback)
             .ThenByDescending(a => a.RunNumber)
             .ThenByDescending(a => a.CreatedAt)
             .ThenByDescending(a => a.Id)
@@ -49,6 +50,17 @@ public class JobObsoletionService(AttemptService attempts, RunService runs, ILog
         {
             if (loser.Id == winner.Id)
                 continue;
+
+            // A normal run's attempt that loses to a rollback run's is preempted, as the rollback preempts every deploy
+            // after its cut: cancelled, so its run ends Cancelled. Superseded would say a newer build carries its work.
+            if (IsRollback(winner) && !IsRollback(loser))
+            {
+                if (attempts.Cancel(loser.Id, $"cancelled: rollback run #{winner.RunNumber}").TryPickProblems(out var cancelProblems))
+                    logger.LogProblems(LogLevel.Warning, cancelProblems,
+                        "Failed to cancel attempt '{LoserAttemptId}' of step '{StepName}' for rollback attempt '{WinnerAttemptId}'",
+                        loser.Id, loser.StepName, winner.Id);
+                continue;
+            }
 
             // Re-check Scheduled inside the update: a contender may have advanced to InProgress
             // since the snapshot (never clobber a running attempt), and re-obsoleting to the same
@@ -64,4 +76,6 @@ public class JobObsoletionService(AttemptService attempts, RunService runs, ILog
             }
         }
     }
+
+    private bool IsRollback(Attempt attempt) => runs.TryGet(attempt.RunId, out var run) && run.Rollback is not null;
 }

@@ -174,8 +174,11 @@ nothing is rerun: run `pl rollback` again for a fresh plan.
 ## One rollback at a time
 
 A second `pl rollback` with the same cut or a later one **joins** the running rollback and blocks
-nothing more (unless its plan refuses: it then says why, blocks its own cut stage's steps and exits
-1); one with an earlier cut takes it over (the running one is cancelled). Blocks only add up: once no
+nothing more, when its plan takes each of its steps to the build the running one takes it to. A
+plan that differs (another `--build`, or a later cut the running rollback already reverted, which
+then goes one build further back) is refused with a conflict that changes nothing: wait for the
+running one (`pl wait rollback`) and plan again. A plan that refuses says why, blocks its own cut
+stage's steps and exits 1. One with an earlier cut takes it over (the running one is cancelled). Blocks only add up: once no
 rollback runs, one with a later cut starts and blocks its own stage's steps, and the steps an earlier
 rollback blocked stay blocked until you unblock them.
 

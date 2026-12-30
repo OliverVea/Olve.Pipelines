@@ -125,9 +125,12 @@ export function cancellation(): { signal: AbortSignal; dispose(): void } {
     ac.signal.aborted ? process.exit(EXIT.sigint) : ac.abort('SIGINT');
   process.on('SIGTERM', onTerm);
   process.on('SIGINT', onInt);
+  // Signal listeners don't keep bun alive: a handler awaiting only ctx.signal would exit 13 at once.
+  const keepAlive = setInterval(() => {}, 1 << 30);
   return {
     signal: ac.signal,
     dispose() {
+      clearInterval(keepAlive);
       process.off('SIGTERM', onTerm);
       process.off('SIGINT', onInt);
     },

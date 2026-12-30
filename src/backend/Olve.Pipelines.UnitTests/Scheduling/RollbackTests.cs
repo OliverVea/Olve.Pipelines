@@ -748,6 +748,31 @@ public class RollbackTests
         await Assert.That(Blocked(s)).IsEquivalentTo(new[] { "deploy-beta" });
     }
 
+    // Catches: a normal run whose attempt lost a step to the rollback run's ending Superseded by the rollback run, so
+    // `pl wait` followed it there and reported the rollback's result as the run's.
+    [Test]
+    public async Task ARunThatLosesAStepToTheRollbackRun_IsCancelled_NotSuperseded()
+    {
+        var s = Scenario();
+        Deployed(s);
+        Deployed(s);
+        var failed = s.Start(SchedulerScenario.Input("prod", publishCli: false));
+        s.SucceedThroughDeployBeta(failed);
+        s.Succeed(failed, "deploy-prod");
+        s.Fail(failed, "summary");
+        var rollback = ((RollbackOutcome.Started)Execute(s, Plan(s, "prod"), "prod")).Run;
+        await Assert.That(s.Active(rollback)).IsEquivalentTo(new[] { "summary" });
+
+        // The rerun's attempt and the rollback run's both wait to run summary: the rollback wins.
+        TestRunDomain.Pick(s.D.Continuations.RerunStep(failed.Id, "summary", continueAfter: true));
+
+        var lost = s.Latest(failed, "summary")!;
+        await Assert.That(lost.Status is Cancelled { Reason: var reason } && reason == $"cancelled: rollback run #{rollback.Number}").IsTrue();
+        await Assert.That(s.Get(failed).Status).IsEqualTo(RunStatus.Cancelled);
+        await Assert.That(s.Get(failed).SupersededBy).IsNull();
+        await Assert.That(s.Active(rollback)).IsEquivalentTo(new[] { "summary" });
+    }
+
     // Catches: a rollback with a later cut lifting the earlier one's blocks, which let held runs deploy the stages in between.
     [Test]
     public async Task ALaterCut_AddsItsStagesSteps_AndLiftsNone()

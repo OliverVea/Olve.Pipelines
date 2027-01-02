@@ -210,6 +210,7 @@ export class PipelineHeader extends LitElement {
     const last = h?.lastRun;
     const running = h?.runningRuns ?? 0;
     const held = h?.heldRuns?.length ?? 0;
+    const paused = h?.pausedRuns?.length ?? 0;
     const unset = this._secrets
       .filter(
         (s) => s.isSet === false && (s.declaredBy?.length ?? 0) > 0 && s.needed !== false,
@@ -272,13 +273,15 @@ export class PipelineHeader extends LitElement {
             : nothing
         }
         ${
-          running || held
+          running || held || paused
             ? html`<div class="cell">
                 <span class="label">Active</span>
                 <a class="value" href=${runsPath(this.pipelineId)} @click=${navClick}
                   >${running} running</a
                 >
-                <span class="sub ${held ? 'warn' : ''}">${held} held</span>
+                <span class="sub ${held || paused ? 'warn' : ''}"
+                  >${held} held${paused ? ` · ${paused} paused` : ''}</span
+                >
               </div>`
             : nothing
         }

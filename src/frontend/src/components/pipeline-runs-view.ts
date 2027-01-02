@@ -1,7 +1,16 @@
 import { LitElement, html, css, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { api, errorMessages } from '../api/client.js';
-import { runsChanges, runsList, type RunChanges, type RunSummary } from '@olve/api';
+import {
+  attemptsList,
+  runsChanges,
+  runsList,
+  runsPause,
+  runsUnpause,
+  type RunChanges,
+  type RunSummary,
+} from '@olve/api';
+import { readAll } from '@olve/client';
 import {
   sharedStyles,
   toneOf,
@@ -14,6 +23,14 @@ import { LiveController, forPipeline } from '../api/events.js';
 import './relative-time.js';
 import './pipeline-header.js';
 import { hasChanges } from '../model/changes.js';
+import {
+  canPause,
+  canUnpause,
+  pauseConfirm,
+  pausedBy,
+  shownStatus,
+  unpauseConfirm,
+} from '../model/pause.js';
 import './run-changes.js';
 
 @customElement('pipeline-runs-view')
@@ -26,6 +43,11 @@ export class PipelineRunsView extends LitElement {
         color: var(--color-text-muted);
       }
       .links {
+        font-size: 0.78rem;
+        color: var(--color-text-muted);
+      }
+      .paused-when {
+        margin-left: 0.35rem;
         font-size: 0.78rem;
         color: var(--color-text-muted);
       }
@@ -80,6 +102,9 @@ export class PipelineRunsView extends LitElement {
   @state() declare private _error: string | null;
   @state() declare private _changes: Map<number, RunChanges>;
   @state() declare private _open: Set<number>;
+  /** Runs with a step scheduled, waiting or running. */
+  @state() declare private _executing: Set<number>;
+  @state() declare private _busy: boolean;
 
   constructor() {
     super();
@@ -89,6 +114,8 @@ export class PipelineRunsView extends LitElement {
     this._error = null;
     this._changes = new Map();
     this._open = new Set();
+    this._executing = new Set();
+    this._busy = false;
     new LiveController(
       this,
       () => this.reload(),
@@ -115,6 +142,7 @@ export class PipelineRunsView extends LitElement {
       this._total = runs?.totalCount ?? this._runs.length;
       this._error = null;
       void this._loadChanges(this._runs);
+      void this._loadExecuting(this._runs);
     } catch (e) {
       this._error = errorMessages(e).join(' ');
     }
@@ -137,6 +165,40 @@ export class PipelineRunsView extends LitElement {
     }).catch(() => ({ data: undefined }));
     if (!data || pipelineId !== this.pipelineId) return;
     this._changes = new Map(data.items.map((c) => [c.number, c]));
+  }
+
+  /** Which running runs still execute a step: it decides Pause and the `paused` status. */
+  private async _loadExecuting(runs: RunSummary[]) {
+    if (!runs.some((r) => r.status === 'Running')) {
+      this._executing = new Set();
+      return;
+    }
+    const pipelineId = this.pipelineId;
+    const active = await readAll((page) =>
+      attemptsList({ client: api, query: { status: 'active', ...page } }),
+    ).catch(() => null);
+    if (!active || pipelineId !== this.pipelineId) return;
+    this._executing = new Set(
+      active.filter((a) => String(a.pipelineId) === pipelineId).map((a) => a.run),
+    );
+  }
+
+  private async _pause(r: RunSummary, pause: boolean) {
+    const executing = this._executing.has(r.number);
+    const text = pause
+      ? pauseConfirm(r.number, null, null)
+      : unpauseConfirm(r, null, null, executing);
+    if (!confirm(text)) return;
+    this._busy = true;
+    try {
+      const path = { pipelineId: this.pipelineId, number: r.number };
+      await (pause ? runsPause : runsUnpause)({ client: api, path });
+      await this.reload();
+    } catch (e) {
+      this._error = errorMessages(e).join(' ');
+    } finally {
+      this._busy = false;
+    }
   }
 
   private _toggle(n: number) {
@@ -194,9 +256,7 @@ export class PipelineRunsView extends LitElement {
           >
         </td>
         <td>
-          <span class="st t-${toneOf(r.status)}"
-            ><span class="dot"></span>${statusLabel(r.status)}</span
-          >
+          ${this._status(r)}
           ${
             r.heldAt && r.status === 'Running'
               ? html`<span class="pill">held at ${r.heldAt}</span>`
@@ -211,6 +271,7 @@ export class PipelineRunsView extends LitElement {
         <td><relative-time .value=${r.createdAt}></relative-time></td>
         <td class="num">${formatDuration(r.createdAt, r.finishedAt)}</td>
         <td class="links">
+          ${this._pauseButton(r)}
           ${
             r.rerunOfNumber
               ? html`rerun of
@@ -247,6 +308,40 @@ export class PipelineRunsView extends LitElement {
             </tr>`
           : nothing
       }`;
+  }
+
+  private _status(r: RunSummary) {
+    const status = shownStatus(r, this._executing.has(r.number));
+    return html`<span class="st t-${toneOf(status)}"
+        ><span class="dot"></span>${statusLabel(status)}</span
+      >${
+        r.pausedAt
+          ? html`${status === 'paused' ? nothing : html` <span class="pill paused">paused</span>`}<span
+                class="paused-when"
+                ><relative-time .value=${r.pausedAt}></relative-time> ${pausedBy(r)}</span
+              >`
+          : nothing
+      }`;
+  }
+
+  private _pauseButton(r: RunSummary) {
+    if (canUnpause(r))
+      return html`<button
+        class="btn small"
+        ?disabled=${this._busy}
+        @click=${() => this._pause(r, false)}
+      >
+        Unpause
+      </button>`;
+    if (canPause(r, this._executing.has(r.number)))
+      return html`<button
+        class="btn small"
+        ?disabled=${this._busy}
+        @click=${() => this._pause(r, true)}
+      >
+        Pause
+      </button>`;
+    return nothing;
   }
 
   /** The newest commit and how many more, or the version move when there are no commits. */

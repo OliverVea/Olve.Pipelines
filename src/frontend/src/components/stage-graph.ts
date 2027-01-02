@@ -30,7 +30,8 @@ import { type CellState, matrixOf, progressOf } from '../model/matrix.js';
 import './matrix-cells.js';
 
 export type StepState = {
-  status: RunStepStatus;
+  /** `paused`: the step's stage is the one a paused run won't start. */
+  status: RunStepStatus | 'paused';
   reason?: string | null;
   runNumber?: number | null;
   runHref?: string;
@@ -44,6 +45,8 @@ export type StepState = {
   finishedAt?: Date | string | null;
   blocked?: boolean;
   heldRuns?: number[];
+  /** Paused runs that won't start this step's stage. */
+  pausedRuns?: number[];
   links?: readonly AttemptLink[] | null;
   /** A matrix step's cells; the fields above are rolled up from them. */
   cells?: CellState[];
@@ -429,7 +432,9 @@ export class StageGraph extends LitElement {
     const tone = st && st.status !== 'not-run' ? toneOf(st.status) : 'plain';
     const ev = this._nodeEvents(step.name, true);
     return html`<div
-      class="chip t-${tone} ${tone === 'plain' ? 'plain' : ''} ${this._relation(
+      class="chip t-${tone} ${tone === 'plain' ? 'plain' : ''} ${
+        st?.status === 'paused' ? 'paused' : ''
+      } ${st?.pausedRuns?.length ? 'pause-held' : ''} ${this._relation(
         step.name,
         rel,
       )} ${this.selected === step.name ? 'selected' : ''}"
@@ -480,6 +485,7 @@ export class StageGraph extends LitElement {
       st?.startedAt ? formatDuration(st.startedAt, st.finishedAt) : '',
     ].filter(Boolean);
     const held = st?.heldRuns ?? [];
+    const paused = st?.pausedRuns ?? [];
     return html`<div class="hovercard t-${tone}" role="tooltip">
       <div class="hc-name">
         ${c.step}${
@@ -497,6 +503,13 @@ export class StageGraph extends LitElement {
               blocked${
                 held.length ? ` · holding ${held.map((n) => `#${n}`).join(', ')}` : ''
               }
+            </div>`
+          : nothing
+      }
+      ${
+        paused.length
+          ? html`<div class="block-note">
+              paused · holding ${paused.map((n) => `#${n}`).join(', ')}
             </div>`
           : nothing
       }
@@ -538,8 +551,11 @@ export class StageGraph extends LitElement {
     const at = st?.finishedAt ?? st?.startedAt ?? st?.createdAt;
     const held = st?.heldRuns ?? [];
     const ev = this._nodeEvents(step.name, false);
+    const paused = st?.pausedRuns ?? [];
     return html`<div
-      class="tile t-${tone} ${tone === 'plain' ? 'plain' : ''} ${this._relation(
+      class="tile t-${tone} ${tone === 'plain' ? 'plain' : ''} ${
+        st?.status === 'paused' ? 'paused' : ''
+      } ${this._relation(
         step.name,
         rel,
       )} ${this.selected === step.name ? 'selected' : ''}"
@@ -578,6 +594,7 @@ export class StageGraph extends LitElement {
       </div>
       <div class="meta">
         ${!st || st.status === 'not-run' ? html`<span>never run</span>` : nothing}
+        ${st?.status === 'paused' ? html`<span>not started</span>` : nothing}
         ${st?.runNumber ? this._run(st) : nothing}
         ${
           st?.runNumber && at
@@ -622,6 +639,13 @@ export class StageGraph extends LitElement {
               blocked${
                 held.length ? ` · holding ${held.map((n) => `#${n}`).join(', ')}` : ''
               }
+            </div>`
+          : nothing
+      }
+      ${
+        paused.length
+          ? html`<div class="block-note">
+              paused · holding ${paused.map((n) => `#${n}`).join(', ')}
             </div>`
           : nothing
       }

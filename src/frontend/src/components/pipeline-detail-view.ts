@@ -8,6 +8,7 @@ import {
 import { LitElement, html, css, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { api, errorMessages } from '../api/client.js';
+import { heldBeforeSteps } from '../model/pause.js';
 import {
   pipelinesGet,
   pipelinesHealth,
@@ -124,6 +125,8 @@ export class PipelineDetailView extends LitElement {
   /** Recent attempts per step, newest first. */
   @state() declare private _history: Map<string, StepHistoryItem[]>;
   @state() declare private _blocked: Set<string>;
+  /** Per step: the paused runs that won't start its stage. */
+  @state() declare private _pausedBefore: Map<string, number[]>;
   @state() declare private _loaded: boolean;
   @state() declare private _error: string | null;
   @state() declare private _stepErrors: string[];
@@ -143,6 +146,7 @@ export class PipelineDetailView extends LitElement {
     this._active = null;
     this._history = new Map();
     this._blocked = new Set();
+    this._pausedBefore = new Map();
     this._loaded = false;
     this._error = null;
     this._stepErrors = [];
@@ -204,6 +208,14 @@ export class PipelineDetailView extends LitElement {
       this._health = health ?? null;
       this._activation = toActivation(health?.activation);
       this._blocked = new Set(health?.blockedSteps ?? []);
+      const paused = await Promise.all(
+        (health?.pausedRuns ?? []).map((r) =>
+          runsGet({ client: api, path: { ...path, number: r.number } })
+            .then((x) => x.data ?? null)
+            .catch(() => null),
+        ),
+      );
+      this._pausedBefore = heldBeforeSteps(paused.filter((x) => x !== null));
       const cur = currentVersion(this._activation);
       if (cur !== null && this._active?.number !== cur)
         this._active = await loadVersion(this.pipelineId, cur);
@@ -249,6 +261,7 @@ export class PipelineDetailView extends LitElement {
         status: 'not-run',
         blocked: this._blocked.has(step.name),
         heldRuns: held.get(step.name),
+        pausedRuns: this._pausedBefore.get(step.name),
       });
     }
     for (const [name, items] of this._history) {
@@ -267,6 +280,7 @@ export class PipelineDetailView extends LitElement {
         finishedAt: a.finishedAt,
         blocked: this._blocked.has(name),
         heldRuns: held.get(name),
+        pausedRuns: this._pausedBefore.get(name),
         links: a.links,
         retryable:
           a.versionNumber === currentVersion(this._activation) &&

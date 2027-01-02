@@ -299,8 +299,8 @@ export class VersionsPanel extends LitElement {
               ? html`v${current} stops starting new runs and drains;`
               : nothing
           }
-          new runs start on v${this._switchTarget} once in-flight work has finished.
-          Paused runs on the old version can't be continued afterwards.
+          new runs start on v${this._switchTarget} once in-flight work has finished. Runs
+          on the old version can't be rerun or continued afterwards.
         </p>
         <label class="check"
           ><input

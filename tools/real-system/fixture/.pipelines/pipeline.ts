@@ -1,5 +1,6 @@
 // The pipeline the GitHub stand-in serves. Two stages: a file ref passes between steps, the second step
-// reads a declared secret (and logs it, which the log must show masked), and `outcome: "fail"` fails the run.
+// reads a declared secret (and logs it, which the log must show masked), `outcome: "fail"` fails the run, and
+// `holdSeconds` keeps the first step running that long.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileRef, implement, model, pipeline, secret, step, z } from "@olivervea/pipelines";
@@ -9,6 +10,7 @@ const FIXTURE_SECRET = secret("FIXTURE_SECRET", "Read by the consume step.");
 const Input = model("Input", z.object({
   message: z.string().default("hello"),
   outcome: z.enum(["succeed", "fail"]).default("succeed"),
+  holdSeconds: z.number().int().min(0).max(120).default(0),
 }));
 
 const Produced = model("Produced", z.object({ file: fileRef() }));
@@ -22,6 +24,7 @@ const produce = implement(step({
   output: Produced,
   timeoutSeconds: 120,
 }), async ({ request }, ctx) => {
+  await new Promise((resolve) => setTimeout(resolve, request.holdSeconds * 1000));
   const path = join(ctx.tmpDir, "message.txt");
   writeFileSync(path, request.message);
   ctx.log("produced the message");

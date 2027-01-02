@@ -115,3 +115,52 @@ test('a blocked step holds a run until it is unblocked', async ({ page, api }) =
   await page.locator('step-sheet').getByRole('link', { name: '#1' }).first().click();
   await expect(runStatus(page)).toHaveText('succeeded', runTimeout);
 });
+
+test('pause a deploying run, see it wait at the barrier, and unpause it from the run list', async ({
+  page,
+  api,
+}) => {
+  const pipeline = await api.newPipeline('pause');
+  await api.setSecret(pipeline, 'FIXTURE_SECRET', 'set');
+  const run = await api.startRun(pipeline, { holdSeconds: 20 });
+
+  await page.goto(`/pipeline/${pipeline.id}/run/${run}`);
+  await expect(page.locator('[data-step="produce"]')).toHaveAttribute(
+    'aria-label',
+    'produce, running',
+    runTimeout,
+  );
+  page.once('dialog', (d) => {
+    expect(d.message()).toBe(
+      `Pause run #${run}? Stage 1's steps finish, but stage 2 won't start until you unpause it.`,
+    );
+    void d.accept();
+  });
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect(page.locator('.line .pill.paused')).toHaveText('paused');
+  await expect(page.locator('.note', { hasText: 'Paused' })).toContainText(
+    "Paused in stage 1: its steps finish, but the run won't promote to stage 2 until it is unpaused.",
+  );
+  await expect(page.locator('[data-step="consume"]')).toHaveAttribute(
+    'aria-label',
+    'consume, paused',
+  );
+
+  await expect(runStatus(page)).toHaveText('paused', runTimeout);
+  await expect(page.locator('.note', { hasText: 'Paused' })).toContainText(
+    "Paused after stage 1: stage 1 is done, and the run won't promote to stage 2 until it is unpaused.",
+  );
+
+  await page.getByRole('link', { name: pipeline.name }).click();
+  await expect(page.locator('.status')).toContainText('1 paused');
+  await page.getByRole('link', { name: 'Runs', exact: true }).click();
+  const row = page.getByRole('row', { name: new RegExp(`#${run}\\b`) });
+  await expect(row.locator('.st')).toHaveText('paused');
+  page.once('dialog', (d) => {
+    expect(d.message()).toBe(`Unpause run #${run}? It carries on with its next stage.`);
+    void d.accept();
+  });
+  await row.getByRole('button', { name: 'Unpause' }).click();
+  await expect(row.locator('.st')).toHaveText('succeeded', runTimeout);
+  await expect(row.locator('.pill.paused')).toHaveCount(0);
+});

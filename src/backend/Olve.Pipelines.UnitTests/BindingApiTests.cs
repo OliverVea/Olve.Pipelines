@@ -144,7 +144,6 @@ public class BindingApiTests
         var got = ((Contract.BindingsGetResponse.Ok)await api.GetBinding(bound.PipelineId)).Body;
 
         await Assert.That(got.Id).IsEqualTo(bound.Id);
-        await Assert.That(got.Status.Result).IsEqualTo(Contract.ReconcileResult.NeverRun);
         await Assert.That(got.Polls).IsTrue();
     }
 
@@ -209,12 +208,12 @@ public class BindingApiTests
 
         var status = ((Contract.BindingsStatusResponse.Ok)await api.Status(bound.PipelineId)).Body;
 
-        await Assert.That(status.Repo).IsEqualTo("acme/widgets");
+        await Assert.That(status.Branch).IsEqualTo("main");
         await Assert.That(status.Result).IsEqualTo(Contract.ReconcileResult.Success);
         await Assert.That(status.ReconcileSha).IsEqualTo("cfg-1");
         await Assert.That(status.ReconciledVersion).IsEqualTo(7);
         await Assert.That(status.Warnings).IsEquivalentTo(["[W] unused output"]);
-        await Assert.That(((Contract.PipelineActivationActive)status.Activation!).VersionId).IsEqualTo(version.Id.Value.Value);
+        await Assert.That(((Contract.PipelineActivationActive)status.Activation!).VersionNumber).IsEqualTo(version.Number);
     }
 
     [Test]

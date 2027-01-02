@@ -169,7 +169,6 @@ public static partial class ManifestValidator
         // ── triggers ──
         private void CheckTriggers()
         {
-            var names = new HashSet<string>(StringComparer.Ordinal);
             var pushes = 0;
             for (var i = 0; i < m.Triggers.Count; i++)
             {
@@ -182,17 +181,6 @@ public static partial class ManifestValidator
                         Error(ManifestIssueCodes.TriggerPushDuplicate, path, "there is more than one push trigger (onPush may be used once)");
                         continue;
                     }
-                }
-                if (!names.Add(t.Name)) Error(ManifestIssueCodes.TriggerNameDuplicate, $"{path}.name", $"duplicate trigger name '{t.Name}'");
-                if (t is WebhookTrigger h)
-                {
-                    if (!StepNameRegex().IsWholeMatch(h.Name))
-                        Error(ManifestIssueCodes.TriggerNameInvalid, $"{path}.name", $"webhook trigger name '{h.Name}' must be lower-case kebab (1-63 chars)");
-                    if (!_secrets.Contains(h.Verify.Secret))
-                        Error(ManifestIssueCodes.WebhookSecretUndeclared, $"{path}.verify.secret",
-                            $"webhook '{h.Name}' verifies with secret '{h.Verify.Secret}', which is not in the pipeline's secrets");
-                    if (h.Verify is HmacSha256TriggerVerify { Header.Length: 0 })
-                        Error(ManifestIssueCodes.InvalidValue, $"{path}.verify.header", $"webhook '{h.Name}': the signature header must not be empty");
                 }
             }
         }

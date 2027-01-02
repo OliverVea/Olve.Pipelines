@@ -153,8 +153,6 @@ public class CiRunViewService(
             _ => Contract.PreviewState.Deploying,
         },
         Links = RunViews.ToApi(preview.Links) ?? [],
-        DeployedBy = preview.DeployedByNumber,
-        DeployedAt = preview.DeployedAt,
     };
 
     public Contract.QueueEntry Entry(CiQueueEntry entry)
@@ -173,7 +171,6 @@ public class CiRunViewService(
                 Pull = entry.Pull,
                 Title = entry.Title,
                 Branch = entry.Branch,
-                HeadSha = entry.HeadSha,
                 EnqueuedAt = entry.EnqueuedAt,
                 Via = via,
                 EnqueuedBy = entry.EnqueuedBy,
@@ -185,7 +182,6 @@ public class CiRunViewService(
                 Pull = entry.Pull,
                 Title = entry.Title,
                 Branch = entry.Branch,
-                HeadSha = entry.HeadSha,
                 EnqueuedAt = entry.EnqueuedAt,
                 Via = via,
                 EnqueuedBy = entry.EnqueuedBy,
@@ -199,7 +195,6 @@ public class CiRunViewService(
                 Pull = entry.Pull,
                 Title = entry.Title,
                 Branch = entry.Branch,
-                HeadSha = entry.HeadSha,
                 EnqueuedAt = entry.EnqueuedAt,
                 Via = via,
                 EnqueuedBy = entry.EnqueuedBy,
@@ -211,7 +206,6 @@ public class CiRunViewService(
                 Pull = entry.Pull,
                 Title = entry.Title,
                 Branch = entry.Branch,
-                HeadSha = entry.HeadSha,
                 EnqueuedAt = entry.EnqueuedAt,
                 Via = via,
                 EnqueuedBy = entry.EnqueuedBy,
@@ -227,12 +221,11 @@ public class CiRunViewService(
     public static Contract.CiAttempt ToApi(CiAttempt a) => new()
     {
         Id = a.Id.Value.Value,
-        RunNumber = a.RunNumber,
         StepName = a.StepName,
         Number = a.Number,
         Status = RunViews.ToApi(a.Status),
         CreatedAt = a.CreatedAt,
-        Output = a.Output is null ? null : new Contract.AttemptOutput { Key = a.Output.Key, Json = a.Output.Json },
+        Output = a.Output is null ? null : new Contract.AttemptOutput { Json = a.Output.Json },
         Input = a.Input,
         Timings = a.Timings is null ? null : RunViews.ToApi(a.Timings),
         Links = RunViews.ToApi(a.Links),

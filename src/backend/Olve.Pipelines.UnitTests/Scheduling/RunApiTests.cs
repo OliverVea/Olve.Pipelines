@@ -392,7 +392,6 @@ public class PipelineHealthTests
         await Assert.That(health.LastRun!.Number).IsEqualTo(cancelled.Number);
         await Assert.That(health.LastSettledRun!.Number).IsEqualTo(failed.Number);
         await Assert.That(health.BlockedSteps).IsEquivalentTo(["deploy-prod"]);
-        await Assert.That(health.Draining).IsFalse();
         await Assert.That(health.Activation).IsNotNull();
     }
 
@@ -462,7 +461,6 @@ public class ManifestValidateTests
 
         await Assert.That(report.Valid).IsFalse();
         var issue = report.Errors.First(e => e.Code == ManifestIssueCodes.StepImageEmpty);
-        await Assert.That(issue.Severity).IsEqualTo(Olve.Pipelines.Api.ManifestIssueSeverity.Error);
         await Assert.That(issue.Step).IsEqualTo("checkout");
     }
 }

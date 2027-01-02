@@ -144,7 +144,6 @@ public sealed class GetCiStepOutputHandler(CiAttemptResolver resolver) : Contrac
             Attempt = attempt.Number,
             Status = attempt.Status.State(),
             Output = attempt.Output is { } o ? JsonDocument.Parse(o.Json).RootElement.Clone() : null,
-            OutputKey = attempt.Output?.Key,
         });
     }
 }
@@ -160,8 +159,6 @@ public sealed class GetCiStepLogsHandler(CiAttemptResolver resolver, CiLogServic
         var complete = attempt.Status.IsTerminal();
         return new Contract.StepLog
         {
-            Run = request.Number,
-            Step = request.Step,
             Attempt = attempt.Number,
             Status = attempt.Status.State(),
             Complete = complete,

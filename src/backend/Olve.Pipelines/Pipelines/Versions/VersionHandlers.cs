@@ -66,7 +66,6 @@ public sealed class GetEffectivePipelineHandler(PipelineVersionService versions,
             .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)[.. g.First().Cases], StringComparer.Ordinal);
         return Task.FromResult<Api.VersionsEffectiveResponse>(new Api.EffectivePipeline
         {
-            Version = request.Number,
             ConfigSnapshot = used,
             Selected = plan.Selected,
             Manifest = ManifestWriter.ToCanonicalJson(plan.Manifest with { Stages = RunPlan.Effective(plan.Manifest.Stages, plan.Selected) }),
@@ -124,7 +123,6 @@ public static class VersionViews
     public static Api.PipelineVersion ToApi(PipelineVersion v, string manifest) => new()
     {
         Id = v.Id.Value.Value,
-        PipelineId = v.PipelineId.Value.Value,
         Number = v.Number,
         Manifest = manifest,
         ManifestHash = v.ManifestHash,

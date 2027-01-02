@@ -40,7 +40,7 @@ public class TriggerMappingServiceTests
     }
 
     private static Task<Olve.Results.Result<RunStartOutcome?>> Map(Harness h, string trigger = "push") =>
-        h.Service.MapAndStartAsync(h.S.Pipeline.Id, trigger, RunTriggerKind.Push,
+        h.Service.MapAndStartAsync(h.S.Pipeline.Id, trigger,
             """{"ref":"refs/heads/main","after":"v1","repository":{"full_name":"o/r"}}""", CancellationToken.None);
 
     // Catches: a disabled pipeline replaying its skipped triggers on enable (the caller's cursor moves only on success),

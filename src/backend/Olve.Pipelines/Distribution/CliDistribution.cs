@@ -35,8 +35,6 @@ public static class CliDistribution
 
     internal const string StillBuildingMessage = "pl is still being built on this instance; try again in a few minutes.";
 
-    internal const int RetryAfterSeconds = 60;
-
     internal static string Attachment(string asset) => $"attachment; filename=\"{asset}\"";
 
     /// <summary>
@@ -105,7 +103,7 @@ public sealed class DownloadCliHandler(IServiceProvider services, IConfiguration
             return new Contract.CliDownloadsDownloadResponse.Ok(file, CliDistribution.Attachment(asset), file.Length);
         }
         if (CliDistribution.LocalBuildPending(config, asset))
-            return new Contract.CliDownloadsDownloadResponse.ServiceUnavailable(CliDistribution.StillBuildingMessage + "\n", CliDistribution.RetryAfterSeconds);
+            return new Contract.CliDownloadsDownloadResponse.ServiceUnavailable(CliDistribution.StillBuildingMessage + "\n");
         if (services.GetService<IAmazonS3>() is null)
             return new Contract.CliDownloadsDownloadResponse.ServiceUnavailable("Storage is not configured.\n");
 
@@ -118,32 +116,10 @@ public sealed class DownloadCliHandler(IServiceProvider services, IConfiguration
 
         // Streamed straight from Garage, never buffered (~70 MB); the content stream alone doesn't release the S3 response.
         http.HttpContext?.Response.RegisterForDispose(download);
-        return new Contract.CliDownloadsDownloadResponse.Ok(download.Content, CliDistribution.Attachment(asset), download.Length, attempt.RunNumber);
+        return new Contract.CliDownloadsDownloadResponse.Ok(download.Content, CliDistribution.Attachment(asset), download.Length);
     }
 }
 
-[OperationHandler]
-public sealed class HeadCliHandler(IServiceProvider services, IConfiguration config) : Contract.ICliDownloadsHeadHandler
-{
-    public async Task<Contract.CliDownloadsHeadResponse> HandleAsync(Contract.CliDownloadsHeadRequest request, CancellationToken cancellationToken)
-    {
-        var asset = request.Asset;
-        if (!CliDistribution.Assets.Contains(asset))
-            return new Contract.CliDownloadsHeadResponse.NotFound();
-
-        if (CliDistribution.LocalAsset(config, asset) is { } local)
-            return new Contract.CliDownloadsHeadResponse.Ok(CliDistribution.Attachment(asset), new FileInfo(local).Length);
-        if (CliDistribution.LocalBuildPending(config, asset))
-            return new Contract.CliDownloadsHeadResponse.ServiceUnavailable(CliDistribution.RetryAfterSeconds);
-        if (services.GetService<IAmazonS3>() is null)
-            return new Contract.CliDownloadsHeadResponse.ServiceUnavailable();
-
-        if (!services.GetRequiredService<CliReleaseQuery>().TryGetLatest(out var attempt)
-            || await services.GetRequiredService<AttemptFileService>().GetSizeAsync(attempt, asset, cancellationToken) is not { } size)
-            return new Contract.CliDownloadsHeadResponse.NotFound();
-        return new Contract.CliDownloadsHeadResponse.Ok(CliDistribution.Attachment(asset), size, attempt.RunNumber);
-    }
-}
 
 [OperationHandler]
 public sealed class InstallShellHandler(IConfiguration config, IHttpContextAccessor http) : Contract.ICliInstallShellHandler

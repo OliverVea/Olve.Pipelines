@@ -202,7 +202,7 @@ public static class RunViews
     public static Result<Contract.RunStart> ToApi(RunViewService views, Id<Pipeline> pipelineId, RunStartOutcome outcome) => outcome switch
     {
         RunStartOutcome.Started s => views.Get(pipelineId, s.Run.Number).Map<RunDetail, Contract.RunStart>(d => new Contract.RunStartStarted { Run = ToApi(d) }),
-        RunStartOutcome.Deduplicated d => views.Get(pipelineId, d.Existing.Number).Map<RunDetail, Contract.RunStart>(x => new Contract.RunStartDeduplicated { Run = ToApi(x) }),
+        RunStartOutcome.Deduplicated d => new ConflictProblem("Run #{0} already runs or just ran with the same input.", d.Existing.Number),
         _ => new Contract.RunStartQueued(),
     };
 
@@ -226,7 +226,6 @@ public static class RunViews
             PushSha = r.PushSha,
             Rollback = Rollbacks.RollbackViews.ToApi(r.Rollback),
             PausedAt = r.PausedAt,
-            VersionId = d.VersionId.Value.Value,
             CommitSha = d.CommitSha,
             Input = JsonFields.ToDictionary(d.Input),
             Continuable = d.Continuable,
@@ -266,7 +265,6 @@ public static class RunViews
             PushedAt = o?.PushedAt,
             NoticedAt = o?.NoticedAt,
             ConfigReadyAt = o?.ConfigReadyAt,
-            MapStartedAt = o?.MapStartedAt,
             MapFinishedAt = o?.MapFinishedAt,
             Event = o?.Event is { } json ? JsonDocument.Parse(json).RootElement.Clone() : null,
         };
@@ -284,7 +282,6 @@ public static class RunViews
     private static Contract.RunStep ToApi(RunStepView s) => new()
     {
         Name = s.Name,
-        StepVersion = s.StepVersion,
         Status = s.Status,
         Reason = s.Reason,
         AttemptCount = s.AttemptCount,
@@ -317,15 +314,13 @@ public static class RunViews
     public static Contract.Attempt ToApi(Attempt a) => new()
     {
         Id = a.Id.Value.Value,
-        PipelineId = a.PipelineId.Value.Value,
-        RunId = a.RunId.Value.Value,
         RunNumber = a.RunNumber,
         StepName = a.StepName,
         Number = a.Number,
         Status = ToApi(a.Status),
         CreatedAt = a.CreatedAt,
         InputHash = a.InputHash,
-        Output = a.Output is null ? null : new Contract.AttemptOutput { Key = a.Output.Key, Json = a.Output.Json },
+        Output = a.Output is null ? null : new Contract.AttemptOutput { Json = a.Output.Json },
         Input = a.Input,
         Timings = a.Timings is null ? null : ToApi(a.Timings),
         Answers = a.Answers?.ToDictionary(x => x.Key, x => new Contract.ExternalAnswer
@@ -333,9 +328,7 @@ public static class RunViews
             Value = x.Value.Value,
             AnsweredBy = x.Value.AnsweredBy,
             AnsweredAt = x.Value.AnsweredAt,
-            Source = x.Value.Source,
         }),
-        Links = ToApi(a.Links),
         Image = a.Image,
     };
 
@@ -345,24 +338,20 @@ public static class RunViews
     public static Contract.AttemptStatus ToApi(AttemptStatus s) => s switch
     {
         AttemptStatus.Waiting x => new Contract.AttemptStatusWaiting { Since = x.Since },
-        AttemptStatus.Scheduled x => new Contract.AttemptStatusScheduled { SubmissionAttempts = x.SubmissionAttempts },
+        AttemptStatus.Scheduled x => new Contract.AttemptStatusScheduled(),
         AttemptStatus.InProgress x => new Contract.AttemptStatusInProgress { StartedAt = x.StartedAt },
         AttemptStatus.Succeeded x => new Contract.AttemptStatusSucceeded { StartedAt = x.StartedAt, FinishedAt = x.FinishedAt },
         AttemptStatus.Failed x => new Contract.AttemptStatusFailed { StartedAt = x.StartedAt, FinishedAt = x.FinishedAt, Reason = x.Reason },
         AttemptStatus.Skipped x => new Contract.AttemptStatusSkipped { Reason = x.Reason, StartedAt = x.StartedAt, FinishedAt = x.FinishedAt },
         AttemptStatus.Cancelled x => new Contract.AttemptStatusCancelled { StartedAt = x.StartedAt, CancelledAt = x.CancelledAt, Reason = x.Reason },
-        AttemptStatus.Obsolete x => new Contract.AttemptStatusObsolete { SupersedingAttemptId = x.SupersedingAttemptId.Value.Value },
+        AttemptStatus.Obsolete x => new Contract.AttemptStatusObsolete(),
         _ => throw new UnreachableException(),
     };
 
     internal static Contract.AttemptTimings ToApi(AttemptTimings t) => new()
     {
-        PodCreatedAt = t.PodCreatedAt,
-        InitStartedAt = t.InitStartedAt,
-        InitFinishedAt = t.InitFinishedAt,
         StepStartedAt = t.StepStartedAt,
         StepFinishedAt = t.StepFinishedAt,
-        ObservedAt = t.ObservedAt,
     };
 
     public static Contract.ActiveAttempt ToApi(ActiveAttempt a) => new()
@@ -411,19 +400,15 @@ public static class RunViews
     {
         Number = r.Number,
         Status = PipelineViews.ToApi(r.Status),
-        VersionNumber = r.VersionNumber,
-        VersionStamp = r.VersionStamp,
         Seconds = r.Seconds,
         IdleSeconds = r.IdleSeconds,
         InputSeconds = r.InputSeconds,
         Path = [.. r.Path.Select(p => new Contract.CriticalPathStage
         {
-            Stage = p.Stage,
             Step = p.Step,
             Attempts = p.Attempts,
             Seconds = p.Seconds,
             WaitSeconds = p.WaitSeconds,
-            ActiveSeconds = p.ActiveSeconds,
         })],
         Notes = r.Notes,
         ActiveSeconds = r.ActiveSeconds,

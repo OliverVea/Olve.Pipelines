@@ -8,13 +8,12 @@ using Olve.Pipelines.Pipelines.Scheduling;
 namespace Olve.Pipelines.Pipelines.Triggers;
 
 /// <summary>
-/// Automatic triggers: one event → a short <c>map-trigger &lt;name&gt;</c> Job on the
-/// binary of the version a run would bind to → the mapped input (from the result block in the pod log) →
-/// server-side validation → <see cref="RunStartService.Start"/> with the automatic trigger kind. De-dup
-/// uses the default key (the canonical hash of the mapped input), so the same commit arriving by push and
-/// by poll yields one run. A webhook mapper may ignore its event (returns null): nothing starts. A disabled
-/// pipeline skips the event before any Job runs (recorded, answered like an ignored event, so the push and poll
-/// cursors move on and nothing is replayed on enable).
+/// The push trigger: one event → a short <c>map-trigger push</c> Job on the binary of the version a run would
+/// bind to → the mapped input (from the result block in the pod log) → server-side validation →
+/// <see cref="RunStartService.Start"/>. De-dup uses the default key (the canonical hash of the mapped input), so
+/// the same commit noticed by webhook and by poll yields one run. A mapper may ignore its event (returns null):
+/// nothing starts. A disabled pipeline skips the event before any Job runs (recorded, answered like an ignored
+/// event, so the push cursor moves on and nothing is replayed on enable).
 /// Async I/O boundary; transient.
 /// </summary>
 public class TriggerMappingService(
@@ -36,12 +35,12 @@ public class TriggerMappingService(
 
     /// <returns>The run start outcome, or null when the trigger's mapper ignored the event or the pipeline is disabled.</returns>
     public async Task<Result<RunStartOutcome?>> MapAndStartAsync(
-        Id<Pipeline> pipelineId, string triggerName, RunTriggerKind kind, string eventJson, CancellationToken ct, RunOrigin? origin = null)
+        Id<Pipeline> pipelineId, string triggerName, string eventJson, CancellationToken ct, RunOrigin? origin = null)
     {
-        if (availability.RecordSkip(pipelineId, SkippedKind(kind), triggerName, SkippedDetail(kind, eventJson)))
+        if (availability.RecordSkip(pipelineId, SkippedTriggerKinds.Push, triggerName, PushedCommit(eventJson)))
         {
-            logger.LogInformation("Trigger '{TriggerName}' of pipeline '{PipelineId}' ({TriggerKind}) skipped: the pipeline is disabled",
-                triggerName, pipelineId, kind);
+            logger.LogInformation("Trigger '{TriggerName}' of pipeline '{PipelineId}' skipped: the pipeline is disabled",
+                triggerName, pipelineId);
             return (RunStartOutcome?)null;
         }
         if (inputs.GetTarget(pipelineId).TryPickProblems(out var problems, out var target))
@@ -51,7 +50,7 @@ public class TriggerMappingService(
 
         var mapStarted = time.GetUtcNow();
         var mapped = await MapAsync(pipelineId, target.Version.BinaryKey, triggerName, eventJson, ct);
-        origin = (origin ?? new RunOrigin(mapStarted, kind == RunTriggerKind.Webhook ? "webhook" : "poll"))
+        origin = (origin ?? new RunOrigin(mapStarted, "poll"))
             with
         { MapStartedAt = mapStarted, MapFinishedAt = time.GetUtcNow() };
         origin = origin.WithEvent(eventJson);
@@ -59,42 +58,29 @@ public class TriggerMappingService(
             return Result.Failure<RunStartOutcome?>(mapProblems);
         if (output is null)
         {
-            logger.LogInformation("Trigger '{TriggerName}' of pipeline '{PipelineId}' ({TriggerKind}) ignored its event on version {VersionNumber}",
-                triggerName, pipelineId, kind, target.Version.Number);
+            logger.LogInformation("Trigger '{TriggerName}' of pipeline '{PipelineId}' ignored its event on version {VersionNumber}",
+                triggerName, pipelineId, target.Version.Number);
             return (RunStartOutcome?)null;
         }
 
         if (inputs.PrepareMapped(target.Manifest, JsonNode.Parse(output)).TryPickProblems(out var inputProblems, out var input))
             return Result.Failure<RunStartOutcome?>(inputProblems.Prepend("Trigger '{0}' produced invalid input.", triggerName));
 
-        var outcome = starts.Start(pipelineId, input, new RunTrigger(kind, Origin: origin, Name: triggerName));
+        var outcome = starts.Start(pipelineId, input, new RunTrigger(RunTriggerKind.Push, Origin: origin, Name: triggerName));
         if (outcome.TryPickProblems(out var startProblems, out var started))
             return Result.Failure<RunStartOutcome?>(startProblems);
 
-        logger.LogInformation("Trigger '{TriggerName}' of pipeline '{PipelineId}' ({TriggerKind}) mapped on version {VersionNumber}: {Outcome} (run #{RunNumber})",
-            triggerName, pipelineId, kind, target.Version.Number, started.GetType().Name, RunNumber(started));
+        logger.LogInformation("Trigger '{TriggerName}' of pipeline '{PipelineId}' mapped on version {VersionNumber}: {Outcome} (run #{RunNumber})",
+            triggerName, pipelineId, target.Version.Number, started.GetType().Name, RunNumber(started));
         return started;
     }
 
-    private static string SkippedKind(RunTriggerKind kind) => kind switch
+    /// <summary>The pushed commit, from the event the service built.</summary>
+    private static string? PushedCommit(string eventJson)
     {
-        RunTriggerKind.Push => SkippedTriggerKinds.Push,
-        RunTriggerKind.Poll => SkippedTriggerKinds.Poll,
-        _ => SkippedTriggerKinds.Webhook,
-    };
-
-    /// <summary>The pushed commit or the polled value, from the event the service built.</summary>
-    private static string? SkippedDetail(RunTriggerKind kind, string eventJson)
-    {
-        var field = kind switch
-        {
-            RunTriggerKind.Push => "after",
-            RunTriggerKind.Poll => "value",
-            _ => null,
-        };
         try
         {
-            return field is null ? null : (JsonNode.Parse(eventJson) as JsonObject)?[field]?.ToString();
+            return (JsonNode.Parse(eventJson) as JsonObject)?["after"]?.ToString();
         }
         catch (System.Text.Json.JsonException)
         {

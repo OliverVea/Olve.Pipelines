@@ -74,8 +74,6 @@ public class StepReliabilityTests
         var test = Step(report, "test");
         await Assert.That((test.Attempts, test.Failures, test.OwnFailures)).IsEqualTo((3, 1, 1));
         await Assert.That((test.FlakyFailures, test.ReproducedFailures, test.UnverifiedFailures)).IsEqualTo((1, 0, 0));
-        await Assert.That(test.FlakyRate).IsEqualTo(1.0 / 3);
-        await Assert.That(test.FlakyRuns).IsEquivalentTo([run.Number]);
         await Assert.That(report.Steps[0].Step).IsEqualTo("test");
         await Assert.That(report.Runs).IsEquivalentTo(new ReliabilityRuns(2, 1, 0.5, 0, [run.Number]));
     }
@@ -125,7 +123,6 @@ public class StepReliabilityTests
         var test = Step(Report(s), "test");
 
         await Assert.That((test.FlakyFailures, test.UnverifiedFailures)).IsEqualTo((1, 0));
-        await Assert.That(test.FlakyRuns).IsEquivalentTo([failed.Number]);
     }
 
     [Test]

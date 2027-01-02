@@ -37,9 +37,8 @@ public class ManifestIssueTests
         ["retention field not an integer"] = Row(C.WrongType, "retention.minRunAgeDays", "expected an integer", () => Edit(r => r["retention"] = new JsonObject { ["minRunAgeDays"] = 1.5 })),
         ["name not a string"] = Row(C.WrongType, "name", "expected a string, got a number", () => Edit(r => r["name"] = 5)),
         ["api version"] = Row(C.UnsupportedApiVersion, "apiVersion", "apiVersion '3.0' is not supported (expected '2.0')", () => Edit(r => r["apiVersion"] = "3.0")),
-        ["unknown trigger kind"] = Row(C.InvalidValue, "triggers[0].kind", "unknown trigger kind 'cron' (expected 'push' or 'webhook')", () => Edit(r => r["triggers"]![0]!["kind"] = "cron")),
+        ["unknown trigger kind"] = Row(C.InvalidValue, "triggers[0].kind", "unknown trigger kind 'webhook' (expected 'push')", () => Edit(r => r["triggers"]![0]!["kind"] = "webhook")),
         ["push trigger renamed"] = Row(C.InvalidValue, "triggers[0].name", "a push trigger's name must be 'push'", () => Edit(r => r["triggers"]![0]!["name"] = "github")),
-        ["verify without secret"] = Row(C.MissingProperty, "triggers[1].verify.secret", "missing required property 'secret'", () => Edit(r => r["triggers"]!.AsArray().Add(new JsonObject { ["kind"] = "webhook", ["name"] = "hook", ["verify"] = new JsonObject { ["scheme"] = "bearer" } }))),
         ["fractional timeout"] = Row(C.WrongType, "stages[1].steps[0].timeoutSeconds", "expected an integer", () => Edit(r => Step(r, "build")["timeoutSeconds"] = 1.5)),
         ["empty stage"] = Row(C.StageEmpty, "stages[0].steps", "a stage needs at least one step", () => Edit(r => r["stages"]![0]!["steps"] = new JsonArray())),
         ["stage of unknown shape"] = Row(C.MissingProperty, "stages[5]", "a stage is {steps}, {when, stages} or {select, discriminator, cases}", () => Edit(r => r["stages"]!.AsArray().Add(new JsonObject { ["parallel"] = 1 }))),
@@ -266,9 +265,7 @@ public class ManifestIssueTests
         ["second push trigger"] = Row(C.TriggerPushDuplicate, "triggers[1]", "there is more than one push trigger (onPush may be used once)", r => r["triggers"]!.AsArray().Add(new JsonObject { ["kind"] = "push", ["name"] = "push" })),
 
         // parse: shapes
-        ["trigger without a kind"] = Row(C.MissingProperty, "triggers[0].kind", "a trigger needs a string 'kind' ('push' or 'webhook')", r => r["triggers"]![0]!.AsObject().Remove("kind")),
-        ["verify without a scheme"] = Row(C.MissingProperty, "triggers[1].verify.scheme", "verify needs a string 'scheme' ('hmac-sha256' or 'bearer')", r => r["triggers"]!.AsArray().Add(new JsonObject { ["kind"] = "webhook", ["name"] = "hook", ["verify"] = new JsonObject() })),
-        ["unknown verify scheme"] = Row(C.InvalidValue, "triggers[1].verify.scheme", "unknown verify scheme 'md5' (expected 'hmac-sha256' or 'bearer')", r => r["triggers"]!.AsArray().Add(new JsonObject { ["kind"] = "webhook", ["name"] = "hook", ["verify"] = new JsonObject { ["scheme"] = "md5" } })),
+        ["trigger without a kind"] = Row(C.MissingProperty, "triggers[0].kind", "a trigger needs a string 'kind' ('push')", r => r["triggers"]![0]!.AsObject().Remove("kind")),
         ["cluster access false"] = Row(C.WrongType, "stages[1].steps[0].clusterAccess", "clusterAccess must be true (omit it otherwise)", r => Step(r, "build")["clusterAccess"] = false),
         ["reuse true"] = Row(C.WrongType, "stages[1].steps[0].reuse", "reuse must be false (omit it otherwise)", r => Step(r, "build")["reuse"] = true),
         ["unknown external source"] = Row(C.WrongType, "stages[2].steps[0].externalInputs.decision.from[0].kind", "unknown external input source 'carrier' (person, callback, poll)", r => Step(r, "deploy-beta")["externalInputs"] = External("BuildArtifact", sources: ["carrier"])),
@@ -282,7 +279,6 @@ public class ManifestIssueTests
         ["models an array"] = Row(C.WrongType, "models", "expected an object, got an array", r => r["models"] = new JsonArray()),
         ["optional not a boolean"] = Row(C.WrongType, "stages[2].steps[0].inputTypes.artifact.optional", "expected a boolean, got a string", r => Step(r, "deploy-beta")["inputTypes"]!["artifact"]!["optional"] = "no"),
         ["trigger not an object"] = Row(C.WrongType, "triggers[0]", "expected an object, got a number", r => r["triggers"]![0] = 1),
-        ["verify not an object"] = Row(C.WrongType, "triggers[1].verify", "expected an object, got a number", r => r["triggers"]!.AsArray().Add(new JsonObject { ["kind"] = "webhook", ["name"] = "hook", ["verify"] = 1 })),
         ["stage not an object"] = Row(C.WrongType, "stages[0]", "expected an object, got a number", r => r["stages"]![0] = 1),
         ["input type not an object"] = Row(C.WrongType, "stages[1].steps[0].inputTypes.source", "expected an object, got a number", r => Step(r, "build")["inputTypes"]!["source"] = 1),
         ["model input view not an object"] = Row(C.WrongType, "models.Source.input", "expected a JSON Schema object, got a number", r => r["models"]!["Source"]!["input"] = 1),
@@ -294,11 +290,6 @@ public class ManifestIssueTests
         ["negative buildGraceDays"] = Row(C.RetentionInvalid, "retention.buildGraceDays", "retention.buildGraceDays must be a non-negative integer", r => r["retention"] = new JsonObject { ["buildGraceDays"] = -1 }),
         ["step secret name invalid"] = Row(C.SecretNameInvalid, "stages[1].steps[0].secrets[0]", "secret name 'lower' must match ^[A-Z_][A-Z0-9_]*$", r => Step(r, "build")["secrets"] = new JsonArray("lower")),
 
-        // webhooks
-        ["webhook named push"] = Row(C.TriggerNameDuplicate, "triggers[1].name", "duplicate trigger name 'push'", r => r["triggers"]!.AsArray().Add(Webhook("push"))),
-        ["webhook name invalid"] = Row(C.TriggerNameInvalid, "triggers[1].name", "webhook trigger name 'Bad Hook' must be lower-case kebab (1-63 chars)", r => r["triggers"]!.AsArray().Add(Webhook("Bad Hook"))),
-        ["webhook secret undeclared"] = Row(C.WebhookSecretUndeclared, "triggers[1].verify.secret", "webhook 'hook' verifies with secret 'NOPE', which is not in the pipeline's secrets", r => r["triggers"]!.AsArray().Add(Webhook(secret: "NOPE"))),
-        ["webhook empty signature header"] = Row(C.InvalidValue, "triggers[1].verify.header", "webhook 'hook': the signature header must not be empty", r => r["triggers"]!.AsArray().Add(Webhook(header: ""))),
 
         // external inputs and mappings
         ["external input key reserved"] = Row(C.ExternalInputClash, "stages[2].steps[0].externalInputs.$config", "step 'deploy-beta' external input '$config': keys starting with '$' are reserved", r => Step(r, "deploy-beta")["externalInputs"] = External("BuildArtifact", key: "$config")),
@@ -450,13 +441,6 @@ public class ManifestIssueTests
         if (link is not null) input["link"] = link;
         return new JsonObject { [key] = input };
     }
-
-    private static JsonObject Webhook(string name = "hook", string secret = "GITHUB_TOKEN", string header = "X-Hub-Signature-256") => new()
-    {
-        ["kind"] = "webhook",
-        ["name"] = name,
-        ["verify"] = new JsonObject { ["scheme"] = "hmac-sha256", ["secret"] = secret, ["header"] = header, ["prefix"] = "sha256=" },
-    };
 
     private static string Union(string combinator) =>
         "{\"" + combinator + "\":[{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"string\"}}},{\"type\":\"object\",\"properties\":{\"b\":{\"type\":\"number\"}}}]}";

@@ -182,7 +182,6 @@ public sealed class GetCiReliabilityHandler(PipelineService pipelines, CiReliabi
         {
             Step = s.Step,
             Attempts = s.Attempts,
-            Failures = s.Failures,
             OwnFailures = s.OwnFailures,
             InfrastructureFailures = s.InfrastructureFailures,
             Timeouts = s.Timeouts,

@@ -34,7 +34,7 @@ public class ManifestParserTests
         await Assert.That(checkout.InputTypes["repo"]).IsTypeOf<SchemaInputType>();
         await Assert.That(((RefMapping)checkout.Input["sha"]).Ref).IsEqualTo("input.sha");
         var test = ((StepsStage)m.Stages[1]).Steps[1];
-        await Assert.That(test.Kind).IsEqualTo(StepKinds.Script);
+        await Assert.That(test.Kind).IsEqualTo("script");
         await Assert.That(test.Config!["scriptSha256"].GetString()).StartsWith("sha256:");
         var build = ((StepsStage)m.Stages[1]).Steps[0];
         await Assert.That(build.TimeoutSeconds).IsEqualTo(1800);

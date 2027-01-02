@@ -56,7 +56,9 @@ Versions are `2.0.0-beta.N` on the `beta` dist-tag (`publishConfig`), and nobody
 a run of `main` reaches prod, the self-deploy's `publish-sdk` step compares the packed SDK with the newest
 `2.0.0-beta.N` on npm (ignoring the version field). The same content publishes nothing; other content is
 published as the next free N. `version` in `package.json` is a floor: set above everything on npm, it is
-published as it is. Nothing is published while the pipeline secret `NPM_TOKEN` is unset.
+published as it is. npm accepts publishes of this package only from the repo's `npm-publish` GitHub
+workflow (`.github/workflows/npm-publish.yml`, npm trusted publishing): `publish-sdk` dispatches it,
+and the workflow packs `main` itself and publishes only the content `publish-sdk` asked for.
 Published versions: `npm view @olivervea/pipelines versions`.
 
 ## Authoring

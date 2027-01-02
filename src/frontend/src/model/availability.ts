@@ -41,15 +41,23 @@ export function disabledText(d: PipelineDisabled, now: Date): string {
   return `Disabled by ${d.by} ${ago}: ${reason} Enables ${longTime(d.enableAt)} (${inDays}).`;
 }
 
-/** "3 triggers skipped while disabled (newest: push 4f2a9c1). They are not replayed."; null when none. */
+/**
+ * "3 triggers skipped while disabled (newest: push 4f2a9c1, 12 minutes ago). They are not replayed."; the
+ * trigger's name follows its kind when they differ. Null when none.
+ */
 export function skippedText(d: PipelineDisabled): string | null {
   if (!d.skippedCount) return null;
   const newest = d.skipped[0];
-  const detail = newest?.detail
-    ? ` ${newest.kind === 'push' ? newest.detail.slice(0, 7) : newest.detail}`
-    : '';
-  const which = newest ? ` (newest: ${newest.kind}${detail})` : '';
   const n = d.skippedCount;
+  let which = '';
+  if (newest) {
+    const name =
+      newest.trigger && newest.trigger !== newest.kind ? ` '${newest.trigger}'` : '';
+    const detail = newest.detail
+      ? ` ${newest.kind === 'push' ? newest.detail.slice(0, 7) : newest.detail}`
+      : '';
+    which = ` (newest: ${newest.kind}${name}${detail}, ${formatRelative(new Date(newest.at))})`;
+  }
   return `${n} trigger${n === 1 ? '' : 's'} skipped while disabled${which}. They are not replayed.`;
 }
 

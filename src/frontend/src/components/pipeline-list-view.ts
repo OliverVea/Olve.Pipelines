@@ -391,7 +391,7 @@ export class PipelineListView extends LitElement {
     new LiveController(
       this,
       () => this._load(true),
-      (n) => n.type !== 'poll',
+      () => true,
     );
   }
 

@@ -9,18 +9,7 @@ model CliBinary {
   @header contentType: "application/octet-stream";
   @header contentDisposition: string;
   @header contentLength?: int64;
-
-  /** The run of the `publish-cli` attempt the binary comes from; absent for a local build. */
-  @header("X-Olve-Pl-Run") run?: int32;
-
   @body body: bytes;
-}
-
-model CliBinaryHead {
-  @header contentType: "application/octet-stream";
-  @header contentDisposition: string;
-  @header contentLength: int64;
-  @header("X-Olve-Pl-Run") run?: int32;
 }
 
 /** Not an asset, or not published yet. */
@@ -31,14 +20,8 @@ model CliNotFound {
 /** `pl` is still being built on this instance, or storage is not configured. */
 model CliUnavailable {
   @statusCode statusCode: 503;
-  @header("Retry-After") retryAfter?: int32;
   @header contentType: "text/plain; charset=utf-8";
   @body message: string;
-}
-
-model CliUnavailableHead {
-  @statusCode statusCode: 503;
-  @header("Retry-After") retryAfter?: int32;
 }
 
 model ShellScript {
@@ -60,12 +43,6 @@ interface CliDownloads {
   @summary("Download pl")
   @useAuth(NoAuth)
   @get @route("{+asset}") download(@path asset: string): CliBinary | CliNotFound | CliUnavailable;
-
-  #suppress "@typespec/openapi3/path-reserved-expansion" "Served as a catch-all, so nothing under /download/ falls through to the web UI"
-  /** The binary's headers (size, run), without its content. */
-  @summary("Check a pl download")
-  @useAuth(NoAuth)
-  @head @route("{+asset}") head(@path asset: string): CliBinaryHead | CliNotFound | CliUnavailableHead;
 }
 
 /** The install scripts, with this instance as their default (`Links:BaseUrl`, else the request's origin). While `pl` is still being built they are a script that says so and exits 1. */

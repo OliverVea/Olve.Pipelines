@@ -7,18 +7,14 @@ using SSE;
 
 namespace Pipelines;
 
-/** First event of every connection: the id a reconnect should resume from. */
+/** First event of every connection; its SSE `id` is the one a reconnect should resume from. */
 model StreamHello {
   type: "hello";
-
-  /** The newest event's id at connect time, to resume from; this server always sets it. */
-  lastEventId: string | null;
 }
 
 /** The client reconnected with a stale `Last-Event-ID` (or across a restart): refetch everything. */
 model StreamResync {
   type: "resync";
-  reason: string;
 }
 
 /** Keep-alive while idle. */
@@ -170,12 +166,6 @@ model RollbackFailed {
   status: RunChangeStatus;
 }
 
-/** A poll trigger saw a new value. */
-model PollChanged {
-  type: "poll";
-  @format("uuid") pipelineId: string;
-}
-
 /**
  * A change notice: the event name says what changed (`type` repeats it in the data), the data just
  * enough to know what to reload. The client re-fetches the view the notice affects. `ping` keeps
@@ -196,7 +186,6 @@ union ChangeEvent {
   @TypeSpec.Events.contentType("application/json") pending: PendingChanged,
   @TypeSpec.Events.contentType("application/json") queued: QueuedChanged,
   @TypeSpec.Events.contentType("application/json") secrets: SecretsChanged,
-  @TypeSpec.Events.contentType("application/json") poll: PollChanged,
   @TypeSpec.Events.contentType("application/json") availability: AvailabilityChanged,
   @TypeSpec.Events.contentType("application/json") `ci-run`: CiRunChanged,
   @TypeSpec.Events.contentType("application/json") `ci-attempt`: CiAttemptChanged,

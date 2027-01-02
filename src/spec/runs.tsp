@@ -18,6 +18,7 @@ enum RunStatus {
   Superseded,
 }
 
+/** `Poll` and `Webhook` appear only on runs kept from pipelines that had those triggers; no trigger starts them. */
 enum RunTriggerKind {
   Push,
   Poll,
@@ -72,7 +73,6 @@ model RunRollback {
 /** A run: its input, pinned version, links, and the pinned version's stage layout with each step's latest attempt. */
 model Run {
   ...RunSummary;
-  @format("uuid") versionId: string;
 
   /** The commit the pinned version was described from; null when it came from no commit or the version is gone. */
   commitSha: string | null;
@@ -91,7 +91,7 @@ model Run {
   origin: RunOrigin;
 }
 
-/** How a run was started. Times are null where they don't apply (a manual run has none; a poll has no push time). */
+/** How a run was started. Times are null where they don't apply (a manual run has none; a push the deploy poll noticed has no push time). */
 model RunOrigin {
   /** The trigger that started the run, as the pipeline names it; null for a manual run or a rerun. */
   trigger: string | null;
@@ -99,7 +99,7 @@ model RunOrigin {
   /** Who started a manual run or a rerun: the signed-in user or the machine token; null for a trigger. */
   startedBy: string | null;
 
-  /** How a trigger's event reached the service: `webhook` or `poll`; null for a manual run or a rerun. */
+  /** How the push reached the service: the binding's `webhook` or the deploy `poll`; null for a manual run or a rerun. */
   via: string | null;
 
   /** GitHub's push time, when a webhook announced the commit; null otherwise. */
@@ -110,9 +110,6 @@ model RunOrigin {
 
   /** When the pipeline's config commit was applied, after reading the branch head and any reconcile; null for a manual run or a rerun. */
   configReadyAt: utcDateTime | null;
-
-  /** When the trigger's map-trigger Job started; null for a manual run or a rerun. */
-  mapStartedAt: utcDateTime | null;
 
   /** When the trigger's map-trigger Job finished; null for a manual run or a rerun. */
   mapFinishedAt: utcDateTime | null;
@@ -206,10 +203,6 @@ enum RunStepStatus {
  */
 model RunStep {
   name: string;
-
-  /** The step's version in the pinned version; null when the pinned version is gone or doesn't list the step. */
-  stepVersion: int32 | null;
-
   status: RunStepStatus;
 
   /** The latest attempt's skip, failure or cancel reason, or why an `excluded` step isn't part of the run; null otherwise. */
@@ -234,7 +227,7 @@ model RunStep {
   /** The latest attempt's phases; null when it hasn't started (see `startedAt`). */
   phases?: AttemptPhases | null;
 
-  /** For a waiting step: the source kinds that may still answer it (`person`, `callback`, `poll`); null for any other status. */
+  /** For a waiting step: the source kinds that may still answer it (`callback`, `poll`; `person` only on a version described before `person()` was removed); null for any other status. */
   waitingFor?: string[] | null;
 
   /** What the step links to: a waiting (or preflighting) attempt's links (from its external inputs and its preflight), else its succeeded attempt's, else its latest attempt's; null when that attempt reported none. */
@@ -306,12 +299,6 @@ model RunStartStarted {
   run: Run;
 }
 
-/** The same input already runs or just ran; `run` is that run. */
-model RunStartDeduplicated {
-  outcome: "deduplicated";
-  run: Run;
-}
-
 /** The pipeline is switching versions; the run starts when the switch completes. */
 model RunStartQueued {
   outcome: "queued";
@@ -321,7 +308,6 @@ model RunStartQueued {
 @discriminated(#{ envelope: "none", discriminatorPropertyName: "outcome" })
 union RunStart {
   started: RunStartStarted,
-  deduplicated: RunStartDeduplicated,
   queued: RunStartQueued,
 }
 
@@ -335,10 +321,7 @@ model AttemptStatusWaiting {
 }
 
 /** Scheduled to run: the step's handler, or first its preflight when the step has one (then `in-progress` while the preflight runs, and `waiting` once it succeeds). */
-model AttemptStatusScheduled {
-  /** Failed Kubernetes submissions so far (a bounded retry of the submit, not of the step); 0 when left out. */
-  submissionAttempts?: int32;
-}
+model AttemptStatusScheduled {}
 
 model AttemptStatusInProgress {
   startedAt: utcDateTime;
@@ -376,9 +359,8 @@ model AttemptStatusCancelled {
   reason?: string | null;
 }
 
-model AttemptStatusObsolete {
-  @format("uuid") supersedingAttemptId: string;
-}
+/** A newer attempt of the same step made it obsolete (latest wins). */
+model AttemptStatusObsolete {}
 
 /** The `type` of an attempt's status. */
 enum AttemptState {
@@ -413,37 +395,27 @@ model AttemptLink {
   label?: string | null;
 }
 
-/** A succeeded attempt's output: its storage key and the raw output JSON (size-capped). */
+/** A succeeded attempt's output: the raw output JSON (size-capped). */
 model AttemptOutput {
-  key: string;
   json: string;
 }
 
-/** When the attempt's pod was created, its init and step containers ran, and the server saw it finish; a time the pod didn't report is null. */
+/** When the attempt's step container ran; a time the pod didn't report is null. */
 model AttemptTimings {
-  podCreatedAt: utcDateTime | null;
-  initStartedAt: utcDateTime | null;
-  initFinishedAt: utcDateTime | null;
   stepStartedAt: utcDateTime | null;
   stepFinishedAt: utcDateTime | null;
-
-  /** When the server saw the pod finish; null for attempts recorded before it was. */
-  observedAt?: utcDateTime | null;
 }
 
-/** A value given for an external input: the JSON as validated, who gave it, when, and the source kind (`person`, `callback`, `poll`). */
+/** A value given for an external input: the JSON as validated, who gave it and when. */
 model ExternalAnswer {
   value: string;
   answeredBy: string;
   answeredAt: utcDateTime;
-  source?: string;
 }
 
 /** One execution of one step: one Kubernetes Job. */
 model Attempt {
   @format("uuid") id: string;
-  @format("uuid") pipelineId: string;
-  @format("uuid") runId: string;
   runNumber: int32;
   stepName: string;
   number: int32;
@@ -464,9 +436,6 @@ model Attempt {
 
   /** The answers to the step's external inputs, by input name; null until one is answered and for a step without external inputs. */
   answers?: Record<ExternalAnswer> | null;
-
-  /** What the attempt links to (its preflight, its external inputs and its handler); null when none reported any. */
-  links?: AttemptLink[] | null;
 
   /**
    * The image the step runs in: as written, or resolved from an input (`repository:tag@sha256:…`). Set when the
@@ -527,9 +496,6 @@ model StepOutput {
 
   /** Null for a step without an output model. */
   output: unknown | null;
-
-  /** The output's storage key; null for a step without an output model. */
-  outputKey: string | null;
 }
 
 /** A stored output file of an attempt; `path` is the object path (`dir.tar` for a directory ref `dir/`). */
@@ -543,8 +509,6 @@ model StepFile {
 
 /** The log of one attempt, addressed `<pipeline>#<run>/<step>[@<attempt>]`. */
 model StepLog {
-  run: int32;
-  step: string;
   attempt: int32;
   status: AttemptState;
 
@@ -583,12 +547,10 @@ model CriticalPathReport {
 model CriticalPathRun {
   number: int32;
   status: RunStatus;
-  versionNumber: int32;
-  versionStamp: string;
   seconds: float64;
   /** Time between stages, charged to no step. */
   idleSeconds: float64;
-  /** Time the path waited for external inputs (a person, a callback, a poll), charged to no step. */
+  /** Time the path waited for external inputs, charged to no step. */
   inputSeconds: float64;
   path: CriticalPathStage[];
   notes: string[];
@@ -611,14 +573,10 @@ model CriticalPathLead {
 }
 
 model CriticalPathStage {
-  stage: int32;
   step: string;
   attempts: int32;
   seconds: float64;
   waitSeconds: float64;
-
-  /** Its time in the step container; null when one of its attempts has no timings. */
-  activeSeconds?: float64 | null;
 }
 
 model CriticalPathStep {

@@ -13,24 +13,6 @@ enum ReconcileResult {
   Error,
 }
 
-model ReconcileStatus {
-  result: ReconcileResult;
-
-  /** When the last reconcile finished (succeeded or failed, a failed fetch included); null until one has. */
-  lastSyncTime: utcDateTime | null;
-
-  problems: string[];
-  warnings: string[];
-
-  /** The config commit the last reconcile attempt was for, set when it starts (so already while `NeverRun`); null until one started, and on an `Error` from a first fetch that failed. */
-  sha: string | null;
-
-  inProgress: boolean;
-
-  /** The version the last successful reconcile switched to, kept through later errors; null until a reconcile succeeded. */
-  versionNumber: int32 | null;
-}
-
 /** The newest commit on the bound branch, as the last push check read it. */
 model HeadCommit {
   sha: string;
@@ -42,7 +24,7 @@ model HeadCommit {
   committedAt: utcDateTime | null;
 }
 
-/** A pipeline's GitOps binding: the repo, branch and path it reconciles its definition from. The webhook's HMAC key never leaves the service. */
+/** A pipeline's GitOps binding: the repo, branch and path it reconciles its definition from (its live state is `GET …/binding/status`). The webhook's HMAC key never leaves the service. */
 model PipelineBinding {
   @format("uuid") id: string;
   @format("uuid") pipelineId: string;
@@ -53,6 +35,17 @@ model PipelineBinding {
   /** The pipeline-secret key holding a GitHub token, for the authenticated rate limit; null when none is set. */
   credentialsSecret: string | null;
 
+  createdAt: utcDateTime;
+
+  /** Off, the binding syncs only on reconcile-now or its webhook. */
+  polls: boolean;
+}
+
+/** The binding's live state: the branch head, the last reconcile's result and commit, whether one is in progress, the resulting and the active version. */
+model PipelineBindingStatus {
+  /** The bound branch, as on the binding. */
+  branch: string;
+
   /** The branch head the push trigger last saw; null until a push check read it. */
   lastPushSha: string | null;
 
@@ -62,43 +55,22 @@ model PipelineBinding {
   /** Null until a push check read the branch: only pipelines with a push trigger check it. */
   head: HeadCommit | null;
 
-  status: ReconcileStatus;
-  createdAt: utcDateTime;
-
-  /** Off, the binding syncs only on reconcile-now or its webhook. */
-  polls: boolean;
-}
-
-/** The last reconcile's result and commit, whether one is in progress, the resulting and the active version. */
-model PipelineBindingStatus {
-  @format("uuid") pipelineId: string;
-  repo: string;
-  branch: string;
-  path: string;
-
-  /** As on the binding: null until a push check read the branch head. */
-  lastPushSha: string | null;
-
-  /** As on the binding: null until a reconcile succeeded. */
-  lastReconciledSha: string | null;
-
-  /** Null until a push check read the branch: only pipelines with a push trigger check it. */
-  head: HeadCommit | null;
-
   result: ReconcileResult;
 
-  /** As `ReconcileStatus.lastSyncTime`: null until a reconcile finished. */
+  /** When the last reconcile finished (succeeded or failed, a failed fetch included); null until one has. */
   lastSyncTime: utcDateTime | null;
 
   problems: string[];
+
+  /** The last reconcile's manifest warnings, then the binding's CI and preview warnings. */
   warnings: string[];
 
-  /** As `ReconcileStatus.sha`: set when a reconcile starts; null until one started, and on an `Error` from a first fetch that failed. */
+  /** The config commit the last reconcile attempt was for, set when it starts (so already while `NeverRun`); null until one started, and on an `Error` from a first fetch that failed. */
   reconcileSha: string | null;
 
   reconcileInProgress: boolean;
 
-  /** As `ReconcileStatus.versionNumber`: kept through later errors; null until a reconcile succeeded. */
+  /** The version the last successful reconcile switched to, kept through later errors (for a reconcile recorded before this was stored: the version built from `reconcileSha`); null until a reconcile succeeded. */
   reconciledVersion: int32 | null;
 
   /** The active version or the switch in progress; null when the pipeline has no version yet. */

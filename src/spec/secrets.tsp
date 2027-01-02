@@ -17,7 +17,7 @@ model PipelineSecret {
   /** The description a declaration gives it; null when none does. */
   description: string | null;
 
-  /** What declares it: steps, failure handlers, poll triggers or the binding. Empty for a set but unused secret. */
+  /** What declares it: steps or the binding. Empty for a set but unused secret. */
   declaredBy: string[];
 
   /** Null when Kubernetes can't be read. */

@@ -86,14 +86,36 @@ Oliver's caveat on baking and rollback: it clashes with the pipeline layout, or 
 small separate stages where odd things can happen when several builds go through the pipeline at
 once.
 
-## Deadline
+## npm trusted publishing
 
-- **npm staged publishing**, before late January 2027. `NPM_TOKEN` is a package-scoped
-  direct-publish token that expires then, when npm also removes direct publishing for such tokens.
-  Trusted publishing is out (GitHub Actions, GitLab and CircleCI only, no self-hosted runners). The
-  options: stage once in `promote` with `npm stage publish --tag beta` (Oliver approves each SDK
-  version on npmjs.com), or a self-hosted registry carrying every version with rare, deliberate npm
-  staged releases.
+The SDK reaches npm through npm trusted publishing: `publish-sdk` and `promote` dispatch the
+`npm-publish` GitHub workflow with `NPM_DISPATCH_TOKEN` (a fine-grained token with Actions write
+only) and wait for it. The workflow checks its inputs before npm (tag, commit on `main`, the next
+version, the pipeline's files digest, and `src/sdk` unchanged on `main` as fetched at publish time)
+and publishes with OIDC; a rollback moves the dist-tags best-effort and never waits on GitHub.
+
+Limits:
+- Actions write also lets a token holder re-run old runs (the workflow refuses any attempt but the
+  first), delete runs and disable the workflow. The Actions history is therefore no record of what
+  was published; npm's provenance on each version is.
+- Runs go one at a time in one concurrency group, in dispatch order, so a late dist-tag run can't
+  undo a newer one. GitHub keeps one pending run per group and cancels an older pending one; its
+  step then fails, or in a rollback warns.
+- A dispatch whose answer is lost is looked for by its request id until the step's deadline, and
+  cancelled if found then. A run GitHub lists only after that last look runs unattended; the
+  concurrency group still orders it, and `npm view @olivervea/pipelines dist-tags` shows where the
+  tags ended.
+
+What is left to switch it on:
+
+- the GitHub environment `npm-publish` (`main` only) and `NPM_DISPATCH_TOKEN` set with `--expires`;
+- `action=verify` on `main`, then the trusted publisher on npmjs.com (workflow `npm-publish.yml`,
+  environment `npm-publish`, npm publish and npm dist-tag allowed) and a first real publish within
+  its two days;
+- the OIDC exchange probe: whether npm refuses a missing or mismatched environment claim;
+- "Require two-factor authentication and disallow tokens" on the package, and `NPM_TOKEN` revoked
+  and deleted;
+- Olve.Utilities' packages (`typespec-csharp`, `olve-session`) moved the same way by their owner.
 
 ## Parked
 

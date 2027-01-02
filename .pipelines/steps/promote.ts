@@ -7,12 +7,14 @@ import {
   type CtxOf,
   type StepInput,
 } from '@olivervea/pipelines';
-import { NPM_TOKEN, PUBLISH, REGISTRY_SECRETS, SOURCE } from '../config';
+import { NPM_DISPATCH_TOKEN, PUBLISH, REGISTRY_SECRETS, SOURCE } from '../config';
 import * as M from '../models';
 import { CRANE_IMAGE } from '../images';
-import { npmDistTag } from '../npm';
+import { clock, moveDistTags, moveDistTagsBestEffort } from '../npm-workflow';
 import { githubRelease, markLatestRelease } from '../github-release';
 import { releaseImage, tagImage } from '../registry';
+
+const TIMEOUT_SECONDS = 900;
 
 const promoteStep = step({
   name: 'promote',
@@ -27,8 +29,8 @@ const promoteStep = step({
     cli: optional(M.CliRelease),
   },
   config: [PUBLISH, SOURCE],
-  secrets: [NPM_TOKEN, ...REGISTRY_SECRETS],
-  timeoutSeconds: 300,
+  secrets: [NPM_DISPATCH_TOKEN, ...REGISTRY_SECRETS],
+  timeoutSeconds: TIMEOUT_SECONDS,
 });
 
 export const promote = implement(
@@ -49,6 +51,8 @@ async function promoteTo(
   ctx: PromoteCtx,
   mode: 'release' | 'rollback',
 ): Promise<void> {
+  // The npm wait leaves two minutes for the GitHub release after it.
+  const npmDeadline = clock.now() + (TIMEOUT_SECONDS - 120) * 1000;
   const { publish } = ctx.config;
   const tag = publish.imageTags.release;
   await tagImage(ctx, server, tag, publish.server);
@@ -64,11 +68,19 @@ async function promoteTo(
     ctx.log('npm publishing is turned off (publish.npm.enabled): no dist-tag moved');
   else if (!sdk) ctx.log('no SDK version was published by this run: no dist-tag moved');
   else {
-    const token = process.env.NPM_TOKEN?.trim();
-    if (!token) throw new Error('NPM_TOKEN is not set');
-    const tags = [publish.npm.releaseTag].flat();
-    for (const tag of tags)
-      await npmDistTag(ctx, { name: sdk.name, version: sdk.version, tag, token });
+    const to = {
+      apiUrl: ctx.config.source.apiUrl,
+      repo: source.repo,
+      name: sdk.name,
+      version: sdk.version,
+      tags: [publish.npm.releaseTag].flat(),
+    };
+    const token = process.env.NPM_DISPATCH_TOKEN?.trim();
+    if (mode === 'rollback') await moveDistTagsBestEffort(ctx, { ...to, token });
+    else {
+      if (!token) throw new Error('NPM_DISPATCH_TOKEN is not set');
+      await moveDistTags(ctx, { ...to, token, deadline: npmDeadline }, to);
+    }
   }
 
   const github = publish.cli.github;

@@ -1,0 +1,117 @@
+# Publishes @olivervea/pipelines and moves its dist-tags: npm's trusted publisher for the package.
+# Dispatched by the pipeline's publish-sdk and promote steps (.pipelines/npm-workflow.ts); the logic is
+# .pipelines/npm-publish.ts. Inputs reach scripts through env only.
+name: npm-publish
+run-name: npm ${{ inputs.action }} ${{ inputs.version }} ${{ inputs.request }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: publish, dist-tag or verify
+        required: true
+        type: choice
+        options: [publish, dist-tag, verify]
+      version:
+        description: The version to publish, tag or compare with npm
+        required: true
+      tag:
+        description: 'The dist-tag (publish), or tags separated by commas (dist-tag): next, beta, latest'
+        required: false
+        default: ''
+      sha:
+        description: The commit the pipeline built (publish) or to pack (verify)
+        required: false
+        default: ''
+      files:
+        description: The pipeline's files digest of the pack (publish)
+        required: false
+        default: ''
+      request:
+        description: A unique id, shown in the run name
+        required: true
+
+permissions:
+  contents: read
+
+# One run at a time, in dispatch order, so a late run can't undo a newer tag move (a rollback's). GitHub keeps
+# one pending run per group and cancels an older pending one; the dispatching step then fails or, in a
+# rollback, warns.
+concurrency:
+  group: npm-publish
+  cancel-in-progress: false
+
+env:
+  INPUT_ACTION: ${{ inputs.action }}
+  INPUT_VERSION: ${{ inputs.version }}
+  INPUT_TAG: ${{ inputs.tag }}
+  INPUT_SHA: ${{ inputs.sha }}
+  INPUT_FILES: ${{ inputs.files }}
+  INPUT_REQUEST: ${{ inputs.request }}
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      next: ${{ steps.check.outputs.next }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0 # build-sdk's image, oven/bun:1.5.0-slim
+      - name: Check inputs
+        run: bun .pipelines/npm-publish.ts inputs
+      - name: Check the commit and the pack
+        id: check
+        run: bun .pipelines/npm-publish.ts check
+      - name: 'Outcome: newer SDK on main'
+        if: steps.check.outputs.outcome == 'newer SDK on main'
+        run: 'true'
+      - name: 'Outcome: already on npm'
+        if: steps.check.outputs.outcome == 'already on npm'
+        run: 'true'
+      - name: 'Outcome: verified'
+        if: steps.check.outputs.outcome == 'verified'
+        run: 'true'
+
+  publish:
+    needs: verify
+    if: needs.verify.outputs.next == 'publish' || needs.verify.outputs.next == 'dist-tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: npm-publish
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: npm with trusted publishing and dist-tag over OIDC
+        run: npm install -g npm@11.21.3
+      - name: Check again, then publish
+        id: publish
+        run: bun .pipelines/npm-publish.ts publish
+      - name: 'Outcome: published'
+        if: steps.publish.outputs.outcome == 'published'
+        run: 'true'
+      - name: 'Outcome: tags moved'
+        if: steps.publish.outputs.outcome == 'tags moved'
+        run: 'true'
+      - name: 'Outcome: already on npm'
+        if: steps.publish.outputs.outcome == 'already on npm'
+        run: 'true'
+      - name: 'Outcome: newer SDK on main'
+        if: steps.publish.outputs.outcome == 'newer SDK on main'
+        run: 'true'

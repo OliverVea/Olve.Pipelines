@@ -327,7 +327,10 @@ against itself: one instance that redeploys itself, with no beta. Only the confi
 - Images go to the compose registry (`registry:5000`); `next` and `latest` are tags moved there.
   There are no release repositories, so `publish-chart` publishes no chart.
   npm publishing is off, so `publish-sdk` is skipped and `promote` moves no dist-tag. No step talks
-  to npm's registry for publishing, or to ghcr.io.
+  to npm's registry for publishing, or to ghcr.io. npm publishes `@olivervea/pipelines` only from
+  the repo's `npm-publish` GitHub workflow (npm trusted publishing), so a fork that turns
+  `publish.npm.enabled` on publishes its own package: its own workflow, trusted publisher and
+  `NPM_DISPATCH_TOKEN`.
 - `auth: none` and `telemetry: none` for the deployed instance.
 
 ```bash

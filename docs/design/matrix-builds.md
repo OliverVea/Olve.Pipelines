@@ -2,8 +2,7 @@
 
 A matrix step runs once per **cell**: one combination of its axes' values. How to write one is in
 [pipeline-reference.md](../setup/pipeline-reference.md), how its runs behave in
-[runs-and-operations.md](../setup/runs-and-operations.md). The UI mock it was designed from is
-`src/frontend/mocks/matrix.html` (`npm run dev`); the real-system tests run
+[runs-and-operations.md](../setup/runs-and-operations.md). The real-system tests run
 `tools/real-system/matrix-fixture`.
 
 ## Decisions
@@ -16,7 +15,7 @@ A matrix step runs once per **cell**: one combination of its axes' values. How t
 - **A cell is addressed** as `<pipeline>#<run>/<step>[os=linux,arch=x64]`, and reruns on its own.
 - **What a failure does is the pipeline's choice**, as a declarative failure strategy, because the
   service never runs repo TypeScript:
-  - `keepRunning()` (default): every cell runs to the end.
+  - unset (default): every cell runs to the end.
   - `cascadeFailure()`: the first failed cell cancels the cells still running or waiting.
   - More only as built-ins with parameters (e.g. allowed failures, cells that may fail) when a
     pipeline needs them.
@@ -39,7 +38,7 @@ A matrix step runs once per **cell**: one combination of its axes' values. How t
 
 ## Contract between the SDK and the service
 
-**Manifest.** A step descriptor (in `stages`, never a failure handler) may carry `matrix`:
+**Manifest.** A step descriptor in `stages` may carry `matrix`:
 
 ```json
 "matrix": {
@@ -58,7 +57,7 @@ A matrix step runs once per **cell**: one combination of its axes' values. How t
 - `exclude` (optional): each entry names one or more axes with one of their values; a cell matching
   every named axis is left out (`{ "os": "windows" }` drops every windows cell).
 - `failure.kind`: `keepRunning` or `cascadeFailure`. The SDK always writes it (`keepRunning` unless
-  the step says otherwise).
+  the step sets `cascadeFailure()`).
 - `maxParallel` (optional, ≥ 1): at most that many of the step's cells running at once in a run.
 - The cells are the cross product in axis order (first axis outermost) minus the excludes: at
   least 1, at most 64.

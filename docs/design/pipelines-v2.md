@@ -200,8 +200,7 @@ Return type is `Infer<Output> | Skipped`: a handler produces a valid output or e
 
 ```ts
 // source (§3.4), build, deployBeta, deployProd (§3.3) are defined above, each with its implementation;
-// test, publishCli (a step consuming BuildArtifact) and aoeTriage (a failure handler) are defined elsewhere.
-export const GITHUB_TOKEN = secret("GITHUB_TOKEN", "Read-only token for polling the commits API.");
+// test and publishCli (a step consuming BuildArtifact) are defined elsewhere.
 
 export default pipeline({
   name: "Olve.Pipelines",
@@ -210,18 +209,13 @@ export default pipeline({
 })
   .onPush(e => ({ repo: e.repository.full_name, sha: e.after,
                   deployTo: e.ref === "refs/heads/main" ? "prod" : "beta" }))
-  .onPoll({ url: "https://api.github.com/repos/OliverVea/Olve.Pipelines/commits/main",
-            secrets: [GITHUB_TOKEN], headers: { Authorization: "$SECRET:GITHUB_TOKEN" },
-            valuePath: "sha", intervalSeconds: 300 },
-          value => ({ sha: value }))                   // z.input: repo/deployTo take their defaults
   .stage([source, from => ({ repo: from.input.repo, sha: from.input.sha })])
   .stage(build, test)                                  // no mapper: match inputs by model (Source)
   .stage(deployBeta)                                   // BuildArtifact from build
   .when({ deployTo: "prod" }, p => p
     .stage(deployProd)
     .when({ publishCli: true }, p => p
-      .stage(publishCli)))
-  .onFailure(aoeTriage, { steps: [deployProd] });
+      .stage(publishCli)));
 ```
 
 **Stages.** Sequential; the steps within a stage run in parallel. A stage is a **barrier**: the next
@@ -230,9 +224,7 @@ gates deploys on tests — no declaration needed.
 
 **Triggers.** Each trigger maps its event to the pipeline input model's `z.input` view (defaults
 optional); the mapping is type-checked against it. Trigger mappers are **always code**: they run in
-a short `map-trigger` Job from the compiled binary per event (§4), never proxy-recorded. Poll
-triggers declare their own `secrets: [...]`, and `$SECRET:NAME` header references are type-checked
-against that list. Manual triggers (GUI / `pl trigger --input deployTo=beta`) use a form generated
+a short `map-trigger` Job from the compiled binary per event (§4), never proxy-recorded. Manual triggers (GUI / `pl trigger --input deployTo=beta`) use a form generated
 from the input model. Input is validated at trigger time; invalid input is a 400 (or a rejected
 event), never a half-run.
 
@@ -240,15 +232,12 @@ event), never a half-run.
   a free 304) and gets a GitHub hook when the instance has a public base URL and the binding a token
   allowed to manage hooks. Whether a moved branch head starts a run is the manifest's `onPush`, so
   `onPush` takes no source config; repo, branch and credentials are binding data.
-- **Webhook**: `onWebhook({ name, verify }, ({ headers, body }) => input | null)` receives
+- **Webhook**: the server takes a webhook trigger in the manifest at
   `POST /api/hooks/{pipeline}/{trigger}`, verified with a declared secret (`hmac-sha256` over the raw
-  body, or `bearer`), answered 202 and mapped in the background; `null` starts nothing.
-- **Poll** remembers its last value per (pipeline, trigger) in `pipeline-state.json`, so a change
-  made just before a restart still triggers; only a new trigger or a changed URL seeds.
+  body, or `bearer`), answered 202 and mapped in the background; the SDK declares none.
 - **Config before run.** On a bound pipeline every automatic trigger starts its run only once the
-  binding's current config commit is applied (`IConfigLock`, reconciling first). A poll value is
-  recorded only then, so a change seen while the config is unapplied is picked up by a later poll; a
-  webhook delivery in that state is dropped and logged.
+  binding's current config commit is applied (`IConfigLock`, reconciling first). A webhook delivery
+  in that state is dropped and logged.
 
 **Input mapping.** By default a step's inputs are matched **by model** from what is available (the
 pipeline input + outputs of earlier stages). An optional per-step mapper builds the input
@@ -282,23 +271,6 @@ only *maybe* available afterwards: a later step must declare them `optional(Mode
 `T | undefined`), or it is a compile error. `optional` means *maybe skipped* only: there must still
 be an earlier producer — `optional(M)` with no producer of `M` at all is an error.
 
-**Failure handlers.** `.onFailure(handler, { steps? })` runs `handler` when a run fails. Its input
-is a typed `FailureContext`: `pipeline {id, name}`, `run {id, number, address, versionStamp,
-trigger, url}`, `version {number, commit}`, the run's `input`, a `reason` and `failedSteps[] {step,
-attempt, address, reason, logUrl}` (only the steps in the handler's scope).
-
-- A run going Running → Failed runs each handler of its *pinned* manifest whose scope (`steps`, none
-  = any) holds one of its failed steps (each step's latest failed attempt since the run was last
-  resumed). A run that failed without a failed step (unusable manifest) runs none.
-- The context is projected onto the pinned manifest's `FailureContext` schema and validated first,
-  so a version built with an older SDK model is skipped with a logged reason, not launched to fail.
-- Untracked and best-effort: a harness Job `olve-fh-…` (role `on-failure`), named deterministically
-  per run, failure and handler, so a duplicate dispatch reattaches and a continued run that fails
-  again dispatches again. It gets the handler's declared secrets and uploads no result; its
-  `input.json` and log go under `runs/<p>/<run>/_failure/<handler>/<id>/`. No attempt, no retry, no
-  effect on the run, nothing in the API or UI. Links use `Links:BaseUrl`, else
-  `Webhooks:PublicBaseUrl`.
-
 ### 3.7 Pipeline-build checks
 
 Enforced in three layers: **TypeScript** (the builder accumulates available outputs in its type),
@@ -319,7 +291,7 @@ script handlers bypass it anyway). The SDK's compile-fail checker holds every TS
 | Logic on refs: truthiness, `!`, `??`, `\|\|`, ternaries | — | ✓ (source analysis) | — |
 | `when` on unknown / non-literal field or invalid value | ✓ | | ✓ |
 | Trigger mapping doesn't produce valid pipeline input | ✓ | | at event time (`map-trigger` output validated) |
-| Step uses an undeclared secret; poll `$SECRET:` header not in the poll's `secrets` | ✓ | | ✓ |
+| Step uses an undeclared secret | ✓ | | ✓ |
 | Duplicate step name | ✓ | ✓ | ✓ |
 | Two schemas under one model name | — | ✓ | — |
 | Staged step without an implementation | — | ✓ | — |
@@ -327,7 +299,7 @@ script handlers bypass it anyway). The SDK's compile-fail checker holds every TS
 
 ### 3.8 External inputs
 
-A step input can come from outside the run (a person, a callback, a polled URL) instead of from the
+A step input can come from outside the run (a callback or a polled URL) instead of from the
 pool: the step waits, with no pod, until the input is answered. Design:
 [external-inputs.md](external-inputs.md).
 
@@ -360,7 +332,7 @@ pool: the step waits, with no pod, until the input is answered. Design:
                    "secrets": ["SSH_PRIVATE_KEY"] } ] },
     { "when": { "deployTo": ["prod"] }, "stages": [ "…" ] }
   ],
-  "failureHandlers": [ "…" ]
+  "failureHandlers": []
 }
 ```
 
@@ -371,7 +343,7 @@ pool: the step waits, with no pod, until the input is answered. Design:
   drives trigger forms and validation of manual input (the service fills `default`s from it); the
   **output** view (`z.output`, `additionalProperties: false`) validates step outputs, trigger
   results and the pool, and renders run history. Canonical JSON (sorted keys, no `$schema`).
-- **Trigger mappers** (`onPush`, `onPoll`) are code and appear in the manifest only as the trigger's
+- **Trigger mappers** (`onPush`) are code and appear in the manifest only as the trigger's
   kind and config. Each event runs `map-trigger <trigger>` in a short Job; its result is parsed by
   the pipeline input model (yielding `z.output`) and re-validated by the service.
 

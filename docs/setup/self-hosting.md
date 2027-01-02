@@ -134,7 +134,7 @@ Sources in priority order (highest wins): CLI args (`--Port 9090`), user secrets
 | `Harness:DefaultStepTimeoutSeconds` / `MaxStepTimeoutSeconds` / `StartupGraceSeconds` | `3600` / `21600` / `120` | Step Job `activeDeadlineSeconds` = min(timeout, max) + grace |
 | `Harness:UrlExpiryGraceSeconds` | `600` | Added to the deadline for step pre-signed URLs |
 | `Harness:ScratchSizeLimit` | `2Gi` | `sizeLimit` of the step pod's `/olve` emptyDir |
-| `Harness:StepCpuRequest` / `StepMemoryRequest` | `1` / `1536Mi` | What a step container requests (also preflights and failure handlers); a step starts only where this fits |
+| `Harness:StepCpuRequest` / `StepMemoryRequest` | `1` / `1536Mi` | What a step container requests (also preflights); a step starts only where this fits |
 | `Harness:StepMemoryLimit` | — | Optional step memory limit |
 | `Harness:BuildTimeoutSeconds` / `BuildScratchSizeLimit` | `900` / `4Gi` | Build/describe Job deadline and scratch size |
 | `Harness:BuildCpuRequest` / `BuildMemoryRequest` / `BuildMemoryLimit` | `2` / `2560Mi` / `3Gi` | Build/describe Job resources |
@@ -146,7 +146,7 @@ Sources in priority order (highest wins): CLI args (`--Port 9090`), user secrets
 | `Reconcile:PollIntervalSeconds` | `900` | Poll interval per binding: its config, its branch head and, when `Ci:Authors` is set, its open pull requests |
 | `Ci:Authors` | — | GitHub logins whose pull requests get CI, on every binding; a pull request by anyone else is ignored like one from a fork. Empty = no pull request gets CI; `*` = every author (forks still get none). The chart sets it from `ci.authors` |
 | `Webhooks:PublicBaseUrl` | — | Public origin GitHub posts push and pull request webhooks to; empty = no webhook registration (the poll still notices pushes and pull requests). Changing it repoints the registered hooks |
-| `Links:BaseUrl` | `Webhooks:PublicBaseUrl` | Base of the links the instance hands out: commit statuses' links to CI runs, the run/log links in a failure handler's `FailureContext` |
+| `Links:BaseUrl` | `Webhooks:PublicBaseUrl` | Base of the links the instance hands out: commit statuses' links to CI runs |
 | `ExternalInputs:Poll:AllowedHosts` | — | Host names `poll()` inputs may reach although they resolve to private addresses (e.g. an in-cluster test service); empty = public addresses only. The server holds cluster and storage credentials, so list only hosts you trust |
 | `Retention:Enabled` / `Retention:DryRun` | `true` / `true` | Retention sweeps; **dry run by default** (logs only) — set `Retention__DryRun=false` to delete |
 | `Retention:KeepLatestRuns` / `Retention:MinRunAgeDays` | `20` / `183` | A run is deleted only when beyond the latest N **and** older than this; a pipeline's `retention` overrides both for its runs |
@@ -196,7 +196,7 @@ kubectl label node <node> olve.pro/role=helper
 kubectl taint node <node> olve.pro/role=helper:NoSchedule
 ```
 
-The taint keeps everything else off the node. Step pods (attempts, preflights, failure handlers) and
+The taint keeps everything else off the node. Step pods (attempts, preflights) and
 build Jobs (reconcile's and CI's) tolerate it and prefer helper nodes; while none is up they run on any
 node as before. A helper node needs what step pods need on any node: the runtime class
 (`Kubernetes:RuntimeClassName`) and the step network policy. A step running on a helper node that goes

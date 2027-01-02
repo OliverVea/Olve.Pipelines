@@ -63,7 +63,7 @@ export const BuildArtifact = model("BuildArtifact", z.object({
   left out); handlers, mapper refs and `when` see `z.output` (defaults applied).
 - SDK models shared by the library steps: `Source { repo, sha, tree }`, `BuiltImage { repository,
   tag, digest, tar }` (an image tarball), `PushedImage { repository, tag, digest }` (an image in a
-  registry), `HelmRelease { release, namespace, image?, url? }`, `FailureContext`.
+  registry), `HelmRelease { release, namespace, image?, url? }`.
 
 ## Secrets
 
@@ -137,8 +137,7 @@ export const deployBeta = step({
   | Source | Answered by |
   |---|---|
   | `callback()` | another system, POSTing the value as JSON to the run's callback URL for the input. The step's preflight (below) or an earlier step hands it over: `ctx.inputUrl(reviewStep, "verdict")`. The URL is the credential (anonymous, under `Webhooks:PublicBaseUrl`) and works while the step waits for that input or runs its preflight: a POST before then gets 409, so callers retry. `{"$decline": "reason"}` declines. |
-  | `poll({ url, valuePath, intervalSeconds? })` | the service: it GETs `url` every `intervalSeconds` (default 30, at least 10) while the step waits, and answers with the JSON at `valuePath` (`.` = the whole body) once it validates. `{run.id}` and `{run.number}` in the URL are filled in. Like poll triggers it only reaches public addresses, unless the instance allows the host (`ExternalInputs:Poll:AllowedHosts`). |
-  | `person()` (the default) | a signed-in user, in the UI or with `pl input answer`. |
+  | `poll({ url, valuePath, intervalSeconds? })` | the service: it GETs `url` every `intervalSeconds` (default 30, at least 10) while the step waits, and answers with the JSON at `valuePath` (`.` = the whole body) once it validates. `{run.id}` and `{run.number}` in the URL are filled in. It only reaches public addresses, unless the instance allows the host (`ExternalInputs:Poll:AllowedHosts`). |
 
   `link` shows a link on the step while it waits, taken from one of its regular inputs:
 
@@ -180,8 +179,7 @@ export const deployBeta = step({
   The first value that validates against the model answers; it arrives in the handler like any other
   input, and the attempt records it with its source. Only a listed source may answer or decline.
   Declining fails the step without running it. A newer run reaching the same step replaces the older
-  waiting one, and there is no time limit. External inputs need no producer and no mapper entry, and
-  failure handlers can't have them. Keep them for answers only something outside the run can give; a
+  waiting one, and there is no time limit. External inputs need no producer and no mapper entry. Keep them for answers only something outside the run can give; a
   manual "deploy to prod?" step defeats a pipeline that should flow on its own.
 - The image needs a shell only if the handler runs shell commands (`ctx.sh`); `ctx.exec` works on
   distroless images.
@@ -200,7 +198,7 @@ export const deployBeta = step({
   attempt's Job is created and recorded on the attempt (`pl step attempts`, the attempt panel); a
   digest that isn't `sha256:<64 hex>` fails the attempt before it starts. A new image is run data, so
   it doesn't bump the step's version; rollbacks and reruns run in the image their input names. A
-  matrix step's cells share the image; a failure handler can't use `fromInput`. A private registry
+  matrix step's cells share the image. A private registry
   needs [pull credentials](#image-pull-credentials).
 - **`retries: n`** is an idempotency claim: a failed attempt is retried automatically, as a new
   attempt in a fresh pod, until the step has failed 1 + n times in a row. Cancelled and obsolete
@@ -243,7 +241,7 @@ export const buildCli = implement(
     matrix: {
       axes: { os: ["linux", "windows", "macos"], arch: ["x64", "arm64"] },
       exclude: [{ os: "windows", arch: "arm64" }],
-      failure: cascadeFailure(), // default keepRunning()
+      failure: cascadeFailure(), // optional
       maxParallel: 2,            // optional
     },
   }),
@@ -263,7 +261,7 @@ export const buildCli = implement(
 - **Every cell gets the step's input**; the handler reads its cell from `ctx.cell`, typed from the
   axes' values. `ctx.cell` exists only on a matrix step.
 - **`failure`** says what a failed cell does to the others:
-  - `keepRunning()` (the default): every cell runs to the end.
+  - unset (the default): every cell runs to the end.
   - `cascadeFailure()`: once a cell has failed its last allowed attempt (its `retries` used up), the
     step's cells still running or waiting are cancelled, each with the reason
     `cancelled: <label> failed`.
@@ -293,7 +291,6 @@ export const buildCli = implement(
   `Record<string, string>`). A matrix step can be read only through `cells(…)`, never as one output or
   by a field, and a `cells(…)` input reads only a matrix step. A matrix step inside a `when` can't be
   read by `cells(…)`, since it may be skipped.
-- Failure handlers can't be matrix steps.
 - Tests run a cell with `testHandler(buildCli, input, { cell: { os: "linux", arch: "x64" } })`, and
   `pl dev run build-cli` runs every cell in turn, or one with `--cell os=linux,arch=x64`.
 
@@ -306,12 +303,12 @@ a step only one pipeline needs stays a custom step there.
 | Step | Image | Input → output | Config |
 |---|---|---|---|
 | `steps.gitHubSource` | `alpine:3.22` | `{ repo: "owner/name", sha }` (plain schema: **needs a mapper**) → `Source` | `token?: Secret` (private repos; raises the rate limit), `apiUrl?` (GitHub Enterprise) |
-| `steps.imageBuild` | `ghcr.io/osscontainertools/kaniko:v1.29.3-debug` (the maintained kaniko fork), pinned by digest | `{ source: Source }` → `BuiltImage`, or `PushedImage` with `push` | `repository`, `context?` (dir in the source with the `Dockerfile`), `push?`, `contentTag?` (with `push`), `registryMap?` (base-image pull-through caches; none by default), `cacheRepo?` (layer cache: unchanged layers are reused; default `<repository>/cache` with `push`, none for a tarball, `false` = off), `stallTimeoutSeconds?` (default 300, 0 = off), `retries?`, `registryAuth?` (`{ username, password: Secret }`, or a config reference whose password is a `secretRef` named in `secrets`), `insecureRegistry?`, `secrets?`, `enabled?` (false skips the step), `buildArgs?` (kaniko `--build-arg`s), `versionArg?` (a build arg set to the run's version) |
-| `steps.helmDeployOverSsh` | `alpine:3.22` | `{ source: Source, image: BuiltImage }` (per `images`; `PushedImage` with `fromRegistry`) → `HelmRelease` | `host` (`user@host`), `hostKey` (the host's public key, or `false`), `sshKey`, `release`, `namespace`, `chart` (dir in the source), `values?`, `set?`, `images?` (`{}`: the chart alone), `fromRegistry?`, `imageRefs?`, `deployments?`, `rolloutTimeoutSeconds?`, `dependencies?`, `helmWait?`, `atomic?`, `healthUrl?`, `link?` (the public URL the step links to after the deploy); or the target form: `target` (an ssh `deployTarget()` value, with `host` and `hostKey`; its optional `url` is where step pods reach the release, for the health check and `HelmRelease.url`, and its optional `link` the public URL the step links to), `sshKey`, `chart`, `inlineValues?`, `secrets?` (what `secretRef`s in `inlineValues` name), `images?` (`PushedImage`), `imageRefs?` (`optional(PushedImage)`), `deployments?`, `rolloutTimeoutSeconds?`, `atomic?` (`helm --atomic`), `healthPath?` |
+| `steps.imageBuild` | `ghcr.io/osscontainertools/kaniko:v1.29.3-debug` (the maintained kaniko fork), pinned by digest | `{ source: Source }` → `BuiltImage`, or `PushedImage` with `push` | `repository`, `context?` (dir in the source with the `Dockerfile`), `push?`, `contentTag?` (with `push`), `registryMap?` (base-image pull-through caches; none by default), `cacheRepo?` (layer cache: unchanged layers are reused; default `<repository>/cache` with `push`, none for a tarball, `false` = off), `stallTimeoutSeconds?` (default 300, 0 = off), `retries?`, `registryAuth?` (`{ username, password: Secret }`, or a config reference whose password is a `secretRef` named in `secrets`), `insecureRegistry?`, `secrets?`, `enabled?` (false skips the step), `versionArg?` (a build arg set to the run's version) |
+| `steps.helmDeployOverSsh` | `alpine:3.22` | `{ source: Source, image: BuiltImage }` (per `images`; `PushedImage` with `fromRegistry`) → `HelmRelease` | `host` (`user@host`), `hostKey` (the host's public key, or `false`), `sshKey`, `release`, `namespace`, `chart` (dir in the source), `values?`, `set?`, `images?` (`{}`: the chart alone), `fromRegistry?`, `deployments?`, `rolloutTimeoutSeconds?`, `dependencies?`, `helmWait?`, `atomic?`, `healthUrl?`; or the target form: `target` (an ssh `deployTarget()` value, with `host` and `hostKey`; its optional `url` is where step pods reach the release, for the health check and `HelmRelease.url`, and its optional `link` the public URL the step links to), `sshKey`, `chart`, `inlineValues?`, `secrets?` (what `secretRef`s in `inlineValues` name), `images?` (`PushedImage`), `imageRefs?` (`optional(PushedImage)`), `rolloutTimeoutSeconds?`, `atomic?` (`helm --atomic`), `healthPath?` |
 | `steps.helmDeployInCluster` | `alpine/helm:4.3.2` | `{ source: Source, image: PushedImage }` (per `images`; `imageRefs` are `optional(PushedImage)`) → `HelmRelease` | `target` (an inCluster `helmTarget()` value; its optional `link` is the public URL the step links to), `chart`, `inlineValues?`, `secrets?`, `images?`, `imageRefs?`, `rolloutTimeoutSeconds?`, `atomic?` (`helm --rollback-on-failure`: a failed upgrade is rolled back), `healthPath?`; declares `clusterAccess` |
 | `steps.composeDeploy` | `alpine:3.22` | `{ image: PushedImage }` → `HelmRelease` (`release` = the service, `namespace` = `compose`) | `target` (a compose `deployTarget()` value), `token` (the secret the target's `token` names), `timeoutSeconds?` |
-| `steps.mirrorToRepo` | `debian:trixie-slim` | `{ snapshot: Snapshot }`, plus `source: Source` with `rules` → `MirroredCommit { repository, commit }` | `repository` (`owner/name` on GitHub), `deployKey: Secret` (a deploy key with write access), `author: { name, email }`, `hostKey?` (default GitHub's published ed25519 key), `base?` (a branch of the repository whose files go under the snapshot's), `rules?` (a gitleaks TOML in the source tree), `canaries?` (rule id → a sample line that must trip it; needs `rules`) |
-| `steps.staticSite` | kaniko (`image`), `alpine/helm:4.3.2` (deploys, previews), `node:24-trixie-slim` (`pages`) | `{ site: Site }` → `PushedImage`; `{ image: PushedImage }` → `HelmRelease`; previews also read `CiInput`; `pages`: `{ site: Site }` → `PagesDeployment` | `name` (step name prefix), `repository?` (needed by `image`), `registryMap?`, `registryAuth?`, `secrets?`, `wasm?`, `spa?`, `dir?`; then `deploy({ name, target, sshKey?, ingress?, healthPath?, env?, … })`, `preview({ kubeconfig, namespace, domain, tlsSecret?, className?, annotations?, release? })` and `pages({ name, accountId, project, apiToken, link?, branch?, env? })` |
+| `steps.mirrorToRepo` | `debian:trixie-slim` | `{ snapshot: Snapshot }`, plus `source: Source` with `rules` → `MirroredCommit { repository, commit }` | `repository` (`owner/name` on GitHub), `deployKey: Secret` (a deploy key with write access), `author: { name, email }`, `base?` (a branch of the repository whose files go under the snapshot's), `rules?` (a gitleaks TOML in the source tree), `canaries?` (rule id → a sample line that must trip it; needs `rules`) |
+| `steps.staticSite` | kaniko (`image`), `alpine/helm:4.3.2` (deploys, previews), `node:24-trixie-slim` (`pages`) | `{ site: Site }` → `PushedImage`; `{ image: PushedImage }` → `HelmRelease`; previews also read `CiInput`; `pages`: `{ site: Site }` → `PagesDeployment` | `name` (step name prefix), `repository?` (needed by `image`), `registryMap?`, `wasm?`; then `deploy({ name, target, sshKey?, healthPath?, … })`, `preview({ kubeconfig, namespace, domain, tlsSecret?, className?, annotations?, release? })` and `pages({ name, accountId, project, apiToken, link?, branch? })` |
 
 All take `name`, `description` and `timeoutSeconds?`. Fields that don't change the step's inputs or
 output take a config reference instead of a literal (`repository: PUBLISH.server.repository`); `push`,
@@ -334,10 +331,8 @@ config are reserved.
   recipe (the pinned kaniko image and its flags), and the build is skipped when the registry already
   has that tag; the output's `cached` is then `true`. A new SDK that changes the recipe rebuilds each
   such image once.
-  **`buildArgs`** passes the Dockerfile's `ARG`s (kaniko `--build-arg`), as literals or a config
-  reference; with `contentTag` they join the hashed recipe. **`versionArg`** names one more build arg
-  that gets the run's version stamp, so the image can report the version it was deployed as
-  (`versionArg: "VERSION"` with `ARG VERSION` in the Dockerfile). It changes every run, so it can't go
+  **`versionArg`** names a build arg that gets the run's version stamp, so the image can report
+  the version it was deployed as (`versionArg: "VERSION"` with `ARG VERSION` in the Dockerfile). It changes every run, so it can't go
   with `contentTag`:
 
   ```ts
@@ -468,19 +463,17 @@ config are reserved.
   ```
 
 - **`steps.staticSite`** serves a directory of static files. The pipeline produces the files as a
-  `Site` (`{ root }`, a directory reference holding `index.html`; `dir` picks a subdirectory, e.g.
-  `site` when the root is a source tree) and the SDK brings the rest: `site.image` (`<name>-image`)
+  `Site` (`{ root }`, a directory reference holding `index.html`) and the SDK brings the rest: `site.image` (`<name>-image`)
   builds an image of the Caddy binary (pinned by digest) on `scratch`, running as 65532 on port 8080,
   with a generated Caddyfile (no admin API, precompressed `br`/`gzip` files, `X-Content-Type-Options`,
   `Referrer-Policy`, `Cross-Origin-Opener-Policy`, a CSP and `Cache-Control: no-cache`, so browsers and
   CDNs revalidate every file and a deploy shows on the next load; `wasm: true` adds `'wasm-unsafe-eval'` to
-  `script-src`, `spa: true` answers unknown paths with `/index.html`), and pushes it like
+  `script-src`), and pushes it like
   `imageBuild` with `push`. `site.deploy(…)` installs the bundled chart (a Deployment, a Service, a
-  NetworkPolicy that admits traefik and step pods, and an Ingress when `ingress.host` is set) on a
+  NetworkPolicy that admits traefik and step pods, on a
   `helmTarget()` target, pinned by digest: without `sshKey` it is an inCluster deploy, with one an ssh
   deploy, so each `select` case calls it with its narrowed target. The target's `set` applies; its
-  `values` files can't (the chart is not in your source). `ingress` takes a config reference to a
-  `siteIngress()` value: `host`, `tlsSecret?`, `className?`, `annotations?`.
+  `values` files can't (the chart is not in your source).
   `site.preview(…)` returns `{ deploy, remove }` for `checks()`: `deploy` (`<name>-preview`,
   `reuse: false`) installs release `<release>-<pull>` in `namespace` with the kubeconfig secret
   (written to a file, never on a command line), serves it at `pr-<pull>.<domain>` (TLS with
@@ -490,7 +483,7 @@ config are reserved.
   (so no `repository`):
   it uploads the site with wrangler as the production deploy of `project` (created on the first deploy,
   with `main` as its production branch), writes the same headers as the Caddyfile into `_headers`,
-  leaves out the precompressed copies (Pages compresses on its own) and, unless `spa`, adds a `404.html`
+  leaves out the precompressed copies (Pages compresses on its own) and adds a `404.html`
   so an unknown path is a 404 rather than `index.html`. A site with its own `_headers` is refused.
   `apiToken` is a secret holding a Cloudflare API token with Account → Cloudflare Pages → Edit; the step
   checks the project's `pages.dev` URL answers and links `link` (the custom domain, attached to the
@@ -504,7 +497,7 @@ config are reserved.
   ```ts
   export const WEB = config("web", "Where the site is pushed and deployed.", z.object({
     repository: z.string(),
-    beta: helmTarget({ release: "web" }, { ingress: siteIngress().optional() }),
+    beta: helmTarget({ release: "web" }),
     preview: z.object({ namespace: z.string(), domain: z.string(), tlsSecret: z.string().optional() }),
   }));
   export const site = steps.staticSite({ name: "web", repository: WEB.repository, wasm: true });
@@ -513,8 +506,8 @@ config are reserved.
   .stage(buildWeb)
   .stage(site.image)
   .select(WEB.beta, {
-    ssh: (p, beta) => p.stage(site.deploy({ name: "deploy-web-beta", target: beta, sshKey: SSH_PRIVATE_KEY, ingress: beta.ingress })),
-    inCluster: (p, beta) => p.stage(site.deploy({ name: "deploy-web-beta", target: beta, ingress: beta.ingress })),
+    ssh: (p, beta) => p.stage(site.deploy({ name: "deploy-web-beta", target: beta, sshKey: SSH_PRIVATE_KEY })),
+    inCluster: (p, beta) => p.stage(site.deploy({ name: "deploy-web-beta", target: beta })),
   })
 
   // ci: a preview per pull request, removed when it closes
@@ -533,7 +526,7 @@ config are reserved.
   .stage(site.pages({ name: "publish-web", accountId: WEB.pages.accountId, project: WEB.pages.project,
     apiToken: CLOUDFLARE_API_TOKEN, link: WEB.pages.link }))
   ```
-- **Helpers for custom handlers:** `httpHealthCheck(ctx, url, { attempts?, delaySeconds?, headers? })`;
+- **Helpers for custom handlers:** `httpHealthCheck(ctx, url, { attempts?, delaySeconds? })`;
   `serviceUrl(release)` (`http://<release>.<namespace>.svc.cluster.local` from a `HelmRelease`);
   `checkSpa(ctx, url)` (the page references an `/assets/*.js` bundle served as JavaScript; returns
   `{ html, bundle }`); `sshSession(ctx, { host, key, hostKey })` (`run`, `text`, `copy`, `shell` over SSH,
@@ -624,8 +617,7 @@ export default pipeline({ name: "my-app", description: "…", input: M.DeployReq
   .onPush(e => ({ repo: e.repository.full_name, sha: e.after }))
   .stage([source, from => ({ repo: from.input.repo, sha: from.input.sha })])
   .stage(build, test)
-  .when({ deployTo: "beta" }, p => p.stage(deployBeta))
-  .onFailure(notify, { steps: [deployBeta] });
+  .when({ deployTo: "beta" }, p => p.stage(deployBeta));
 ```
 
 `name` becomes the pipeline's name in `pl` and the UI.
@@ -656,7 +648,7 @@ definition.
 ### Image pull credentials
 
 `imagePull` maps registry hosts to credentials from the pipeline's secrets, for every step image
-pulled from that host, fixed or `fromInput`, and for failure handlers:
+pulled from that host, fixed or `fromInput`:
 
 ```ts
 const REGISTRY_TOKEN = secret("REGISTRY_TOKEN", "Pull token for ghcr.io");
@@ -762,77 +754,11 @@ error). Exactly one case runs, picked by the run's pinned config snapshot.
 Pushes come from the binding (webhook or deploy poll), see
 [Binding & Reconcile](binding-and-reconcile.md#how-changes-are-noticed).
 
-**Poll.** `.onPoll(config, value => input)` GETs a URL on an interval, extracts a value by dot-path,
-and starts a run when it changes:
-
-```ts
-export const GITHUB_TOKEN = secret("GITHUB_TOKEN", "Read token for the commits API.");
-
-.onPoll({ name: "upstream", url: "https://api.github.com/repos/o/r/commits/main",
-          secrets: [GITHUB_TOKEN], headers: { Authorization: "Bearer $SECRET:GITHUB_TOKEN" },
-          valuePath: "sha", intervalSeconds: 300 },
-        value => ({ sha: value }))
-```
-
-- `name` defaults to `"poll"` and must be unique per pipeline.
-- Header values may reference `$SECRET:NAME`; the name must be in the poll's own `secrets`
-  (type-checked).
-- The URL must answer with JSON (at most 1 MB) from a public address: the service runs the GET
-  itself, so private, loopback, link-local and CGNAT addresses are refused, and redirects are not
-  followed (a 3xx is a failed poll).
-- The last value is persisted, so a change during a restart still triggers. A new trigger or a
-  changed URL only records the first value.
-
-**Webhook.** `.onWebhook(config, event => input | null)` starts a run from an HTTP delivery to
-`<public base>/api/hooks/<pipeline id>/<name>`, authenticated by a declared secret:
-
-```ts
-export const RELEASE_HOOK = secret("RELEASE_HOOK", "HMAC key of the GitHub release webhook.");
-
-.onWebhook({ name: "release", verify: githubSignature(RELEASE_HOOK) },
-           ({ headers, body }) => headers["x-github-event"] === "release"
-             ? { sha: (body as { release: { target_commitish: string } }).release.target_commitish }
-             : null)
-```
-
-- `verify` is `hmacSha256({ secret, header, prefix? })`, `githubSignature(secret)` (HMAC in
-  `X-Hub-Signature-256: sha256=…`) or `bearer(secret)` (`Authorization: Bearer …`). A bad signature
-  is a 401; nothing is mapped.
-- The event is `{ headers, body }`: header names lower-cased, without `authorization`, cookies and
-  the signature header; the body as parsed JSON, or the raw text. Return `null` to ignore a delivery.
-- The service answers `202` at once and maps in the background (a `map-trigger` Job), so senders with
-  short timeouts (GitHub: 10 s) are fine. Runs started this way are automatic: they are de-duplicated
-  like push and poll runs.
-- At most 8 deliveries are mapped at once; beyond that the answer is `429` and the sender retries.
-  A GitHub redelivery (same `X-GitHub-Delivery`) is accepted and ignored. A rotated secret is picked
-  up within a minute.
-- `name` is unique among the pipeline's triggers. Point the sender at the URL above and give it the
-  secret's value (`pl secret set`). The path needs the instance's public ingress.
-
 **Manual.** `pl trigger <pipeline> --field k=v` or the UI's trigger form (generated from the input
 model). Input is validated before anything starts; invalid input is a 400, never a half-run.
 
 Trigger mappers are code: each automatic event runs a short `map-trigger` Job on the compiled
 binary, and the service re-validates the result.
-
-### Failure handlers
-
-```ts
-export const notify = implement(
-  step({ name: "notify", description: "Posts the failure to a webhook.", image: "alpine:3.22", input: { failure: FailureContext }, secrets: [WEBHOOK_URL] }),
-  async ({ failure }, ctx) => { await ctx.http.expectOk(ctx.secrets.WEBHOOK_URL, { method: "POST" }); },
-);
-// …
-  .onFailure(notify, { steps: [deployBeta] })   // omit `steps` for any step
-```
-
-When a run fails, the service runs each handler whose scope contains a failed step, once per
-failure, in the handler's image with its declared secrets. It is best-effort and untracked: not an
-attempt of the run, never retried, invisible in the API/UI (its log is kept in storage under
-`runs/<p>/<run>/_failure/`). `FailureContext` carries `pipeline {id, name}`, `run {id, number,
-address, versionStamp, trigger, url}`, `version {number, commit}`, `input`, `reason` and
-`failedSteps[] {step, attempt, address, reason, logUrl}` (only steps in the handler's scope). Links
-use the instance's `Links:BaseUrl`.
 
 ## Checks that reject a pipeline
 
@@ -849,21 +775,21 @@ reconcile (`pl dev validate`). A pipeline that fails any check never becomes a v
 | Mapper key the step doesn't declare | reconcile |
 | Logic on refs (`===`, `+`, templates, calls; truthiness, `!`, `??`, `\|\|`, ternaries) | TS / describe source analysis |
 | `when` on an unknown or non-literal field, or an invalid value | TS, reconcile |
-| Undeclared secret; poll `$SECRET:` header not in the poll's `secrets` | TS, reconcile |
+| Undeclared secret | TS, reconcile |
 | Duplicate step name; reserved name | TS, describe, reconcile |
 | Two schemas under one model name | describe |
 | Config entry name not `^[a-z][a-zA-Z0-9]*$`; two schemas or descriptions under one entry name | describe, reconcile |
 | A step uses a config entry the pipeline doesn't declare | TS, reconcile |
 | A step receives a config entry with a `secretRef` but doesn't declare that secret (a library step only the secrets of the parts it references, in its `select` case); a `secretRef` to an undeclared secret | describe, reconcile |
-| A matrix with no or more than 4 axes, an axis or value outside its pattern, a repeated value, an exclude naming an unknown axis or value, more than 64 cells or none, `maxParallel` below 1; a matrix failure handler; external inputs on a matrix step | reconcile |
+| A matrix with no or more than 4 axes, an axis or value outside its pattern, a repeated value, an exclude naming an unknown axis or value, more than 64 cells or none, `maxParallel` below 1; external inputs on a matrix step | reconcile |
 | A matrix step read other than whole through a `cells` input; a `cells` input of a plain step, or of a matrix step inside a `when`; select cases disagreeing on whether a step is a matrix step | reconcile |
 | An input key starting with `$` (reserved) | describe |
 | A preflight on a step without an external input | TS, describe, reconcile |
 | A staged step without an implementation | describe |
 | A matrix exclude naming an unknown axis or value | TS, describe, reconcile |
-| A matrix with 0 or more than 4 axes, a bad axis name or value, a repeated value, no cells or more than 64, an unknown failure strategy, `maxParallel` below 1; a matrix failure handler | describe, reconcile |
+| A matrix with 0 or more than 4 axes, a bad axis name or value, a repeated value, no cells or more than 64, an unknown failure strategy, `maxParallel` below 1 | describe, reconcile |
 | A matrix step read other than whole through `cells(…)`, or `cells(…)` reading anything but a matrix step | TS, describe, reconcile |
-| `fromInput(key)` naming an input that isn't a required `PushedImage`-shaped model (optional, `cells`, external, plain schema, a tarball for TS), or no input at all; `fromInput` on a failure handler | TS, describe, reconcile |
+| `fromInput(key)` naming an input that isn't a required `PushedImage`-shaped model (optional, `cells`, external, plain schema, a tarball for TS), or no input at all | TS, describe, reconcile |
 | An `imagePull` host that isn't `host` or `host:port` in lower case; a credential secret that isn't a pipeline secret | describe, reconcile |
 | No `main` in `package.json`, or a `main` whose file is missing | build |
 | Output nothing consumes | reconcile **warning** only (fine for gate steps like `test`) |

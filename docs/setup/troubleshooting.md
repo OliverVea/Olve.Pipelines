@@ -121,13 +121,6 @@ active version; required fields without defaults must be given (e.g. a 40-charac
 A step only receives the secrets it declares. A secret used by a step but missing from its
 `secrets: [...]` is a compile and reconcile error.
 
-## A failure handler didn't run
-
-Failure handlers are best-effort and untracked: they don't appear in the API or UI. Their input and
-log are in storage under `runs/<pipelineId>/<run>/_failure/`. A handler only runs for failures of
-steps in its scope (`onFailure(handler, { steps })`), and is skipped (with a log line in the
-service) when its `FailureContext` model is from an older SDK than the service's.
-
 ## A request returns 401
 
 Everything except the docs, `/download` and the install scripts needs a session: `pl login` (or the

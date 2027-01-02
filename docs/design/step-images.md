@@ -78,9 +78,6 @@ one of the two is present.
 - `ManifestWriter.cs:231` and `ManifestVersioning.StepContentHash` (`ManifestVersioning.cs:87`) write
   `image` when it is set and `imageFrom` only when it is set. An existing manifest therefore writes
   and hashes exactly as before: no step version bumps when the server with this change deploys.
-- Readers of `Image` that stay on fixed images: the failure-handler Job reads `dispatch.Handler.Image`
-  (`Kubernetes/Harness/HarnessJobFactory.cs:67`). Handlers can't use `imageFrom` (§4), so that line
-  only needs a null guard for the compiler.
 
 ## 4. Validation
 
@@ -96,7 +93,6 @@ Both the SDK's describe (`describe/step.ts:46-47`) and `ManifestValidator.CheckS
 | `step-image-from-external` | `imageFrom` names an external input | `step 'test': imageFrom 'build' is an external input; the image must be known when the Job is created` |
 | `step-image-from-unknown` | the key is not in `inputTypes` | `step 'test': imageFrom 'build' is not one of its inputs` |
 | `step-image-from-type` | the input is not a required, non-`cells` model input whose output view has required string `repository`, `tag` and `digest` | `step 'test': imageFrom 'build' must be a required PushedImage input` |
-| `step-image-from-handler` | on a failure handler | `failure handler 'notify': imageFrom is not allowed on a failure handler` |
 
 - **External before unknown.** External inputs are not in `inputTypes`: describe filters them out
   before building the types (`describe/step.ts:49-52`), and the descriptor carries them separately.
@@ -109,8 +105,6 @@ Both the SDK's describe (`describe/step.ts:46-47`) and `ManifestValidator.CheckS
   the digest when the Job is created (§6).
 - **Matrix steps may use `imageFrom`**: every cell runs in the same image. An image per cell is out
   of scope.
-- **Failure handlers can't**: they get a `FailureContext`, not step outputs. Describe already refuses
-  matrix and rollback on handlers (`describe/step.ts:73-74,94-95`); this is one more such rule.
 
 ## 5. Versioning and step identity
 
@@ -186,10 +180,9 @@ export default pipeline({
 - The manifest gets a root field `imagePull: { "<host>": { username: string | { secret }, password: { secret } } }`.
   The name is still to settle (§14).
 - Checked when the pipeline is built, like other secret references: describe and the validator
-  refuse a secret that isn't declared (`image-pull-secret-undeclared`, beside `poll-secret-undeclared`
-  in `Pipelines/Manifests/ManifestIssue.cs:107`) and a host that isn't a registry host
+  refuse a secret that isn't declared (`image-pull-secret-undeclared`) and a host that isn't a registry host
   (`image-pull-host-invalid`), each with a `ManifestIssueTests` row.
-- It applies to every step image, fixed or `imageFrom`, and to failure-handler Jobs.
+- It applies to every step image, fixed or `imageFrom`.
 
 ### 7.2 The pull Secret
 

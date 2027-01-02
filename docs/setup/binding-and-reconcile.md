@@ -173,8 +173,7 @@ and **Workflows: Read and write** too when pull requests change `.github/workflo
 token: `workflow`). Without it, `pl binding status`
 shows a warning saying so.
 
-Either way, a branch-head change fires the pipeline's **`onPush`** trigger. `onPoll` triggers are
-separate: they are declared in `pipeline.ts` and poll their own URL.
+Either way, a branch-head change fires the pipeline's **`onPush`** trigger.
 
 ## The reconcile cycle
 

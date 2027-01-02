@@ -1,0 +1,137 @@
+using Olve.Pipelines.Pipelines.Runs;
+using Olve.Pipelines.UnitTests.Manifests;
+using Olve.Results.TUnit;
+using static Olve.Pipelines.Pipelines.Runs.AttemptStatus;
+using static Olve.Pipelines.UnitTests.Scheduling.SchedulerScenario;
+
+namespace Olve.Pipelines.UnitTests.Scheduling;
+
+/// <summary>Pausing a run: its current stage finishes, later stages wait until it is unpaused.</summary>
+public class PauseTests
+{
+    [Test]
+    public async Task PausedRun_FinishesItsStage_DoesNotPromote_UntilUnpaused()
+    {
+        var s = new SchedulerScenario();
+        var run = s.Start(Input(deployTo: "beta"));
+        s.Succeed(run, "checkout");
+
+        await Assert.That(s.D.Pauses.Pause(run.Id, "oliver")).Succeeded();
+        await Assert.That(s.Active(run)).IsEquivalentTo(["build", "test"]);
+        s.Succeed(run, "build");
+        s.Succeed(run, "test");
+
+        var paused = s.Get(run);
+        await Assert.That(paused.Status).IsEqualTo(RunStatus.Running);
+        await Assert.That(paused.Pause).IsNotNull();
+        await Assert.That(paused.Pause!.By).IsEqualTo("oliver");
+        await Assert.That(s.Latest(run, "deploy-beta")).IsNull();
+        await Assert.That(s.D.Views.Summarize(paused).PausedAt).IsEqualTo(paused.Pause.At);
+
+        s.D.Scheduler.Advance(run.Id);
+        await Assert.That(s.Latest(run, "deploy-beta")).IsNull();
+
+        await Assert.That(s.D.Pauses.Unpause(run.Id)).Succeeded();
+        await Assert.That(s.Get(run).Pause).IsNull();
+        await Assert.That(s.Active(run)).IsEquivalentTo(["deploy-beta"]);
+        s.Succeed(run, "deploy-beta");
+        s.Succeed(run, "summary");
+        await Assert.That(s.Get(run).Status).IsEqualTo(RunStatus.Succeeded);
+    }
+
+    [Test]
+    public async Task PausedRun_InItsLastStage_Succeeds()
+    {
+        var s = new SchedulerScenario();
+        var run = s.Start(Input(deployTo: "beta"));
+        s.SucceedThroughDeployBeta(run);
+        await Assert.That(s.Active(run)).IsEquivalentTo(["summary"]);
+
+        await Assert.That(s.D.Pauses.Pause(run.Id)).Succeeded();
+        s.Succeed(run, "summary");
+
+        var done = s.Get(run);
+        await Assert.That(done.Status).IsEqualTo(RunStatus.Succeeded);
+        await Assert.That(done.Pause).IsNull();
+    }
+
+    [Test]
+    public async Task PausedRun_StillRetriesAndFailsInItsStage()
+    {
+        var s = new SchedulerScenario(Mutated(root => ManifestFixture.Step(root, "build")["retries"] = 1));
+        var run = s.Start(Input());
+        s.Succeed(run, "checkout");
+        await Assert.That(s.D.Pauses.Pause(run.Id)).Succeeded();
+
+        s.Fail(run, "build");
+        await Assert.That(s.All(run, "build").Count).IsEqualTo(2);
+        s.Succeed(run, "test");
+        s.Fail(run, "build");
+
+        var failed = s.Get(run);
+        await Assert.That(failed.Status).IsEqualTo(RunStatus.Failed);
+        await Assert.That(failed.Pause).IsNull();
+    }
+
+    [Test]
+    public async Task PausedRun_HeldAtTheBarrier_IsSupersededOnceANewerRunStartsItsNextStage()
+    {
+        var s = new SchedulerScenario();
+        var older = s.Start(Input());
+        s.Succeed(older, "checkout");
+        await Assert.That(s.D.Pauses.Pause(older.Id)).Succeeded();
+        s.Succeed(older, "build");
+        s.Succeed(older, "test");
+
+        var newer = s.Start(Input(sha: OtherSha));
+        s.Succeed(newer, "checkout");
+        s.Succeed(newer, "build");
+        await Assert.That(s.Get(older).Status).IsEqualTo(RunStatus.Running);
+        s.Succeed(newer, "test");
+
+        var superseded = s.Get(older);
+        await Assert.That(superseded.Status).IsEqualTo(RunStatus.Superseded);
+        await Assert.That(superseded.SupersededBy).IsEqualTo(newer.Id);
+        await Assert.That(superseded.Pause).IsNull();
+        await Assert.That(s.Latest(older, "deploy-beta")).IsNull();
+        await Assert.That(s.Active(newer)).IsEquivalentTo(["deploy-beta"]);
+    }
+
+    [Test]
+    public async Task PausedRun_WhoseScheduledStepLosesLatestWins_IsSuperseded()
+    {
+        var s = new SchedulerScenario();
+        var older = s.Start(Input());
+        s.Succeed(older, "checkout");
+        s.MarkInProgress(older, "test");
+        await Assert.That(s.D.Pauses.Pause(older.Id)).Succeeded();
+
+        var newer = s.Start(Input(sha: OtherSha));
+        s.Succeed(newer, "checkout");
+        await Assert.That(s.Latest(older, "build")!.Status).IsTypeOf<Obsolete>();
+
+        s.Succeed(older, "test");
+        var superseded = s.Get(older);
+        await Assert.That(superseded.Status).IsEqualTo(RunStatus.Superseded);
+        await Assert.That(superseded.SupersededBy).IsEqualTo(newer.Id);
+        await Assert.That(superseded.Pause).IsNull();
+    }
+
+    [Test]
+    public async Task PauseAndUnpause_AreIdempotent_AndAPauseSurvivesAPersistenceRoundTrip()
+    {
+        var s = new SchedulerScenario();
+        var run = s.Start(Input());
+        var first = TestRunDomain.Pick(s.D.Pauses.Pause(run.Id));
+        s.Clock.Advance(TimeSpan.FromMinutes(1));
+        await Assert.That(TestRunDomain.Pick(s.D.Pauses.Pause(run.Id)).Pause).IsEqualTo(first.Pause);
+
+        var json = System.Text.Json.JsonSerializer.Serialize(new Olve.Pipelines.Shared.Persistence.RunDocument(s.Get(run), []),
+            Olve.Pipelines.Shared.Persistence.RunPersistenceJsonContext.Default.RunDocument);
+        var loaded = System.Text.Json.JsonSerializer.Deserialize(json, Olve.Pipelines.Shared.Persistence.RunPersistenceJsonContext.Default.RunDocument)!;
+        await Assert.That(loaded.Run.Pause).IsEqualTo(first.Pause);
+
+        await Assert.That(s.D.Pauses.Unpause(run.Id)).Succeeded();
+        await Assert.That(TestRunDomain.Pick(s.D.Pauses.Unpause(run.Id)).Pause).IsNull();
+    }
+}

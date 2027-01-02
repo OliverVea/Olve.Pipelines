@@ -91,6 +91,8 @@ pl trigger <pipeline> [--input <json|@file|@->] [--field k=v ...]   # prints <pi
 pl run list <pipeline> [--limit <n>] [--offset <n>] [--all]   # newest first, 20 a page; --page <n> --page-size <n> still work (offset = page × size)
 pl run get <pipeline>#<run>
 pl run cancel <pipeline>#<run>
+pl run pause <pipeline>#<run>                          # its current stage finishes; no later stage starts until unpaused
+pl run unpause <pipeline>#<run>
 pl run rerun <pipeline>#<run>
 pl run continue <pipeline>#<run> [--field k=v ...] [--input <json|@file|@->]
 pl run critical-path <pipeline> [--from <run> | --since-version <v>] [--to <run>] [--step <name>] [--all]   # where the time goes
@@ -141,7 +143,7 @@ pl input decline <pipeline>#<run>/<step> [--comment <text>]
 # live change events (GET /api/events) until Ctrl+C
 pl watch [<pipeline>] [--json]
 
-# block until something happens (re-checks on live events; rides out the server restarting or a 5xx); exit 0 ok, 1 failed, 4 the run is held at a blocked step, 3 a step waits for a person's input, 124 --timeout
+# block until something happens (re-checks on live events; rides out the server restarting or a 5xx); exit 0 ok, 1 failed, 4 the run is held at a blocked step or paused at a barrier, 3 a step waits for a person's input, 124 --timeout
 pl wait run <pipeline>#<run>[/<step>[@<attempt>]] [--until finished|started|held] [--timeout 45m]   # a step wait follows its latest attempt, also a rerun in an ended run
 pl wait push <pipeline> <sha> [--until started|finished]   # the run the push trigger started for <sha> (a prefix); prints its address: addr=$(pl wait push p <sha>)
 pl wait reconcile <pipeline> <sha>                         # the binding applied that config commit

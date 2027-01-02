@@ -325,6 +325,29 @@ describe('run get and list', () => {
     expect(result.stdout).toContain('21-21 of 41 run(s) · next: --offset 21');
   });
 
+  test('pause and unpause post to the run; list notes a paused run', async () => {
+    const pausedAt = '2026-10-28T10:05:00Z';
+    const { fetch, requests } = fakeFetch((req) => {
+      if (onPath(req, '/api/pipelines')) return { body: slice([alpha]) };
+      if (req.path.endsWith('/runs/15/pause')) return { body: run({ pausedAt }) };
+      if (req.path.endsWith('/runs/15/unpause')) return { body: run() };
+      return {
+        body: { items: [run({ pausedAt })], offset: 0, limit: 20, totalCount: 1 },
+      };
+    });
+    const paused = await pl(['run', 'pause', 'alpha#15'], { fetch });
+    expect(paused.code).toBe(0);
+    expect(requests.at(-1)!.method).toBe('POST');
+    expect(paused.stdout).toBe(
+      'alpha#15  paused: its current stage finishes; unpause with `pl run unpause alpha#15`\n',
+    );
+    const unpaused = await pl(['run', 'unpause', 'alpha#15'], { fetch });
+    expect(requests.at(-1)!.path).toBe(`/api/pipelines/${ID}/runs/15/unpause`);
+    expect(unpaused.stdout).toBe('alpha#15  Running\n');
+    const list = await pl(['run', 'list', 'alpha'], { fetch });
+    expect(list.stdout).toContain('paused');
+  });
+
   test('continue sends only the changed fields, typed by the pinned version', async () => {
     const { fetch, requests } = fakeFetch((req) => {
       if (onPath(req, '/api/pipelines')) return { body: slice([alpha]) };

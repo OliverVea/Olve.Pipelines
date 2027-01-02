@@ -45,6 +45,27 @@ const isTerminal = (status: RunStatus) => TERMINAL.includes(status);
 const needsPerson = (step: Pick<RunStep, 'status' | 'waitingFor'>) =>
   step.status === 'waiting' && (!step.waitingFor || step.waitingFor.includes('person'));
 
+/**
+ * Paused and stopped at its barrier: nothing runs, nothing failed, and a stage is still pending. Without the last two it
+ * may only be between an attempt finishing and the run moving on.
+ */
+const stoppedByPause = (run: Run) => {
+  if (!run.pausedAt || isTerminal(run.status)) return false;
+  const steps = run.stages.flatMap((s) => s.steps);
+  return (
+    steps.some((s) => s.status === 'pending') &&
+    !steps.some(
+      (s) =>
+        ACTIVE.includes(s.status) ||
+        ['waiting', 'failed', 'cancelled', 'obsolete'].includes(s.status),
+    )
+  );
+};
+
+/** Why a Running run stopped for an operator: held at a blocked step, or paused. */
+const heldNote = (run: Run) =>
+  run.heldAt ? `held at ${run.heldAt}` : stoppedByPause(run) ? 'paused' : undefined;
+
 /** The run `cursor` points at, following `supersededBy` when `follow`: the newer run contains the commit. */
 async function getRunFollowing(
   ctx: CommandContext,
@@ -101,7 +122,8 @@ export function runFinished(label: string, run: Run): WaitCheck {
   if (isTerminal(run.status)) return runFinishedSummary(label, run);
   const waiting = run.stages.flatMap((s) => s.steps).find(needsPerson);
   if (waiting) return needsInput(`${address}/${waiting.name}  waiting for input`);
-  if (run.heldAt) return held(`${address}  held at ${run.heldAt}`);
+  const note = heldNote(run);
+  if (note) return held(`${address}  ${note}`);
   return runFinishedSummary(label, run);
 }
 
@@ -111,7 +133,7 @@ function runState(label: string, run: Run, until: string): WaitCheck {
     case 'started':
       return done(`${address}  ${run.status}`, true);
     case 'held':
-      if (run.heldAt) return done(`${address}  held at ${run.heldAt}`, true);
+      if (heldNote(run)) return done(`${address}  ${heldNote(run)}`, true);
       if (isTerminal(run.status))
         return done(`${address}  ${run.status} (never held)`, false);
       return pending(`${address}: ${run.status}, not held`);
@@ -156,8 +178,9 @@ function stepState(
         ? done(`${line} (never held)`, false)
         : (runEnded() ?? pending(`${name}: ${view.status}`));
   if (settled) return done(line, PASSED.includes(view.status));
-  if (run.heldAt && !isTerminal(run.status) && !ACTIVE.includes(view.status))
-    return held(`${name}  held at ${run.heldAt}`);
+  const note = heldNote(run);
+  if (note && !isTerminal(run.status) && !ACTIVE.includes(view.status))
+    return held(`${name}  ${note}`);
   return runEnded() ?? pending(`${name}: ${view.status}`);
 }
 

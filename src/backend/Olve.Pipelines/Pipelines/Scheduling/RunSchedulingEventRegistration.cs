@@ -50,6 +50,20 @@ public class RunSchedulingHandler(
         }
     }
 
+    /// <summary>An attempt was added: older paused runs it overtakes are superseded now, not when they are unpaused.</summary>
+    public void HandleAttemptAdded(Attempt attempt)
+    {
+        try
+        {
+            scheduler.AdvancePausedBefore(attempt.PipelineId, attempt.RunNumber);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Could not advance the paused runs of pipeline '{PipelineId}' before run #{RunNumber} after step '{StepName}' was added; the run sweep retries them within a minute",
+                attempt.PipelineId, attempt.RunNumber, attempt.StepName);
+        }
+    }
+
     /// <summary>A step was blocked/unblocked: unblocking resumes runs held at it.</summary>
     public void HandleBlockedStepsChanged(Id<Pipeline> pipelineId)
     {
@@ -65,7 +79,7 @@ public class RunSchedulingHandler(
     }
 }
 
-/// <summary>Scheduler subscriptions (one line each): run creation, attempt completion, blocked-step changes.</summary>
+/// <summary>Scheduler subscriptions (one line each): run creation, attempt completion and creation, blocked-step changes.</summary>
 public class RunSchedulingEventRegistration(
     RunEvents runEvents,
     AttemptEvents attemptEvents,
@@ -76,6 +90,7 @@ public class RunSchedulingEventRegistration(
     {
         runEvents.OnAdded.Subscribe(e => { if (e.Entity.Status is RunStatus.Running) Handler().HandleRunAdded(e.Entity); });
         attemptEvents.OnUpdated.Subscribe(e => { if (e.Before.Status.IsActive() && e.After.Status.IsTerminal()) Handler().HandleAttemptFinished(e.After); });
+        attemptEvents.OnAdded.Subscribe(e => Handler().HandleAttemptAdded(e.Entity));
         blocked.OnSet.Subscribe(id => Handler().HandleBlockedStepsChanged(id));
         blocked.OnRemoved.Subscribe(id => Handler().HandleBlockedStepsChanged(id));
 

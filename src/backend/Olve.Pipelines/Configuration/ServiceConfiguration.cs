@@ -218,6 +218,7 @@ public static class ServiceConfiguration
         services.AddTransient<SwitchService>();
         services.AddTransient<RunContinuationService>();
         services.AddTransient<RunCancellationService>();
+        services.AddTransient<RunPauseService>();
         services.AddTransient<ExternalInputService>();
         services.AddSingleton<CallbackKeyStore>();
         services.AddSingleton<CallbackInputUrls>();

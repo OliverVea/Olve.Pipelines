@@ -93,6 +93,35 @@ public sealed class CancelRunHandler(RunService runs, RunCancellationService can
     }
 }
 
+/// <summary>Pauses a deploying run: its current stage finishes, no later stage starts until it is unpaused.</summary>
+[OperationHandler]
+public sealed class PauseRunHandler(RunService runs, RunPauseService pauses, RunViewService views, IStateDurability durability, IHttpContextAccessor http) : Contract.IRunsPauseHandler
+{
+    public async Task<Contract.RunsPauseResponse> HandleAsync(Contract.RunsPauseRequest request, CancellationToken cancellationToken)
+    {
+        var id = PipelineViews.PipelineId(request.PipelineId);
+        var actor = SecretViews.Actor(http.HttpContext?.User);
+        var paused = RunViews.Find(runs, id, request.Number).Bind(run => pauses.Pause(run.Id, actor)).Bind(run => views.Get(id, run.Number));
+        return (await durability.SavedAsync(paused, cancellationToken)).TryPickProblems(out var problems, out var detail)
+            ? RunViews.Fail<Contract.RunsPauseResponse>(problems, p => new Contract.RunsPauseResponse.NotFound(p), p => new Contract.RunsPauseResponse.Conflict(p), p => new Contract.RunsPauseResponse.BadRequest(p), p => new Contract.RunsPauseResponse.ServiceUnavailable(p))
+            : new Contract.RunsPauseResponse.Ok(RunViews.ToApi(detail));
+    }
+}
+
+/// <summary>Lifts a run's pause: it carries on from the stage where it stopped.</summary>
+[OperationHandler]
+public sealed class UnpauseRunHandler(RunService runs, RunPauseService pauses, RunViewService views, IStateDurability durability) : Contract.IRunsUnpauseHandler
+{
+    public async Task<Contract.RunsUnpauseResponse> HandleAsync(Contract.RunsUnpauseRequest request, CancellationToken cancellationToken)
+    {
+        var id = PipelineViews.PipelineId(request.PipelineId);
+        var unpaused = RunViews.Find(runs, id, request.Number).Bind(run => pauses.Unpause(run.Id)).Bind(run => views.Get(id, run.Number));
+        return (await durability.SavedAsync(unpaused, cancellationToken)).TryPickProblems(out var problems, out var detail)
+            ? RunViews.Fail<Contract.RunsUnpauseResponse>(problems, p => new Contract.RunsUnpauseResponse.NotFound(p), p => new Contract.RunsUnpauseResponse.Conflict(p), p => new Contract.RunsUnpauseResponse.BadRequest(p), p => new Contract.RunsUnpauseResponse.ServiceUnavailable(p))
+            : new Contract.RunsUnpauseResponse.Ok(RunViews.ToApi(detail));
+    }
+}
+
 /// <summary>A new run with the same input on the active version, linked via rerunOf.</summary>
 [OperationHandler]
 public sealed class RerunRunHandler(RunService runs, RunInputService inputs, RunViewService views, IStateDurability durability, IHttpContextAccessor http) : Contract.IRunsRerunHandler
@@ -196,6 +225,7 @@ public static class RunViews
             ConfigSnapshot = r.ConfigSnapshot,
             PushSha = r.PushSha,
             Rollback = Rollbacks.RollbackViews.ToApi(r.Rollback),
+            PausedAt = r.PausedAt,
             VersionId = d.VersionId.Value.Value,
             CommitSha = d.CommitSha,
             Input = JsonFields.ToDictionary(d.Input),

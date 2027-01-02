@@ -5,8 +5,10 @@ import {
   runsCriticalPath,
   runsGet,
   runsList,
+  runsPause,
   runsRerun,
   runsStart,
+  runsUnpause,
   type CriticalPathLead,
   type Run,
   type RunChanges,
@@ -61,6 +63,7 @@ function origin(d: Run): string {
 export function note(r: RunSummary): string {
   const notes: string[] = [];
   if (r.heldAt) notes.push(`held at ${r.heldAt}`);
+  if (r.pausedAt && r.status === 'Running') notes.push('paused');
   if (r.supersededByNumber) notes.push(`superseded by #${r.supersededByNumber}`);
   if (r.rerunOfNumber) notes.push(`rerun of #${r.rerunOfNumber}`);
   return notes.join('; ');
@@ -294,6 +297,43 @@ export const runCommands: Command[] = [
       const { id, label, address } = await resolveRun(ctx.api, ctx.args.operand(0)!);
       const run = await call(
         runsCancel({ client: ctx.api, path: { pipelineId: id, number: address.run } }),
+      );
+      ctx.out.emit(run, () =>
+        ctx.out.line(`${formatAddress(label, run.number)}  ${run.status}`),
+      );
+    },
+  },
+  {
+    noun: 'run',
+    verb: 'pause',
+    operands: 1,
+    summary: 'Pause a run: its current stage finishes, no later one starts',
+    args: '<pipeline>#<run>',
+    async run(ctx) {
+      const { id, label, address } = await resolveRun(ctx.api, ctx.args.operand(0)!);
+      const run = await call(
+        runsPause({ client: ctx.api, path: { pipelineId: id, number: address.run } }),
+      );
+      const at = formatAddress(label, run.number);
+      ctx.out.emit(run, () =>
+        ctx.out.line(
+          run.pausedAt
+            ? `${at}  paused: its current stage finishes; unpause with \`pl run unpause ${at}\``
+            : `${at}  ${run.status}`,
+        ),
+      );
+    },
+  },
+  {
+    noun: 'run',
+    verb: 'unpause',
+    operands: 1,
+    summary: 'Unpause a run: it carries on where it stopped',
+    args: '<pipeline>#<run>',
+    async run(ctx) {
+      const { id, label, address } = await resolveRun(ctx.api, ctx.args.operand(0)!);
+      const run = await call(
+        runsUnpause({ client: ctx.api, path: { pipelineId: id, number: address.run } }),
       );
       ctx.out.emit(run, () =>
         ctx.out.line(`${formatAddress(label, run.number)}  ${run.status}`),

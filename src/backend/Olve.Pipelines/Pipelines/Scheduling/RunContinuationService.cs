@@ -119,6 +119,8 @@ public class RunContinuationService(
             return new ConflictProblem("Run #{0} is a rollback run; run the rollback again with `pl rollback <pipeline> --until-stage <stage> --build <build>`.", run.Number);
         if (run.Status is RunStatus.Superseded)
             return new ConflictProblem("Run #{0} was superseded by a newer run and cannot be continued.", run.Number);
+        if (run.Pause is not null)
+            return new ConflictProblem("Run #{0} is paused; unpause it first.", run.Number);
         if (availability.EnsureEnabled(run.PipelineId).TryPickProblems(out var disabled))
             return disabled;
         if (RequireActiveVersion(run) is { } versionProblem)

@@ -23,7 +23,8 @@ public record RunSummary(
     int? RerunOfNumber,
     int? ConfigSnapshot = null,
     string? PushSha = null,
-    Rollbacks.RollbackInfo? Rollback = null);
+    Rollbacks.RollbackInfo? Rollback = null,
+    DateTimeOffset? PausedAt = null);
 
 /// <summary>
 /// One run in full: its input, pinned version, links, and the stage layout of the

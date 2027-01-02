@@ -164,6 +164,7 @@ export const health = (overrides: Partial<PipelineHealth> = {}): PipelineHealth 
   expiringSecrets: [],
   blockedSteps: [],
   heldRuns: [],
+  pausedRuns: [],
   pending: null,
   ...overrides,
 });

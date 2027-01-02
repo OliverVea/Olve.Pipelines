@@ -7,6 +7,8 @@ import {
   runsChanges,
   runsCriticalPath,
   runsGet,
+  runsPause,
+  runsUnpause,
   runStepsCancel,
   runStepsRerun,
   type Attempt,
@@ -69,6 +71,16 @@ import {
   stepOf,
 } from '../model/matrix.js';
 import { LiveController } from '../api/events.js';
+import {
+  canPause,
+  canUnpause,
+  isExecuting,
+  pauseConfirm,
+  pauseStages,
+  shownStatus,
+  stageName,
+  unpauseConfirm,
+} from '../model/pause.js';
 
 type AttemptStatusFields = {
   type?: AttemptState;
@@ -487,6 +499,15 @@ export class RunView extends LitElement {
       }
     }
     const running = r.status === 'Running';
+    const executing = [...states.values()].some((s) => isExecuting(s.status));
+    const pause = pauseStages(r, d.stages ?? []);
+    if (pause?.next && (running || r.status === 'Failed'))
+      for (const s of d.stages?.find((x) => x.index === pause.next!.index)?.steps ?? []) {
+        const st = states.get(s.name ?? '');
+        if (st && (st.status === 'pending' || st.status === 'not-run'))
+          states.set(s.name ?? '', { ...st, status: 'paused' });
+      }
+    const status = shownStatus(r, executing);
     const sheet = !!m && !!this._step;
     const errors = this._actionErrors.length
       ? html`<div class="errors" role="alert">
@@ -501,10 +522,11 @@ export class RunView extends LitElement {
               >${this._pipelineName || 'Pipeline'}</a
             ><span class="sep">/</span>Run #${r.number}
           </h2>
-          <span class="st t-${toneOf(r.status)}"
-            ><span class="dot"></span>${statusLabel(r.status)}</span
+          <span class="st t-${toneOf(status)}"
+            ><span class="dot"></span>${statusLabel(status)}</span
           >
           <span class="dur muted">${formatDuration(r.createdAt, r.finishedAt)}</span>
+          ${r.pausedAt && status !== 'paused' ? html`<span class="pill paused">paused</span>` : nothing}
           ${this._renderLinks(r)}
           <span class="spacer"></span>
           ${
@@ -517,6 +539,34 @@ export class RunView extends LitElement {
                   Cancel run
                 </button>`
               : nothing
+          }
+          ${
+            canUnpause(r)
+              ? html`<button
+                  class="btn primary small"
+                  ?disabled=${this._busy}
+                  @click=${() =>
+                    this._pause(
+                      false,
+                      unpauseConfirm(
+                        r,
+                        pause?.at ?? null,
+                        pause?.next ?? null,
+                        executing,
+                      ),
+                    )}
+                >
+                  Unpause
+                </button>`
+              : canPause(r, executing)
+                ? html`<button
+                    class="btn small"
+                    ?disabled=${this._busy}
+                    @click=${() => this._pause(true, this._pauseText(d.stages ?? []))}
+                  >
+                    Pause
+                  </button>`
+                : nothing
           }
           <a
             class="btn small"
@@ -545,7 +595,8 @@ export class RunView extends LitElement {
               </p>`
             : nothing
         }
-        ${this._renderWaiting(states, m)} ${sheet ? nothing : errors}
+        ${this._renderPauseNote(r, pause, executing)} ${this._renderWaiting(states, m)}
+        ${sheet ? nothing : errors}
       </section>
 
       <run-changes
@@ -577,7 +628,16 @@ export class RunView extends LitElement {
         }
       </section>
 
-      ${sheet ? this._renderSheet(m, states.get(this._step), errors) : nothing}
+      ${
+        sheet
+          ? this._renderSheet(
+              m,
+              this._sheetState(states.get(this._step), r, pause, executing),
+              errors,
+              unpauseConfirm(r, pause?.at ?? null, pause?.next ?? null, executing),
+            )
+          : nothing
+      }
     `;
   }
 
@@ -615,7 +675,59 @@ export class RunView extends LitElement {
       r.heldAt && r.status === 'Running'
         ? html`<span class="links muted">held at <b>${r.heldAt}</b></span>`
         : nothing,
+      r.pausedAt
+        ? html`<span class="links muted"
+            >paused <relative-time .value=${r.pausedAt}></relative-time> ${
+              r.pausedByRollback != null
+                ? html`by rollback run ${link(r.pausedByRollback)}`
+                : r.pausedBy
+                  ? html`by <b>${r.pausedBy}</b>`
+                  : nothing
+            }</span
+          >`
+        : nothing,
     ];
+  }
+
+  /** Where the run paused and the stage it won't promote to, while that still matters. */
+  private _renderPauseNote(
+    r: Run,
+    pause: ReturnType<typeof pauseStages>,
+    executing: boolean,
+  ) {
+    if (!pause?.next || !(r.status === 'Running' || r.status === 'Failed'))
+      return nothing;
+    const at = stageName(pause.at);
+    const next = stageName(pause.next);
+    const by =
+      r.pausedByRollback != null
+        ? html`by rollback run
+            <a href=${runPath(this.pipelineId, r.pausedByRollback)} @click=${navClick}
+              >#${r.pausedByRollback}</a
+            > `
+        : nothing;
+    if (r.status === 'Failed')
+      return html`<p class="note">
+        Paused ${by}in <b>${at}</b>. A rerun resumes the run still paused: it won't
+        promote to <b>${next}</b> until it is unpaused.
+      </p>`;
+    return executing
+      ? html`<p class="note">
+          Paused ${by}in <b>${at}</b>: its steps finish, but the run won't promote to
+          <b>${next}</b> until it is unpaused.
+        </p>`
+      : html`<p class="note">
+          Paused ${by}after <b>${at}</b>: ${at} is done, and the run won't promote to
+          <b>${next}</b> until it is unpaused.
+        </p>`;
+  }
+
+  private _pauseText(stages: NonNullable<Run['stages']>) {
+    const at = [...stages]
+      .reverse()
+      .find((s) => (s.steps ?? []).some((x) => isExecuting(x.status)));
+    const next = at ? (stages.find((s) => s.index === at.index + 1) ?? null) : null;
+    return pauseConfirm(Number(this.run), at ?? null, next);
   }
 
   private _togglePanel(panel: 'trigger' | 'input') {
@@ -763,7 +875,27 @@ export class RunView extends LitElement {
     </div>`;
   }
 
-  private _renderSheet(m: Manifest, st: StepState | undefined, errors: unknown) {
+  /** A paused step's sheet says why it waits. */
+  private _sheetState(
+    st: StepState | undefined,
+    r: Run,
+    pause: ReturnType<typeof pauseStages>,
+    executing: boolean,
+  ): StepState | undefined {
+    if (st?.status !== 'paused' || !pause) return st;
+    const where = `${executing ? 'in' : 'after'} ${stageName(pause.at)}`;
+    return {
+      ...st,
+      reason: `Run #${r.number} is paused ${where}. Unpause it to start this step.`,
+    };
+  }
+
+  private _renderSheet(
+    m: Manifest,
+    st: StepState | undefined,
+    errors: unknown,
+    unpauseText: string,
+  ) {
     const step = stepsByName(m).get(stepOf(this._step));
     const attempts = this._stepAttempts(this._step);
     const a = this._selectedAttempt();
@@ -782,6 +914,17 @@ export class RunView extends LitElement {
         this._selectStep(e.detail.step)}
     >
       <span slot="actions" style="display:contents">
+        ${
+          st?.status === 'paused'
+            ? html`<button
+                class="btn primary small"
+                ?disabled=${this._busy}
+                @click=${() => this._pause(false, unpauseText)}
+              >
+                Unpause run #${this.run}
+              </button>`
+            : nothing
+        }
         ${
           a
             ? html`<a
@@ -960,6 +1103,14 @@ export class RunView extends LitElement {
     } finally {
       this._busy = false;
     }
+  }
+
+  private _pause(pause: boolean, text: string) {
+    return this._act(async () => {
+      if (!confirm(text)) return;
+      await (pause ? runsPause : runsUnpause)({ client: api, path: this._path });
+      await this._load();
+    });
   }
 
   private _cancel = () =>

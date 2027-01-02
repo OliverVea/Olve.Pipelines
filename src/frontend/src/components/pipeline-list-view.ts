@@ -6,6 +6,7 @@ import {
   bindingsCreate,
   pipelinesDelete,
   pipelinesList,
+  runsGet,
   type ActiveAttempt,
   type Pipeline,
   type PipelineStepSummary,
@@ -29,6 +30,7 @@ import { expiryText } from '../model/secrets.js';
 import { disabledTitle, shortDay } from '../model/availability.js';
 import { pullTags } from '../model/ci.js';
 import { toActivation } from '../model/versions.js';
+import { heldBeforeSteps } from '../model/pause.js';
 import { LiveController } from '../api/events.js';
 import { favorites, onFavoritesChanged } from '../model/favorites.js';
 import './favorite-star.js';
@@ -284,6 +286,10 @@ export class PipelineListView extends LitElement {
         background: color-mix(in srgb, var(--tone) 55%, transparent);
         border-color: transparent;
       }
+      .cube.paused {
+        background: color-mix(in srgb, var(--tone) 22%, transparent);
+        border-style: dashed;
+      }
       .cube.blocked {
         outline: 1.5px solid var(--color-warning);
         outline-offset: 1px;
@@ -371,6 +377,8 @@ export class PipelineListView extends LitElement {
 
   @state() declare private _pipelines: Pipeline[];
   @state() declare private _waiting: ActiveAttempt[];
+  /** Per pipeline id: the steps a paused run won't start yet. */
+  @state() declare private _pausedBefore: Map<string, Map<string, number[]>>;
   @state() declare private _loading: boolean;
   @state() declare private _error: string | null;
   @state() declare private _loaded: boolean;
@@ -383,6 +391,7 @@ export class PipelineListView extends LitElement {
     super();
     this._pipelines = [];
     this._waiting = [];
+    this._pausedBefore = new Map();
     this._loading = true;
     this._error = null;
     this._loaded = false;
@@ -424,6 +433,7 @@ export class PipelineListView extends LitElement {
         (a.name ?? '').localeCompare(b.name ?? ''),
       );
       this._waiting = waiting ?? [];
+      void this._loadPaused(this._pipelines);
       this._loaded = true;
       this._error = null;
     } catch (e) {
@@ -432,6 +442,24 @@ export class PipelineListView extends LitElement {
     } finally {
       if (!silent) this._loading = false;
     }
+  }
+
+  private async _loadPaused(pipelines: Pipeline[]) {
+    const entries = await Promise.all(
+      pipelines
+        .filter((p) => p.health?.pausedRuns?.length)
+        .map(async (p): Promise<[string, Map<string, number[]>]> => {
+          const runs = await Promise.all(
+            (p.health?.pausedRuns ?? []).map((r) =>
+              runsGet({ client: api, path: { pipelineId: p.id ?? '', number: r.number } })
+                .then((x) => x.data ?? null)
+                .catch(() => null),
+            ),
+          );
+          return [p.id ?? '', heldBeforeSteps(runs.filter((x) => x !== null))];
+        }),
+    );
+    this._pausedBefore = new Map(entries);
   }
 
   render() {
@@ -571,11 +599,14 @@ export class PipelineListView extends LitElement {
       (p.health?.heldRuns ?? []).map((r) => r.heldAt).filter((x): x is string => !!x),
     );
     const blocked = new Set(p.health?.blockedSteps ?? []);
+    const paused = this._pausedBefore.get(p.id ?? '') ?? new Map<string, number[]>();
     return html`<div class="cubes">
       ${(p.stages ?? []).map(
         (s) =>
           html`<div class="col">
-            ${(s.steps ?? []).map((st) => this._cube(p.id ?? '', st, held, blocked))}
+            ${(s.steps ?? []).map((st) =>
+              this._cube(p.id ?? '', st, held, blocked, paused),
+            )}
           </div>`,
       )}
     </div>`;
@@ -586,15 +617,21 @@ export class PipelineListView extends LitElement {
     step: PipelineStepSummary,
     held: Set<string>,
     blocked: Set<string>,
+    paused: Map<string, number[]>,
   ) {
     const name = step.name ?? '';
-    const status = held.has(name) ? 'held' : (step.status ?? '');
+    const waiting = held.has(name) || paused.has(name);
+    const status = held.has(name)
+      ? 'held'
+      : paused.has(name)
+        ? 'paused'
+        : (step.status ?? '');
     const label = status ? statusLabel(status) : 'never run';
     const tip = [
       name,
       label,
-      step.runNumber && !held.has(name) ? `#${step.runNumber}` : '',
-      step.at && !held.has(name) ? formatRelative(new Date(step.at)) : '',
+      step.runNumber && !waiting ? `#${step.runNumber}` : '',
+      step.at && !waiting ? formatRelative(new Date(step.at)) : '',
       blocked.has(name) ? 'blocked' : '',
     ]
       .filter(Boolean)
@@ -698,6 +735,11 @@ export class PipelineListView extends LitElement {
       }
       ${tags.running ? html`<span class="tag run">${tags.running}</span>` : nothing}
       ${held.length ? html`<span class="tag warn">${held.length} held</span>` : nothing}
+      ${
+        h.pausedRuns?.length
+          ? html`<span class="tag warn">${h.pausedRuns.length} paused</span>`
+          : nothing
+      }
       ${
         blocked.length
           ? html`<span class="tag warn">${blocked.length} blocked</span>`

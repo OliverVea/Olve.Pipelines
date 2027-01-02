@@ -107,7 +107,9 @@ shows the latest attempt whatever its status; output and files use the latest su
   next stage meanwhile. A paused run held at a blocked step needs both lifted. A
   [rollback](rollback.md) pauses every run that started its cut stage or a later one, held or not.
   `pl run get` and `pl run list` note `paused`; `pl wait` exits 4 once a paused run has stopped at
-  the barrier.
+  the barrier. The web UI shows who
+  paused a run, reads its status `paused` once nothing of it runs, and has Pause and Unpause on the
+  run page and in the run list.
 - **Rerun run** creates a new run with the same input on the version a run started now would use,
   linked via `rerunOf`. The input is re-validated against that version; the new run pins the current
   config snapshot. *Trigger again* does the same from the trigger form, where the input can change

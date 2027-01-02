@@ -348,6 +348,19 @@ export const stageGraphStyles = css`
     font-size: 0.72rem;
     color: var(--color-warning);
   }
+  .tile.paused,
+  .chip.paused {
+    border-style: dashed;
+    border-left-style: solid;
+  }
+  .chip.pause-held {
+    outline: 1.5px dashed var(--color-warning);
+    outline-offset: 1px;
+  }
+  .chip.paused .dot {
+    background: transparent;
+    border-style: dashed;
+  }
   .icon {
     display: inline-flex;
     visibility: hidden;

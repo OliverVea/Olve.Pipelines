@@ -4,9 +4,10 @@ import { navigate } from '../router.js';
 
 /**
  * Status vocabulary of the views: the contract's run, step and pipeline statuses, plus the
- * views' own `blocked` and `draining`. A status the contract adds needs a tone here to compile.
+ * views' own `blocked`, `draining` and `paused`. A status the contract adds needs a tone here to compile.
  */
-export type Status = RunStatus | RunStepStatus | PipelineStatus | 'blocked' | 'draining';
+export type Status =
+  RunStatus | RunStepStatus | PipelineStatus | 'blocked' | 'draining' | 'paused';
 type MaybeStatus = Status | '' | null | undefined;
 
 export type Tone = 'ok' | 'fail' | 'run' | 'ask' | 'wait' | 'skip' | 'idle' | 'off';
@@ -25,6 +26,7 @@ const TONES: Record<Lowercase<Status>, Tone> = {
   held: 'wait',
   blocked: 'wait',
   draining: 'wait',
+  paused: 'wait',
   skipped: 'skip',
   cancelled: 'off',
   obsolete: 'off',
@@ -294,6 +296,12 @@ export const sharedStyles = css`
     color: var(--color-text-muted);
     background: var(--color-surface);
     white-space: nowrap;
+  }
+  .pill.paused {
+    color: var(--color-warning);
+    border-color: color-mix(in srgb, var(--color-warning) 50%, transparent);
+    background: color-mix(in srgb, var(--color-warning) 10%, transparent);
+    font-weight: 600;
   }
 
   /* Status: a dot plus a word. Tone drives colour; shape distinguishes the

@@ -194,29 +194,40 @@ export const clusterCommands: Command[] = [
   {
     noun: 'bootstrap',
     usesApi: false,
-    options: [
-      'bucket',
-      'chart',
-      'image-pull-policy',
-      'image-repository',
-      'image-tag',
-      'namespace',
-      'release',
-      'version',
-    ],
-    flags: ['allow-prod'],
     aliases: { n: 'namespace' },
-    summary: 'Cold-install the controller + private Garage store (idempotent)',
-    detail: `pl bootstrap -n <namespace> [options]   Cold-install the controller + private Garage store
-  -n, --namespace <ns>     Target namespace (required)
-  --release <name>         Helm release name (default: olve-pipelines)
-  --bucket <name>          Storage bucket name (default: olve-pipelines)
-  --version <release>      Release whose published chart to install, e.g. 2026.11.17.296 (default: this pl's)
-  --chart <path>           Install a local chart directory instead (a checkout's src/deploy/helm)
-  --image-tag <tag>        Controller image tag (default: the chart's release; latest for a checkout)
-  --image-repository <r>   Controller image repository (default: chart value)
-  --image-pull-policy <p>  Controller image pull policy, e.g. Never (default: chart value)
-  --allow-prod             Permit installing into the prod namespace 'apps'`,
+    summary: 'Install the controller and a private Garage store (idempotent)',
+    usage:
+      '--namespace <ns> [--release <name>] [--bucket <name>] [--version <release> | --chart <path>] [--image-tag <tag>] [--image-repository <repo>] [--image-pull-policy <policy>] [--allow-prod]',
+    options: {
+      namespace: { value: 'ns', help: 'Target namespace', required: true },
+      release: { value: 'name', help: 'Helm release name', default: DEFAULT_RELEASE },
+      bucket: { value: 'name', help: 'Storage bucket name', default: DEFAULT_BUCKET },
+      version: {
+        value: 'release',
+        help: 'Release whose published chart to install',
+        default: "this pl's",
+      },
+      chart: {
+        value: 'path',
+        help: 'Install a local chart directory instead (src/deploy/helm)',
+      },
+      'image-tag': {
+        value: 'tag',
+        help: 'Controller image tag',
+        default: "the chart's",
+      },
+      'image-repository': {
+        value: 'repo',
+        help: 'Controller image repository',
+        default: "the chart's",
+      },
+      'image-pull-policy': {
+        value: 'policy',
+        help: 'Controller image pull policy, e.g. Never',
+        default: "the chart's",
+      },
+      'allow-prod': { help: `Allow the prod namespace '${PROD_NAMESPACE}'` },
+    },
     async run(ctx) {
       const ns = targetNamespace(ctx, 'bootstrap into');
       const release = ctx.args.optionOr('release', DEFAULT_RELEASE);
@@ -274,16 +285,16 @@ export const clusterCommands: Command[] = [
   {
     noun: 'teardown',
     usesApi: false,
-    options: ['namespace', 'release'],
-    flags: ['allow-prod', 'purge-data'],
     aliases: { n: 'namespace' },
-    summary: 'Remove an installation (release + storage creds; its data retained)',
-    detail: `pl teardown -n <namespace> [options]   Remove an installation
-  -n, --namespace <ns>   Target namespace (required)
-  --release <name>       Helm release name (default: olve-pipelines)
-  --purge-data           Also delete its data (full wipe): the storage data PVCs, the
-                         pipelines' Secrets (olve-pipeline-<id>, their secret values) and
-                         the server's step, build and CI Jobs with their URL Secrets`,
+    summary: 'Remove an installation; its data stays unless --purge-data',
+    options: {
+      namespace: { value: 'ns', help: 'Target namespace', required: true },
+      release: { value: 'name', help: 'Helm release name', default: DEFAULT_RELEASE },
+      'purge-data': {
+        help: "Also delete its data: storage, pipeline secrets, the server's Jobs",
+      },
+      'allow-prod': { help: `Allow the prod namespace '${PROD_NAMESPACE}'` },
+    },
     async run(ctx) {
       const ns = targetNamespace(ctx, 'tear down');
       const release = ctx.args.optionOr('release', DEFAULT_RELEASE);

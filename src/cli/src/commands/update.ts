@@ -34,15 +34,8 @@ async function downloadOptional(
 
 export const updateCommand: Command = {
   noun: 'update',
-  summary:
-    "Replace this pl and the olve beside it with the profile's server build (what /install.sh installs)",
-  detail: `pl update [--olve-only]
-
-  Downloads the pl the server was built with (GET /download/<asset>) and replaces this binary
-  with it, so pl matches the server's contract; then does the same for olve (the shared sign-in)
-  in the same directory, so olve never lags. --olve-only replaces olve alone (what \`olve update\`
-  runs). From source (bun run) there is nothing to replace.`,
-  flags: ['olve-only'],
+  summary: "Replace this pl and the olve beside it with the instance's build",
+  options: { 'olve-only': { help: 'Replace only olve (what olve update runs)' } },
   async run(ctx) {
     if (VERSION === 'dev')
       throw new CliError('This pl runs from source: there is no binary to replace.');

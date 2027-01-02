@@ -1,21 +1,19 @@
 import { readAll, type Slice } from '@olve/client';
 import type { Args } from './args';
 import { CliError } from './errors';
+import type { Option } from './registry';
 
 /** The page size `--all` and whole-list reads ask for: the server's maximum. */
 export const ALL_PAGE = 500;
 
 export const MAX_INT = 2_147_483_647;
 
-/** The options and flag of a paged list command. */
-export const PAGING_OPTIONS = ['limit', 'offset'] as const;
-export const PAGING_FLAGS = ['all'] as const;
-
-/** The help lines of the paging options; `size` is the list's default page size. */
-export const pagingHelp = (noun: string, size: number) =>
-  `  --limit <n>    ${noun} per page (default ${size}, at most 500)
-  --offset <n>   Skip the first n (default 0); the footer names the next page's --offset
-  --all          Every one: reads all pages, each once`;
+/** The flags and options of a paged list command; `size` is the list's default page size. */
+export const pagingOptions = (noun: string, size: number): Record<string, Option> => ({
+  limit: { value: 'n', help: `${noun} per page, at most 500`, default: String(size) },
+  offset: { value: 'n', help: 'Skip the first n', default: '0' },
+  all: { help: 'Read every page' },
+});
 
 /** An integer option from `min` to `max`, or undefined when it is not given. */
 export function intOption(

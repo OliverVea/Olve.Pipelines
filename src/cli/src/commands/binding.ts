@@ -79,21 +79,23 @@ export const bindingCommands: Command[] = [
     noun: 'binding',
     verb: 'create',
     operands: 1,
-    options: ['branch', 'credentials-secret', 'path'],
-    summary: 'Create a pipeline bound to a repo (GitOps)',
-    detail: `pl binding create <repo> [options]
-
-  Creates a pipeline already bound to a git repo. The reconcile loop then builds the
-  pipeline in the repo's binding path (.pipelines by default) into a version
-  and activates it. <repo> is the GitHub "owner/name" slug.
-
-  --branch <name>              Branch to track (default: main)
-  --path <dir>                 Pipeline directory in the repo (default: .pipelines)
-  --credentials-secret <key>   Key in the pipeline's k8s secret holding the GitHub token
-                               (omit for a public repo)
-
-  Example:
-    pl binding create OliverVea/Olve.Pipelines --credentials-secret GITHUB_TOKEN`,
+    summary: 'Create a pipeline bound to a GitHub repo (GitOps)',
+    args: '<owner/repo>',
+    options: {
+      branch: { value: 'name', help: 'Branch to track', default: 'main' },
+      path: {
+        value: 'dir',
+        help: 'Pipeline directory in the repo',
+        default: '.pipelines',
+      },
+      'credentials-secret': {
+        value: 'key',
+        help: "The pipeline's secret holding a GitHub token (none for a public repo)",
+      },
+    },
+    examples: [
+      'pl binding create OliverVea/Olve.Pipelines --credentials-secret GITHUB_TOKEN',
+    ],
     async run(ctx) {
       const binding = await call(
         bindingsCreate({
@@ -113,8 +115,8 @@ export const bindingCommands: Command[] = [
     noun: 'binding',
     verb: 'get',
     operands: 1,
-    summary: "Get a pipeline's GitOps binding",
-    detail: 'pl binding get <pipeline>',
+    summary: "Show a pipeline's GitOps binding",
+    args: '<pipeline>',
     async run(ctx) {
       const { id } = await resolvePipeline(ctx.api, ctx.args.operand(0)!);
       const binding = await call(
@@ -128,7 +130,7 @@ export const bindingCommands: Command[] = [
     verb: 'status',
     operands: 1,
     summary: "Show the binding's reconcile status and the resulting version",
-    detail: 'pl binding status <pipeline>',
+    args: '<pipeline>',
     async run(ctx) {
       const { id } = await resolvePipeline(ctx.api, ctx.args.operand(0)!);
       const status = await call(
@@ -141,11 +143,8 @@ export const bindingCommands: Command[] = [
     noun: 'binding',
     verb: 'set-credentials',
     operands: 1,
-    summary: "Set or clear the binding's credentials secret key",
-    detail: `pl binding set-credentials <pipeline> [secretName]
-
-  Names the key in the pipeline's secrets that holds the GitHub token used to read the
-  repo (authenticated rate limit). Omit <secretName> to clear it.`,
+    summary: "Set or clear the secret holding the binding's GitHub token",
+    args: '<pipeline> [<secret>]',
     async run(ctx) {
       const { id } = await resolvePipeline(ctx.api, ctx.args.operand(0)!);
       const binding = await call(
@@ -163,11 +162,7 @@ export const bindingCommands: Command[] = [
     verb: 'set-branch',
     operands: 2,
     summary: 'Move the binding to another branch of the same repo',
-    detail: `pl binding set-branch <pipeline> <branch>
-
-  Keeps the pipeline's runs, versions and secrets. The next poll reconciles if the branch's
-  newest config commit differs, and fires the push trigger if its head differs from the
-  last push.`,
+    args: '<pipeline> <branch>',
     async run(ctx) {
       const { id } = await resolvePipeline(ctx.api, ctx.args.operand(0)!);
       const binding = await call(
@@ -185,11 +180,7 @@ export const bindingCommands: Command[] = [
     verb: 'set-polling',
     operands: 2,
     summary: "Turn the binding's polling of GitHub on or off",
-    detail: `pl binding set-polling <pipeline> on|off
-
-  Off, the binding stops polling GitHub for config commits and branch heads: it syncs only
-  on \`pl binding reconcile\` or its webhook. For a pipeline driven from outside, such as a
-  test fixture another pipeline reconciles and triggers.`,
+    args: '<pipeline> on|off',
     async run(ctx) {
       const text = ctx.args.operand(1)!;
       if (text !== 'on' && text !== 'off')
@@ -209,13 +200,11 @@ export const bindingCommands: Command[] = [
     noun: 'binding',
     verb: 'reconcile',
     operands: 1,
-    flags: ['rebuild'],
-    summary:
-      'Reconcile the bound config now (also retries a failed commit; --rebuild redoes an applied commit)',
-    detail: `pl binding reconcile <pipeline> [--rebuild]
-
-  --rebuild   Reconcile the current commit again although it is applied: after a server
-              change in how manifests are read. The version changes only if the manifest does.`,
+    summary: 'Reconcile the bound config now (also retries a failed commit)',
+    args: '<pipeline>',
+    options: {
+      rebuild: { help: 'Reconcile the current commit again although it is applied' },
+    },
     async run(ctx) {
       const { id, label } = await resolvePipeline(ctx.api, ctx.args.operand(0)!);
       await call(

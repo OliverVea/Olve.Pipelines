@@ -34,33 +34,24 @@ const BROWSER_TIMEOUT_MS = 5 * 60_000;
 
 export const loginCommand: Command = {
   noun: 'login',
-  flags: ['device', 'browser'],
-  summary:
-    'Log in (browser or device flow) and cache the token; a profile remembers its instance and flow',
-  detail: `pl login   Log in and cache the token in ~/.pl
-
-Discovers the OIDC client from the target server's /api/config/frontend and stores the
-resulting access/refresh tokens (0600).
-
-By default it runs the browser flow (OIDC auth-code + PKCE) on a loopback redirect. Over
-SSH / on a headless box that can't work, so it auto-switches to the device flow (RFC 8628):
-scan the printed QR code (or open the URL on your phone) and approve — no local browser or
-port-forward needed. Force either flow with --device or --browser.
-
-Use --api-url (or PIPELINES_API_URL) to log in to a specific instance, and --profile to keep
-several logins side by side (the profile is 'default' unless given), e.g.
-  pl login --api-url https://pipelines.example.com
-  pl login --profile beta --api-url https://pipelines-beta.example.com
-Then \`pl pipeline list --profile beta\`; \`pl profile list\` shows them.
-
-A profile remembers its instance and the flow its last login forced, so logging in again
-needs only \`pl login --profile beta\`; a new --api-url, --device or --browser replaces them.
-
-An instance that signs in through the central Dex (its OIDC authority is that Dex,
-e.g. https://auth.ovea.pro/dex) uses the shared Olve session instead: \`pl login\` records
-the instance in the profile and in ~/.olve and, when that session does not cover the instance
-yet, signs in to that Dex itself (as \`olve login\` does). pl then takes its tokens from the
-Olve session.`,
+  summary: 'Sign in to a Pipelines instance',
+  usage: '[--profile <name>] [--api-url <url>] [--device | --browser]',
+  options: {
+    profile: {
+      value: 'name',
+      help: 'Profile to sign in',
+      env: 'PIPELINES_PROFILE',
+      default: 'default',
+    },
+    'api-url': {
+      value: 'url',
+      help: 'Instance URL, saved in the profile',
+      env: 'PIPELINES_API_URL',
+    },
+    device: { help: 'Device flow with a QR code (default over SSH)' },
+    browser: { help: 'Browser flow (default otherwise)' },
+  },
+  examples: ['pl login --profile beta --api-url https://pipelines-beta.example.com'],
   async run(ctx) {
     const frontend = await call(instanceFrontendConfig({ client: ctx.api }));
     if (!frontend.oidcAuthority || !frontend.oidcClientId) {

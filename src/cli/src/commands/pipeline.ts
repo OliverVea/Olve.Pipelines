@@ -25,13 +25,7 @@ import { call } from '../api';
 import { CliError } from '../errors';
 import { short, time } from '../format';
 import { table } from '../output';
-import {
-  PAGING_FLAGS,
-  PAGING_OPTIONS,
-  pageFooter,
-  pagingHelp,
-  readPaged,
-} from '../paging';
+import { pageFooter, pagingOptions, readPaged } from '../paging';
 import type { Command } from '../registry';
 
 export function describeActivation(
@@ -142,27 +136,11 @@ export const pipelineCommands: Command[] = [
   {
     noun: 'pipeline',
     verb: 'list',
-    options: [...PAGING_OPTIONS],
-    flags: ['summaries', ...PAGING_FLAGS],
-    summary:
-      'List pipelines with health, last run, active version, running/held runs and blocked steps',
-    detail: `pl pipeline list [--summaries] [--limit <n>] [--offset <n>] [--all]
-
-  --summaries   Also show the bound repo and description
-${pagingHelp('Pipelines', 100)}
-
-The API answers pipelines by id (a name follows the manifest, so it can change); each page is
-shown by name.
-
-Status is computed over runs (cancelled/superseded runs ignored; skipped steps are not faults):
-  Healthy              nothing running; the latest settled run succeeded
-  Running (Healthy)    a run is running; the latest settled run did not fail
-  Running (Unhealthy)  a run is running; the latest settled run failed
-  Unhealthy            nothing running; the latest settled run failed
-  Idle                 no settled run and nothing running
-  Disabled             disabled: no new runs start (\`pl pipeline disable\`); wins over the others
-A DISABLED column shows why, by whom and until when, while any pipeline is disabled.
-Details: \`pl pipeline health <pipeline>\`.`,
+    summary: 'List pipelines with health, last run, active version and blocked steps',
+    options: {
+      summaries: { help: 'Also show the bound repo and description' },
+      ...pagingOptions('Pipelines', 100),
+    },
     async run(ctx) {
       const { slice } = await readPaged(ctx.args, (page) =>
         call(pipelinesList({ client: ctx.api, query: page })),
@@ -212,8 +190,8 @@ Details: \`pl pipeline health <pipeline>\`.`,
     noun: 'pipeline',
     verb: 'get',
     operands: 1,
-    summary: 'Get a pipeline by id or name',
-    detail: 'pl pipeline get <pipeline>   (id or name)',
+    summary: 'Show a pipeline',
+    args: '<pipeline>',
     async run(ctx) {
       const { id } = await resolvePipeline(ctx.api, ctx.args.operand(0)!);
       const pipeline = await call(
@@ -229,8 +207,8 @@ Details: \`pl pipeline health <pipeline>\`.`,
     noun: 'pipeline',
     verb: 'delete',
     operands: 1,
-    summary: 'Delete a pipeline (with its binding, runs and secrets)',
-    detail: 'pl pipeline delete <pipeline>',
+    summary: 'Delete a pipeline with its binding, runs and secrets',
+    args: '<pipeline>',
     async run(ctx) {
       const { id, label } = await resolvePipeline(ctx.api, ctx.args.operand(0)!);
       await call(pipelinesDelete({ client: ctx.api, path: { pipelineId: id } }));
@@ -241,14 +219,8 @@ Details: \`pl pipeline health <pipeline>\`.`,
     noun: 'pipeline',
     verb: 'health',
     operands: 1,
-    summary:
-      'Run-based health: last run, running/held runs, blocked steps, activation, expiring secrets',
-    detail: `pl pipeline health <pipeline>
-
-  Running if any run is running, else the latest succeeded/failed run's outcome
-  (cancelled and superseded runs are ignored; skipped steps never count as unhealthy).
-  Also names secrets that expire within 14 days or have expired. A disabled pipeline says
-  Disabled, why, by whom, when it enables itself and which triggers it skipped.`,
+    summary: "Show a pipeline's health: runs, blocked steps, expiring secrets, disable",
+    args: '<pipeline>',
     async run(ctx) {
       const { id } = await resolvePipeline(ctx.api, ctx.args.operand(0)!);
       const h = await call(
@@ -297,25 +269,11 @@ Details: \`pl pipeline health <pipeline>\`.`,
     noun: 'pipeline',
     verb: 'reliability',
     operands: 1,
-    options: ['runs'],
-    summary:
-      "How reliable a pipeline's steps were: failure rates, flakiness, failures for no real reason",
-    detail: `pl pipeline reliability <pipeline> [--runs <n>]
-
-  Over the latest runs (default 100, at most 500; retention limits how far back they reach).
-  A high failure rate alone is no defect: a test step fails on real problems.
-
-  FAILED, RATE  Attempts that failed, split into OWN (the step reported it), INFRA (pod, image
-                pull, launch, storage) and TIMEOUT
-  LATEST/USUAL  The failure rate of the latest 10 attempts vs the attempts before them; marked
-                "above usual" when a step clearly fails more than it usually does
-  FLAKY         Own failures where the same code, config and input also succeeded
-  REPRODUCED    Own failures where they failed again and never succeeded
-  UNVERIFIED    Own failures that never ran again, so they can't be told apart
-
-  A run failed for no real reason when a flaky, infrastructure or timeout failure stopped it,
-  whether or not a rerun then rescued it. A flaky failure nobody reran isn't seen, so the
-  rate is a lower bound. Reporting only: nothing fails or holds on these numbers.`,
+    summary: "Show how reliable a pipeline's steps were: failure rates and flakiness",
+    args: '<pipeline>',
+    options: {
+      runs: { value: 'n', help: 'Latest runs to judge, at most 500', default: '100' },
+    },
     async run(ctx) {
       const runs = ctx.args.option('runs');
       if (runs !== undefined && !/^\d+$/.test(runs))
@@ -372,11 +330,8 @@ Details: \`pl pipeline health <pipeline>\`.`,
     noun: 'pipeline',
     verb: 'versions',
     operands: 1,
-    summary: "List a pipeline's versions and which one is active",
-    detail: `pl pipeline versions <pipeline>
-
-  Each version is a distinct manifest added by reconcile (linked to its commit). \`>\` marks
-  the version runs start on. Steps/models list their entity versions (<id>.<version>).`,
+    summary: "List a pipeline's versions; > marks the one runs start on",
+    args: '<pipeline>',
     async run(ctx) {
       const { id } = await resolvePipeline(ctx.api, ctx.args.operand(0)!);
       const versions = await call(
@@ -406,15 +361,13 @@ Details: \`pl pipeline health <pipeline>\`.`,
     noun: 'pipeline',
     verb: 'manifest',
     operands: 1,
-    options: ['version'],
-    flags: ['effective'],
-    summary: "Show a version's manifest (default: the version runs start on)",
-    detail: `pl pipeline manifest <pipeline> [--version <n>] [--effective] [--json]
-
-  Summarizes the manifest like \`pl dev describe\` (input model, secrets, triggers, stages,
-  \`when\` and \`select\` blocks). --json prints the canonical manifest JSON itself.
-  --effective resolves each \`select\` with the pipeline's current config: the pipeline new
-  runs execute.`,
+    summary: "Summarize a version's manifest",
+    args: '<pipeline>',
+    options: {
+      version: { value: 'n', help: 'Version to show', default: 'the one runs start on' },
+      effective: { help: "Resolve each select with the pipeline's current config" },
+      json: { help: 'Print the canonical manifest JSON' },
+    },
     async run(ctx) {
       const text = ctx.args.option('version');
       const pipeline = await resolvePipeline(ctx.api, ctx.args.operand(0)!);
@@ -459,19 +412,19 @@ Details: \`pl pipeline health <pipeline>\`.`,
     noun: 'pipeline',
     verb: 'disable',
     operands: 1,
-    options: ['reason', 'until'],
     summary: 'Disable a pipeline: no new runs start until it is enabled',
-    detail: `pl pipeline disable <pipeline> --reason <text> [--until <when>]
-
-  --reason <text>   Why (required); shown wherever the pipeline's state shows
-  --until <when>    Enable it by itself then: a date (2027-01-25), a timestamp, or a time
-                    from now (90m, 12h, 30d, 2w). Without it, it stays disabled until
-                    \`pl pipeline enable\`.
-
-  While disabled, pushes, poll and webhook triggers are skipped (not replayed on enable);
-  \`pl trigger\`, run reruns, step reruns and continues are refused. Runs in progress
-  finish. Pull request CI, previews, the merge queue and reconcile carry on. Health says
-  Disabled, not Unhealthy. Disabling a disabled pipeline replaces its reason and --until.`,
+    args: '<pipeline>',
+    options: {
+      reason: {
+        value: 'text',
+        help: 'Why; shown wherever its state shows',
+        required: true,
+      },
+      until: {
+        value: 'when',
+        help: 'Enable it again then: 2027-01-25, a timestamp, 90m, 12h, 30d, 2w',
+      },
+    },
     async run(ctx) {
       const reason = ctx.args.option('reason');
       if (!reason?.trim())
@@ -497,13 +450,11 @@ Details: \`pl pipeline health <pipeline>\`.`,
     noun: 'pipeline',
     verb: 'enable',
     operands: 1,
-    flags: ['push'],
-    summary: 'Enable a disabled pipeline; --push also runs the branch head',
-    detail: `pl pipeline enable <pipeline> [--push]
-
-  Triggers skipped while it was disabled are not replayed.
-  --push   Also start a run for the bound branch's head now, as a push would
-           (needs a binding and onPush; de-dup applies).`,
+    summary: 'Enable a disabled pipeline',
+    args: '<pipeline>',
+    options: {
+      push: { help: "Also start a run for the bound branch's head, as a push would" },
+    },
     async run(ctx) {
       const { id, label } = await resolvePipeline(ctx.api, ctx.args.operand(0)!);
       const push = ctx.args.flag('push');
@@ -531,12 +482,9 @@ Details: \`pl pipeline health <pipeline>\`.`,
     noun: 'pipeline',
     verb: 'disable-history',
     operands: 1,
-    options: [...PAGING_OPTIONS],
-    flags: [...PAGING_FLAGS],
-    summary: 'Every disable and enable of a pipeline: who, when, why',
-    detail: `pl pipeline disable-history <pipeline> [--limit <n>] [--offset <n>] [--all]   (newest first)
-
-${pagingHelp('Changes', 100)}`,
+    summary: 'List every disable and enable of a pipeline, newest first',
+    args: '<pipeline>',
+    options: pagingOptions('Changes', 100),
     async run(ctx) {
       const { id } = await resolvePipeline(ctx.api, ctx.args.operand(0)!);
       const { slice } = await readPaged(ctx.args, (page) =>
@@ -578,13 +526,11 @@ ${pagingHelp('Changes', 100)}`,
     noun: 'pipeline',
     verb: 'switch',
     operands: 2,
-    flags: ['cancel-running'],
-    summary: 'Switch the active version (rollback = switch to an older one)',
-    detail: `pl pipeline switch <pipeline> <version> [--cancel-running]
-
-  The current version drains (starts no new runs; in-flight attempts finish), then <version>
-  becomes active. Triggers during draining are queued and start on <version>.
-  --cancel-running cancels the old version's in-flight attempts instead of waiting.`,
+    summary: 'Switch the active version (an older one rolls back)',
+    args: '<pipeline> <version>',
+    options: {
+      'cancel-running': { help: 'Also cancel the runs still on other versions' },
+    },
     async run(ctx) {
       const version = parseVersion(ctx.args.operand(1)!, 'Version');
       const { id } = await resolvePipeline(ctx.api, ctx.args.operand(0)!);

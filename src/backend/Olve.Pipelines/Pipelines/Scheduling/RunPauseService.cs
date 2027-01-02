@@ -7,7 +7,8 @@ namespace Olve.Pipelines.Pipelines.Scheduling;
 /// Pause/unpause a run (API / <c>pl run pause</c>). A paused run keeps deploying the stage it is in: the attempts of
 /// that stage run and finish, retries included, and a failure still fails the run. It starts no later stage until it is
 /// unpaused (<see cref="StageScheduler"/>). Only a run deploying a stage can be paused: one with an active attempt.
-/// Pause ends with the run (complete, cancel, supersede). Separate from step blocks, which hold every run at a step.
+/// Only unpause or being superseded lifts a pause: a run that fails, is cancelled or succeeds keeps it, so a
+/// rerun-and-continue or continue resumes it still paused. Separate from step blocks, which hold every run at a step.
 /// Transient; under the scheduling lock.
 /// </summary>
 public class RunPauseService(
@@ -51,10 +52,8 @@ public class RunPauseService(
     {
         if (!runs.TryGet(runId, out var run))
             return new NotFoundProblem("Run '{0}' not found.", runId);
-        if (run.Status is not RunStatus.Running)
-            return new ConflictProblem("Run #{0} is not deploying: it is {1}.", run.Number, run.Status);
         if (run.Pause is null)
-            return run;
+            return run.Status is RunStatus.Running ? run : new ConflictProblem("Run #{0} is not deploying: it is {1}.", run.Number, run.Status);
 
         if (runs.SetPause(run.Id, null).TryPickProblems(out var problems))
             return problems;

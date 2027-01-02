@@ -270,11 +270,6 @@ public class ErrorMessageTests
             if (s.D.GateService.Block(s.Pipeline.Id, "checkout").TryPickProblems(out var blockProblems)) return blockProblems;
             return s.D.Pauses.Pause(s.Start(SchedulerScenario.Input()).Id).Problems;
         }),
-        ["continue a paused run"] = Conflict("Run #1 is paused; unpause it first.", () => Started((s, run) =>
-        {
-            s.D.Runs.Set(run with { Pause = new RunPause(run.CreatedAt, 0) });
-            return s.D.Continuations.ContinueRun(run.Id, run.Input).Problems;
-        })),
         ["rerun a step of a later stage in a paused run"] = Conflict("Step 'deploy-beta' can be rerun only once run #1 has finished or the step's latest attempt failed.", () => Started((s, run) =>
         {
             TestRunDomain.Pick(s.D.Pauses.Pause(run.Id));

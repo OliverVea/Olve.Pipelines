@@ -155,7 +155,7 @@ public class StageScheduler(
 
                 if (run.Pause is { } pause && stage.Index > pause.Stage)
                 {
-                    if (decision is StepDecision.Schedule && OvertakenBy(run, unit.Name) is { } overtaker)
+                    if (decision is StepDecision.Schedule && OvertakenBy(run, unit.Name, afterResume: false) is { } overtaker)
                     {
                         SupersedeOvertaken(run, overtaker, unit.Name);
                         return;
@@ -210,13 +210,14 @@ public class StageScheduler(
     /// <paramref name="run"/>: running the step now would put older work after newer work (e.g. deploy
     /// an older build over a newer one). Attempts from before an explicit resume of <paramref name="run"/>
     /// don't count: the operator asked for this run to go on. A rollback run never overtakes: it deploys an older
-    /// build, and a run held at its cut stage goes on once its steps are unblocked.
+    /// build, and a run held at its cut stage goes on once its steps are unblocked. A paused run counts every attempt
+    /// (<paramref name="afterResume"/> false): resuming it didn't lift its pause.
     /// </summary>
-    private Run? OvertakenBy(Run run, string stepName) =>
+    private Run? OvertakenBy(Run run, string stepName, bool afterResume = true) =>
         runs.ListByPipeline(run.PipelineId)
             .Where(r => r.Number > run.Number && r.Rollback is null)
             .Where(r => attempts.ListForStep(r.Id, stepName)
-                .Any(a => TookStep(a) && !(run.ResumedAt is { } resumed && a.CreatedAt < resumed)))
+                .Any(a => TookStep(a) && !(afterResume && run.ResumedAt is { } resumed && a.CreatedAt < resumed)))
             .MaxBy(r => r.Number);
 
     /// <summary>

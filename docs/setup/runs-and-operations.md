@@ -101,9 +101,10 @@ shows the latest attempt whatever its status; output and files use the latest su
   run. But the run starts no later stage, even when the stage succeeded; a run paused in its last
   stage just succeeds. **Unpause** lets it carry on where it stopped. A paused run is superseded as
   usual: when a newer run starts a step of its next stage, or wins latest-wins for a step of its
-  current stage that hasn't started, it ends `Superseded` and the pause ends with it, as it does
-  when the run fails or is cancelled. A paused run held at a blocked step needs both lifted;
-  `pl run continue` refuses it until it is unpaused. `pl run get` and
+  current stage that hasn't started, it ends `Superseded` and the pause ends with it. Only that and
+  unpause lift a pause: a paused run that fails, is cancelled or succeeds keeps it, so a step rerun
+  or continue resumes it still paused, and it is superseded then if a newer run has started its
+  next stage meanwhile. A paused run held at a blocked step needs both lifted. `pl run get` and
   `pl run list` note `paused`; `pl wait` exits 4 once a paused run has stopped at the barrier.
 - **Rerun run** creates a new run with the same input on the version a run started now would use,
   linked via `rerunOf`. The input is re-validated against that version; the new run pins the current

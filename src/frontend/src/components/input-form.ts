@@ -4,6 +4,7 @@ import type { JsonSchema } from '../model/manifest.js';
 import {
   formFields,
   parseField,
+  collectInput,
   toText,
   constraintHint,
   type FormField,
@@ -17,8 +18,8 @@ export type FormResult = { ok: true; value: Record<string, unknown> } | { ok: fa
  * type (after a field has been touched) and on {@link collect}. Fires
  * `input-change` {value} with the currently-valid fields, for plan previews.
  *
- * With `initial` set (continue), fields start from those values and
- * {@link collect} returns only the fields that changed.
+ * With `initial` set (trigger again), fields start from those values and
+ * {@link collect} returns the whole input with the edits over it.
  */
 @customElement('input-form')
 export class InputForm extends LitElement {
@@ -134,23 +135,8 @@ export class InputForm extends LitElement {
   /** Validate every field; returns the value to send, or marks errors. */
   collect(): FormResult {
     this._touched = new Set(this._fields.map((f) => f.name));
-    const value: Record<string, unknown> = {};
-    let ok = true;
-    for (const f of this._fields) {
-      const r = parseField(f, this._text[f.name] ?? '');
-      if (!r.ok) {
-        ok = false;
-        continue;
-      }
-      if (r.empty) continue;
-      if (
-        this.initial &&
-        JSON.stringify(this.initial[f.name]) === JSON.stringify(r.value)
-      )
-        continue;
-      value[f.name] = r.value;
-    }
-    return ok ? { ok: true, value } : { ok: false };
+    const value = collectInput(this._fields, this._text, this.initial);
+    return value ? { ok: true, value } : { ok: false };
   }
 
   get hasFields(): boolean {

@@ -129,6 +129,28 @@ export function parseField(field: FormField, text: string): Parsed {
   }
 }
 
+/**
+ * The input a form sends: `initial` (the run being triggered again) with the
+ * form's fields over it, so unchanged and unshown fields keep their values and
+ * a cleared field is left out. Undefined when a field is invalid.
+ */
+export function collectInput(
+  fields: FormField[],
+  text: Record<string, string>,
+  initial: Record<string, unknown> | null,
+): Record<string, unknown> | undefined {
+  const value: Record<string, unknown> = { ...initial };
+  let ok = true;
+  for (const f of fields) {
+    const r = parseField(f, text[f.name] ?? '');
+    if (!r.ok) ok = false;
+    else if (r.empty) {
+      if (initial?.[f.name] !== '') delete value[f.name];
+    } else value[f.name] = r.value;
+  }
+  return ok ? value : undefined;
+}
+
 /** Human-readable description of a field's constraints. */
 export function constraintHint(field: FormField): string {
   const s = field.schema;

@@ -1,5 +1,4 @@
 import {
-  rollbacksContinueRollback,
   rollbacksExecute,
   rollbacksPlan,
   rollbacksStatus,
@@ -34,10 +33,40 @@ const now = (s: PlannedRollbackStep): string => {
   return s.attempted != null ? `${good} (tried #${s.attempted})` : good;
 };
 
+/** Without --build: the builds to pick the target from, and how to pick one. */
+function printCandidates(out: Output, label: string, plan: RollbackPlan): void {
+  out.line(
+    `Builds ${label} can roll back to until stage ${cutLabel(plan.cut)} (v${plan.cut.versionNumber}), newest first, one per commit:`,
+  );
+  if (!plan.candidates.length) {
+    out.line('  none on this pipeline version.');
+    return;
+  }
+  out.lines(
+    table(
+      ['  BUILD', 'COMMIT', 'VERSION', 'DEPLOYED'],
+      plan.candidates.map((c) => [
+        `  #${c.run}`,
+        short(c.commit),
+        c.versionStamp,
+        time(c.deployedAt),
+      ]),
+    ),
+  );
+  out.line();
+  out.line(
+    `Pick one: pl rollback ${label} --until-stage ${plan.cut.systemName ?? plan.cut.id} --build <build>`,
+  );
+}
+
 /** The plan as the confirmation shows it: stages, the steps in the order they rerun, refusals. */
 export function printPlan(out: Output, label: string, plan: RollbackPlan): void {
+  if (plan.build == null) {
+    printCandidates(out, label, plan);
+    return;
+  }
   out.line(
-    `Rollback of ${label} until stage ${cutLabel(plan.cut)} (v${plan.cut.versionNumber})${plan.build != null ? `, to build #${plan.build}` : ''}`,
+    `Rollback of ${label} until stage ${cutLabel(plan.cut)} (v${plan.cut.versionNumber}), to build #${plan.build}`,
   );
   out.line();
   if (plan.stages.length) {
@@ -73,7 +102,9 @@ export function printPlan(out: Output, label: string, plan: RollbackPlan): void 
     );
     out.line(`Reverts ${plan.reverts.map((r) => `#${r}`).join(', ') || 'nothing'}.`);
   } else if (!plan.refusals.length)
-    out.line('Nothing to rerun: every stage already runs its target.');
+    out.line(
+      `Nothing to rerun: every step already runs #${plan.build} or an older build.`,
+    );
   if (plan.warnings.length) {
     out.line('Warnings:');
     for (const w of plan.warnings) out.line(`  ${w}`);
@@ -81,13 +112,6 @@ export function printPlan(out: Output, label: string, plan: RollbackPlan): void 
   if (plan.refusals.length) {
     out.line('Refused (nothing would be rerun):');
     for (const r of plan.refusals) out.line(`  ${r}`);
-  }
-  if (plan.candidates.length) {
-    out.line(
-      `Other builds stage ${stageLabel(plan.cut)} could go back to (--build): ${plan.candidates
-        .map((c) => `#${c.run}`)
-        .join(', ')}`,
-    );
   }
 }
 
@@ -105,11 +129,6 @@ function printResult(out: Output, label: string, result: RollbackResult): void {
     case 'started':
       out.line(`Started rollback run ${label}#${result.run}.`);
       printBlockedSteps(out, label, result.plan.cut);
-      break;
-    case 'joined':
-      out.line(
-        `A rollback was already running at the same or an earlier stage: joined ${label}#${result.run}. The steps of its cut stage stay blocked (\`pl step blocked "${label}"\` lists them).`,
-      );
       break;
     case 'nothingToDo':
       out.line('Nothing to rerun.');
@@ -165,35 +184,37 @@ export const rollbackCommands: readonly Command[] = [
     noun: 'rollback',
     operands: 1,
     options: ['until-stage', 'build'],
-    flags: ['yes', 'continue', 'dry-run'],
+    flags: ['yes', 'dry-run'],
     aliases: { y: 'yes' },
     summary: "Roll a pipeline back until a stage and block that stage's steps",
-    detail: `pl rollback <pipeline> --until-stage <stage> [--build <run>] [--yes | --dry-run]
-pl rollback <pipeline> --continue
+    detail: `pl rollback <pipeline> --until-stage <stage> --build <build> [--yes | --dry-run]
+pl rollback <pipeline> --until-stage <stage>
 pl rollback <pipeline>
 
-  --until-stage: plans the rollback on the server and prints it. Every stage from <stage> to the
-  last goes back to the newest build healthy there (every step of the stage succeeded in that
-  run and its deploys applied) that is older than what it ran last, and never newer than an
-  earlier stage's target; --build uses one build for every stage instead. Every step of those
-  stages is rolled back: it reruns with the input its target build ran it with, on that
-  build's pipeline version and config, without rebuilding. A deploy whose last attempt did not
-  succeed is rerun even when its last good build is the target. The plan names each step that
-  can't be rerun (its recorded input is missing, or an image is a built tarball) and refuses.
+  --until-stage --build: plans the rollback on the server and prints it. Each step from <stage>
+  to the last goes back to <build> when <build> is older than the newest build that started
+  deploying there (its last success, or a newer attempt that did not succeed); every other step
+  stays. A step that goes back reruns with the input <build> ran it with, on that build's
+  pipeline version and config, without rebuilding. The plan names each step that can't be
+  rerun (<build> never ran it successfully, its recorded input is missing, or an image is a
+  built tarball) and refuses.
 
   After you confirm (--yes for agents), it blocks every step of <stage> (the ordinary step
-  block: runs wait there, the rollback run does not), cancels every attempt at or after the
-  cut, and reruns the plan's steps, the last stage first. The blocks stay until you lift them,
-  step by step: \`pl step unblock "<pipeline>/<step>"\` (it prints each). A refused plan reruns
-  nothing; you are asked whether to block anyway. If what ran changed since the plan, nothing
-  is rerun or blocked: plan again. <stage> is the stage's systemName (or its id). --dry-run
-  prints the plan (with --json, the plan's JSON) and changes nothing.
+  block: runs wait there, the rollback run does not) and starts a rollback run. Other runs past
+  the cut are cancelled: their steps there that have not started are cancelled, running ones
+  finish, and the rollback waits for them. Then it reruns the plan's steps, the last stage
+  first. The blocks stay until you lift them, step by step: \`pl step unblock
+  "<pipeline>/<step>"\` (it prints each). A refused plan reruns nothing; you are asked whether
+  to block anyway. If what ran changed since the plan, or another rollback is running, nothing
+  is rerun or blocked: plan again. If a step fails, run the same command again. <stage> is the
+  stage's systemName (or its id). --dry-run prints the plan (with --json, the plan's JSON) and
+  changes nothing.
 
-  --continue: resumes the newest failed or cancelled rollback run from its failed step, and
-  blocks its cut stage's steps again.
+  Without --build, lists the builds to pick from (every build on the same pipeline version,
+  newest first, one per commit) and changes nothing.
 
-  With neither, prints the pipeline's newest rollback run (\`pl step blocked <pipeline>\` lists the
-  blocked steps).
+  Without --until-stage, prints the pipeline's newest rollback run (\`pl step blocked <pipeline>\`
+  lists the blocked steps).
 
   Wait for it with \`pl wait rollback <pipeline>\`.`,
     async run(ctx) {
@@ -204,18 +225,10 @@ pl rollback <pipeline>
         throw new UsageError('--until-stage needs a stage (its systemName or id).');
       if (ctx.args.flag('dry-run') && (ctx.args.flag('yes') || !stage))
         throw new UsageError('--dry-run needs --until-stage and takes no --yes.');
-      if (ctx.args.flag('continue')) {
-        if (stage || buildText)
-          throw new UsageError('--continue takes no --until-stage or --build.');
-        const run = await call(
-          rollbacksContinueRollback({ client: ctx.api, path: { pipelineId: id } }),
+      if (stage && buildText === undefined && ctx.args.flag('yes'))
+        throw new UsageError(
+          '--yes needs --build: without it, pl rollback lists the builds to pick from.',
         );
-        ctx.out.emit(run, () => {
-          ctx.out.line(`Continuing rollback run ${label}#${run.number}.`);
-          printRun(ctx.out, label, run);
-        });
-        return;
-      }
       if (!stage) {
         if (buildText) throw new UsageError('--build needs --until-stage.');
         const status = await call(
@@ -239,7 +252,7 @@ pl rollback <pipeline>
           query: { untilStage: stage, build: buildNumber },
         }),
       );
-      if (ctx.args.flag('dry-run')) {
+      if (ctx.args.flag('dry-run') || buildNumber === undefined) {
         ctx.out.emit(plan, () => printPlan(ctx.out, label, plan));
         return;
       }
@@ -263,7 +276,7 @@ pl rollback <pipeline>
           path: { pipelineId: id },
           body: {
             untilStage: stage,
-            build: buildNumber ?? null,
+            build: buildNumber,
             steps: plan.order
               .filter((s) => s.target != null)
               .map((s) => ({ step: s.step, current: s.current, target: s.target! })),

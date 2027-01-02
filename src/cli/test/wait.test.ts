@@ -483,7 +483,15 @@ describe('wait', () => {
       },
       startedBy: null,
       createdAt: '2026-12-16T00:00:00Z',
-      steps: [],
+      steps: [
+        {
+          step: 'deploy-beta',
+          action: 'rerun',
+          current: 6,
+          target: 5,
+          status: 'Succeeded',
+        },
+      ],
       reverts: [6],
     });
     const serve = (body: unknown) =>
@@ -503,7 +511,7 @@ describe('wait', () => {
     });
     expect(failed.code).toBe(1);
     expect(failed.stdout).toContain(
-      "alpha#7  rollback Failed; the cut stage's steps stay blocked",
+      "alpha#7  rollback Failed; the cut stage's steps stay blocked (plan again with `pl rollback alpha --until-stage beta --build 5`)\n",
     );
     const none = await pl(['wait', 'rollback', 'alpha'], {
       fetch: serve({ latest: null }).fetch,

@@ -268,6 +268,37 @@ public class JobRunnerTests
         await Assert.That(j2!.Status).IsTypeOf<Succeeded>();
     }
 
+    // Case 10 (rollback): a cancelled attempt's watcher stays until its pod has stopped; until then its key is busy, so
+    // the next attempt of the step (a rollback's redeploy) never runs beside a pod still shutting down.
+    [Test]
+    public async Task ScheduledJob_WaitsWhileACancelledAttemptOfItsKeyIsStillStopping()
+    {
+        var h = CreateRunner();
+        var version = h.Domain.AddVersion(h.Domain.CreatePipeline().Id);
+        var firstId = h.Domain.Schedule("build", h.Domain.CreateRun(version)).Id;
+        h.Runner.DispatchTick();
+        await WaitForPendingAsync(h.PendingStore, firstId);
+        await Assert.That(h.Domain.AttemptService.Cancel(firstId, "cancelled")).Succeeded();
+        var secondId = h.Domain.Schedule("build", h.Domain.CreateRun(version)).Id;
+
+        h.Runner.DispatchTick();
+
+        await Assert.That(h.Registry.IsRunning(firstId)).IsTrue();
+        await Assert.That(h.Registry.IsRunning(secondId)).IsFalse();
+        h.Store.TryGet(secondId, out var held);
+        await Assert.That(held!.Status).IsTypeOf<Scheduled>();
+
+        // The pod is gone: the watcher stops, and the next attempt runs.
+        h.PendingStore.Finish(firstId, new NoOpJobResult.Success());
+        await WaitForFinishedAsync(h, firstId);
+        h.Runner.DispatchTick();
+        await WaitForPendingAsync(h.PendingStore, secondId);
+        h.PendingStore.Finish(secondId, new NoOpJobResult.Success());
+        await WaitForFinishedAsync(h, secondId);
+        await Assert.That(h.Domain.Get(firstId).Status).IsTypeOf<Cancelled>();
+        await Assert.That(h.Domain.Get(secondId).Status).IsTypeOf<Succeeded>();
+    }
+
     [Test]
     public async Task Job_FinishWithOutput_RecordsOutputUnderAttemptKey()
     {

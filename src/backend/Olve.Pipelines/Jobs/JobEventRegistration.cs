@@ -8,6 +8,8 @@ public class JobEventRegistration(AttemptEvents attemptEvents, IServiceProvider 
 {
     public Result Run()
     {
+        // A normal attempt at or after a running rollback's cut loses at once, before latest-wins.
+        attemptEvents.OnAdded.Subscribe(e => sp.GetRequiredService<Pipelines.Rollbacks.RollbackScheduler>().HandleAttemptAdded(e.Id));
         attemptEvents.OnAdded.Subscribe(e => sp.GetRequiredService<JobObsoletionService>().HandleAttemptAdded(e.Id));
         attemptEvents.OnAdded.Subscribe(_ => sp.GetRequiredService<JobDispatchSignal>().Nudge());
         attemptEvents.OnUpdated.Subscribe(e =>

@@ -12,9 +12,9 @@ namespace Olve.Pipelines.Pipelines.Rollbacks;
 /// What a rollback would do, worked out by the server alone so the CLI and the UI show the same thing. Nothing in it
 /// changes state. <see cref="Refusals"/> non-empty = the rollback would rerun nothing.
 /// </summary>
-/// <param name="Build">The build asked for with <c>--build</c>; null = each stage's default target.</param>
+/// <param name="Build">The target build (<c>--build</c>); null = no target yet: only <see cref="Candidates"/> to pick from, nothing planned.</param>
 /// <param name="Stages">Every stage from the cut on, in pipeline order.</param>
-/// <param name="Candidates">The other builds the cut stage could go back to (healthy there, same version, older than what it runs now), newest first, the newest one per commit: the UI's picker.</param>
+/// <param name="Candidates">The builds to pick the target from: every build in the window on the same version, newest first, the newest one per commit.</param>
 /// <param name="Warnings">What the rollback does that may surprise, without refusing (a declared secret that is not set).</param>
 public sealed record RollbackPlan(
     StageRef Cut,
@@ -31,23 +31,10 @@ public sealed record RollbackPlan(
     /// <summary>The builds the rollback reverts: what the changed steps ran last, and any newer attempt (not the target itself).</summary>
     public IReadOnlyList<int> Reverts =>
         [.. Steps.SelectMany(s => (s.Attempted is { } a ? new[] { s.Current, a } : [s.Current]).Where(b => b > 0 && b != s.Target)).Distinct().Order()];
-
-    /// <summary>The plan the cut was resolved in, and the cut's index in it.</summary>
-    public RunPlan? Reference { get; init; }
-
-    public int CutIndex { get; init; }
-
-    /// <summary>This cut is earlier in the pipeline than <paramref name="other"/> (so this rollback covers more stages).</summary>
-    public bool CutsBefore(StageRef other)
-    {
-        if (Reference is null) return false;
-        var index = RollbackCut.IndexIn(Reference, other);
-        return index < 0 || CutIndex < index;
-    }
 }
 
-/// <param name="Current">The newest build that ran in the stage (null = nothing ran there).</param>
-/// <param name="Target">The build it goes back to; null when it stays as it is (<see cref="Reason"/> says why).</param>
+/// <param name="Current">The newest build that started deploying in the stage (null = nothing ran there).</param>
+/// <param name="Target">The target build when a step of the stage goes back to it; null when the stage stays as it is (<see cref="Reason"/> says why).</param>
 public sealed record PlannedStage(
     Stage Stage,
     int Index,
@@ -62,7 +49,7 @@ public sealed record PlannedStage(
 /// </summary>
 /// <param name="Current">The build the step last ran successfully (<see cref="StepHistory"/>; 0 = none).</param>
 /// <param name="Attempted">A newer attempt that started and did not succeed (failed, cancelled, lost or still running): that
-/// attempt's build. It may have applied part of it, so the step reruns even when <see cref="Current"/> is the target.</param>
+/// attempt's build. It may have applied part of it, so it counts as what the step runs when it is newer.</param>
 /// <param name="TargetRun">The target build's run, whose recorded input the step reruns with.</param>
 /// <param name="Input">The recorded input the step reruns with.</param>
 /// <param name="Commit">The commit the target build ran the step with.</param>
@@ -105,15 +92,12 @@ public sealed record RollbackCandidate(int Run, string VersionStamp, string? Com
 /// <item><b>Cut.</b> The stage is named by systemName or <c>Id&lt;Stage&gt;</c> in the version of the build that ran last.</item>
 /// <item><b>From run history alone</b> (<see cref="StepHistory"/>): every stage and step is treated alike; nothing records
 /// which steps deploy.</item>
-/// <item><b>Every step from the cut on is rolled back</b>: its rollback reruns it with the input the target build ran it
-/// with, on that build's pinned version and config snapshot. No step is left out.</item>
-/// <item><b>Target per stage.</b> Each stage goes to the newest build healthy there that is older than what it ran last,
-/// and never newer than the target of an earlier stage. A stage already on that bound, or older, stays as it is, unless a
-/// step there did not finish (an attempt that started and did not succeed, or still runs): that stage goes back to the build it last
-/// ran successfully, never forward. <c>--build</c> uses one build for every stage that runs a newer one.</item>
-/// <item><b>Healthy</b> (until checks exist): that run applied the stage and the latest attempt of every step there
-/// succeeded. Whatever happened later in that run does not matter.</item>
-/// <item><b>Refusals</b> (nothing changes): no healthy target; the target's run, version or config snapshot is gone;
+/// <item><b>Every step from the cut on is considered</b>, whatever it does: one that goes back reruns with the input the
+/// target build ran it with, on that build's pinned version and config snapshot (or runs its own rollback action).</item>
+/// <item><b>One target build</b> (<c>--build</c>, required to plan anything): each step goes back to it only when it is
+/// older than the newest build that started deploying there (its last success, or a newer attempt that started and did
+/// not succeed); every other step stays. Without a build the plan lists the builds to pick from and plans nothing.</item>
+/// <item><b>Refusals</b> (nothing changes): a step that needs the target never ran it successfully; the target's run, version or config snapshot is gone;
 /// another pipeline version; a recorded input that is missing or can't be run again (a built image tarball rather than a
 /// registry digest).</item>
 /// <item><b>Warnings</b>: a secret a step declares that is not set. A declared secret is optional (unset = its variable
@@ -154,7 +138,6 @@ public class RollbackPlanner(
 
         var refusals = new List<string>();
         var stages = new List<PlannedStage>();
-        int? bound = build;
 
         foreach (var stage in refPlan.Stages.Where(s => s.Index >= cutStage.Index))
         {
@@ -166,39 +149,12 @@ public class RollbackPlanner(
             }
 
             var now = ran.Max(r => r.Newest);
-            var unsettled = ran.Any(r => r.Attempted is not null);
-            int? target;
-            string? reason = null;
-            if (bound is { } upTo && now <= upTo && !unsettled)
-            {
-                target = null;
-                reason = now == upTo ? $"already on #{now}" : $"already on #{now}, older than #{upTo}";
-            }
-            else if (build is { } chosen)
-            {
-                target = chosen;
-                if (!runs.TryGetByNumber(pipelineId, chosen, out var chosenRun) || !Healthy(chosenRun, cut, stage))
-                    refusals.Add($"build #{chosen} was never healthy in stage {Label(stage.Stage)}");
-            }
-            else if (unsettled && ran.Where(r => r.Attempted is not null).Min(r => r.Current) is var lastGood and > 0)
-            {
-                // A step that didn't finish goes back to the build the stage last ran successfully (healthy, at or before
-                // the deploy's last success), never forward to a newer build that happens to be older than the attempt.
-                target = Healthy(pipelineRuns, cut, stage, below: lastGood, orAt: true, atMost: bound).FirstOrDefault()?.Number;
-                if (target is null)
-                    refusals.Add($"stage {Label(stage.Stage)} has no healthy build at or before #{lastGood}{(bound is { } u ? $" and not newer than #{u}" : "")}");
-            }
-            else
-            {
-                target = Healthy(pipelineRuns, cut, stage, below: now, orAt: unsettled, atMost: bound).FirstOrDefault()?.Number;
-                if (target is null)
-                    refusals.Add($"stage {Label(stage.Stage)} has no healthy build older than #{now}{(bound is { } u ? $" and not newer than #{u}" : "")}");
-            }
-
             var planned = new List<PlannedStep>();
             foreach (var r in ran)
             {
-                if (target is not { } t || r.Current == t && r.Attempted is null)
+                // The one rule: a step goes back only when the target is older than the newest build that started
+                // deploying there (its last success, or a newer attempt that started and did not succeed).
+                if (build is not { } t || t >= r.Newest)
                 {
                     planned.Add(new PlannedStep(r.Unit.Name, r.Current, r.Attempted, null, null, null, null, null, r.At,
                         Override: r.Unit.Step.RollbackAction));
@@ -211,21 +167,14 @@ public class RollbackPlanner(
             }
             // Within a stage, the reverse of when they ran.
             planned = [.. planned.OrderByDescending(p => p.RanAt)];
+            var target = planned.Any(p => p.Target is not null) ? build : null;
+            var reason = build is { } chosen && target is null
+                ? now == chosen ? $"already on #{now}" : $"already on #{now}, older than #{chosen}"
+                : null;
             stages.Add(new PlannedStage(stage.Stage, stage.Index, now, target, reason, planned));
-            if (target is not null)
-                bound = target;
         }
 
-        var candidates = CandidatesFor(pipelineRuns, cut, refPlan, cutStage);
-        // The default target can't be redeployed (owner decided 2026-12-16: refuse, and say which builds --build can take instead).
-        var unreproducible = stages.SelectMany(st => st.Steps).Where(p => p.Problem is not null).Select(p => p.Target).OfType<int>().ToHashSet();
-        if (build is null && unreproducible.Count > 0)
-        {
-            var others = candidates.Select(c => c.Run).Where(r => !unreproducible.Contains(r)).ToList();
-            refusals.Add(others.Count > 0
-                ? $"pick another build with --build <run>; stage {Label(cutStage.Stage)} could also go back to {string.Join(", ", others.Select(r => $"#{r}"))}"
-                : $"no other build is healthy in stage {Label(cutStage.Stage)} to pick with --build");
-        }
+        var candidates = CandidatesFor(pipelineRuns, refVersion, cutStage);
         var warnings = stages.SelectMany(st => st.Steps)
             .Where(p => p.Target is not null)
             .SelectMany(p => (p.UnsetSecrets ?? []).Select(secret => (Secret: secret, p.Step)))
@@ -233,14 +182,8 @@ public class RollbackPlanner(
             .OrderBy(g => g.Key, StringComparer.Ordinal)
             .Select(g => $"secret {g.Key} is not set: {string.Join(", ", g.Select(x => $"'{x.Step}'").Distinct())} roll back without it, as runs do while it is unset")
             .ToList();
-        return new RollbackPlan(cut, build, stages, candidates, refusals.Distinct().ToList(), warnings)
-        {
-            Reference = refPlan,
-            CutIndex = cutStage.Index,
-        };
+        return new RollbackPlan(cut, build, stages, candidates, refusals.Distinct().ToList(), warnings);
     }
-
-    private static string Label(Stage stage) => stage.SystemName is { } n ? $"'{n}'" : $"'{stage.Id.Value.Value:D}'";
 
     /// <summary>
     /// What last ran a step (a matrix cell), from run history (<see cref="StepHistory"/>): its newest successful attempt
@@ -365,44 +308,6 @@ public class RollbackPlanner(
     }
 
     /// <summary>
-    /// Runs (not rollback runs) healthy in the cut's stage of <paramref name="stage"/>, newest first: older than
-    /// <paramref name="below"/>, or that build itself when <paramref name="orAt"/> (a deploy there did not finish).
-    /// </summary>
-    private IEnumerable<Run> Healthy(IReadOnlyList<Run> pipelineRuns, StageRef cut, PlanStage stage, int below, bool orAt, int? atMost) =>
-        pipelineRuns
-            .Where(r => r.Rollback is null && (r.Number < below || orAt && r.Number == below) && (atMost is not { } m || r.Number <= m))
-            .OrderByDescending(r => r.Number)
-            .Where(r => Healthy(r, cut, stage));
-
-    /// <summary>
-    /// A run is healthy in a stage when it took the stage and the latest attempt that ran of every step there succeeded
-    /// (a step a handler skipped did not; an attempt that never started does not count). Later stages of the run do not matter. The
-    /// stage is found in the run's own plan by id, systemName or step names.
-    /// </summary>
-    public bool Healthy(Run run, StageRef cut, PlanStage stage)
-    {
-        if (plans.ForRun(run).TryPickProblems(out _, out var plan) || !StageScheduler.TryParseInput(run.Input, out var input))
-            return false;
-        var probe = cut with { StageId = stage.Stage.Id, SystemName = stage.Stage.SystemName, Steps = [.. stage.Steps.Select(s => s.Name)] };
-        var index = RollbackCut.IndexIn(plan, probe);
-        if (index < 0)
-            return false;
-        var own = plan.Stages[index];
-        if (own.EvaluateWhen(input) is not null || own.Units.Count == 0)
-            return false;
-        foreach (var unit in own.Units)
-        {
-            // An attempt that never started (obsolete, cancelled while scheduled, still waiting) changed nothing: the
-            // build is judged by its latest attempt that ran.
-            var latest = attempts.ListForStep(run.Id, unit.Name)
-                .LastOrDefault(a => a.Status is AttemptStatus.Succeeded || StepHistory.Started(a));
-            if (latest?.Status is not AttemptStatus.Succeeded)
-                return false;
-        }
-        return true;
-    }
-
-    /// <summary>
     /// Why a recorded input can't be run again, or null: missing or not JSON, or an image given as a built tarball
     /// rather than a registry digest.
     /// </summary>
@@ -451,33 +356,26 @@ public class RollbackPlanner(
         }
     }
 
-    private IReadOnlyList<RollbackCandidate> CandidatesFor(
-        IReadOnlyList<Run> pipelineRuns, StageRef cut, RunPlan refPlan, PlanStage cutStage)
-    {
-        foreach (var stage in refPlan.Stages.Where(s => s.Index >= cutStage.Index))
-        {
-            var ran = stage.Units.Select(u => LastRan(u, pipelineRuns)).OfType<Ran>().ToList();
-            if (ran.Count == 0)
-                continue;
-            var now = ran.Max(r => r.Newest);
-            var version = ran.Select(r => r.VersionId).FirstOrDefault(v => v is not null);
-            return Healthy(pipelineRuns, cut, stage, below: now, orAt: ran.Any(r => r.Attempted is not null), atMost: null)
-                .Where(r => version is null || r.VersionId == version)
-                .Select(r =>
-                {
-                    // The stage's steps in that build: the commit its input names, and when the last of them finished.
-                    var done = stage.Units
-                        .Select(u => attempts.ListForStep(r.Id, u.Name).LastOrDefault(a => a.Status is AttemptStatus.Succeeded))
-                        .OfType<Attempt>().ToList();
-                    var pushSha = StepHistory.PushShaOf(r, RunOf);
-                    var commit = done.Select(a => StepHistory.CommitOf(a.Input, null)).FirstOrDefault(c => c is not null) ?? pushSha;
-                    return new RollbackCandidate(r.Number, r.VersionStamp, commit, done.Select(a => a.FinishedAt()).Max() ?? r.CreatedAt);
-                })
-                // One build per commit, the newest (owner decided 2026-12-16); a build with no known commit is its own.
-                .DistinctBy(c => c.Commit ?? $"#{c.Run}")
-                .Take(20)
-                .ToList();
-        }
-        return [];
-    }
+    /// <summary>
+    /// The builds a rollback can name with <c>--build</c>: every build (not a rollback run) in the window on the version
+    /// the pipeline runs now, newest first, the newest one per commit (owner decided 2026-12-16), at most 20. Health is
+    /// not a filter (owner decided 2027-01-02): the plan refuses a step that never ran the build.
+    /// </summary>
+    private IReadOnlyList<RollbackCandidate> CandidatesFor(IReadOnlyList<Run> pipelineRuns, PipelineVersion version, PlanStage cutStage) =>
+        [.. pipelineRuns
+            .Where(r => r.Rollback is null && r.VersionId == version.Id)
+            .OrderByDescending(r => r.Number)
+            .Select(r =>
+            {
+                // The cut stage's steps in that build: the commit its input names, and when the last of them finished.
+                var done = cutStage.Units
+                    .Select(u => attempts.ListForStep(r.Id, u.Name).LastOrDefault(a => a.Status is AttemptStatus.Succeeded))
+                    .OfType<Attempt>().ToList();
+                var commit = done.Select(a => StepHistory.CommitOf(a.Input, null)).FirstOrDefault(c => c is not null)
+                    ?? StepHistory.PushShaOf(r, RunOf);
+                return new RollbackCandidate(r.Number, r.VersionStamp, commit, done.Select(a => a.FinishedAt()).Max() ?? r.FinishedAt ?? r.CreatedAt);
+            })
+            // A build with no known commit is its own.
+            .DistinctBy(c => c.Commit ?? $"#{c.Run}")
+            .Take(20)];
 }

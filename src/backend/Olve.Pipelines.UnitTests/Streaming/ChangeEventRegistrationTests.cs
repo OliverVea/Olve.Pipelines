@@ -100,9 +100,9 @@ public class ChangeEventRegistrationTests
     {
         var w = Wire(RollbackTests.Manifest());
         var s = w.S;
+        var a = RollbackTests.Deployed(s);
         RollbackTests.Deployed(s);
-        RollbackTests.Deployed(s);
-        var rollback = ((Olve.Pipelines.Pipelines.Rollbacks.RollbackOutcome.Started)RollbackTests.Execute(s, RollbackTests.Plan(s))).Run;
+        var rollback = RollbackTests.RollBack(s, a);
         s.Succeed(rollback, "summary");
         s.Succeed(rollback, "deploy-prod");
         s.Succeed(rollback, "deploy-beta");
@@ -119,18 +119,18 @@ public class ChangeEventRegistrationTests
     {
         var w = Wire(RollbackTests.Manifest());
         var s = w.S;
-        RollbackTests.Deployed(s);
+        var a = RollbackTests.Deployed(s);
         RollbackTests.Deployed(s);
         Drain(w.Subscription);
 
-        var rollback = ((Olve.Pipelines.Pipelines.Rollbacks.RollbackOutcome.Started)RollbackTests.Execute(s, RollbackTests.Plan(s))).Run;
+        var rollback = RollbackTests.RollBack(s, a);
         var started = Drain(w.Subscription);
         s.Succeed(rollback, "summary");
         s.Fail(rollback, "deploy-prod");
         var failed = Drain(w.Subscription);
-        TestRunDomain.Pick(s.D.Rollbacks.Continue(s.Pipeline.Id, "tester"));
-        s.Succeed(rollback, "deploy-prod");
-        s.Succeed(rollback, "deploy-beta");
+        var again = RollbackTests.RollBack(s, a);
+        s.Succeed(again, "deploy-prod");
+        s.Succeed(again, "deploy-beta");
         var succeeded = Drain(w.Subscription);
 
         await Assert.That(started).Contains("blocked");

@@ -21,7 +21,7 @@ const cut = {
 
 const plan = (extra: Partial<RollbackPlan> = {}): RollbackPlan => ({
   cut,
-  build: null,
+  build: 11,
   stages: [
     {
       stage: { id: cut.id, systemName: 'beta', displayName: null },
@@ -84,12 +84,15 @@ function server(p: RollbackPlan, outcome = 'started') {
 describe('rollback', () => {
   test('prints the plan, and with --yes executes it with the steps it showed', async () => {
     const { fetch, requests } = server(plan());
-    const result = await pl(['rollback', 'alpha', '--until-stage', 'beta', '--yes'], {
-      fetch,
-    });
+    const result = await pl(
+      ['rollback', 'alpha', '--until-stage', 'beta', '--build', '11', '--yes'],
+      {
+        fetch,
+      },
+    );
     expect(result.code).toBe(0);
     expect(requests.find((r) => r.path.includes('/rollback/plan'))!.path).toBe(
-      `/api/pipelines/${ID}/rollback/plan?untilStage=beta`,
+      `/api/pipelines/${ID}/rollback/plan?untilStage=beta&build=11`,
     );
     expect(result.stdout).toMatch(/beta\s+#12\s+#11/);
     expect(result.stdout).toMatch(/prod\s+#11\s+unchanged\s+already on #11/);
@@ -100,7 +103,7 @@ describe('rollback', () => {
     const execute = requests.find((r) => r.method === 'POST')!;
     expect(execute.body).toEqual({
       untilStage: 'beta',
-      build: null,
+      build: 11,
       steps: [
         { step: 'smoke-beta', current: 12, target: 11 },
         { step: 'deploy-beta', current: 12, target: 11 },
@@ -113,9 +116,12 @@ describe('rollback', () => {
   test('after executing, names the blocked steps and how to lift each', async () => {
     const twoSteps = { ...cut, steps: ['deploy-beta', 'smoke-beta'] };
     const { fetch } = server(plan({ cut: twoSteps }));
-    const result = await pl(['rollback', 'alpha', '--until-stage', 'beta', '--yes'], {
-      fetch,
-    });
+    const result = await pl(
+      ['rollback', 'alpha', '--until-stage', 'beta', '--build', '11', '--yes'],
+      {
+        fetch,
+      },
+    );
     expect(result.code).toBe(0);
     expect(result.stdout).toContain(
       'Blocked the steps of stage beta: deploy-beta, smoke-beta.',
@@ -128,14 +134,17 @@ describe('rollback', () => {
   test('asks before executing, and a no changes nothing', async () => {
     const { fetch, requests } = server(plan());
     const asked: string[] = [];
-    const result = await pl(['rollback', 'alpha', '--until-stage', 'beta'], {
-      fetch,
-      stdinIsTerminal: true,
-      prompt: async (text) => {
-        asked.push(text);
-        return 'n';
+    const result = await pl(
+      ['rollback', 'alpha', '--until-stage', 'beta', '--build', '11'],
+      {
+        fetch,
+        stdinIsTerminal: true,
+        prompt: async (text) => {
+          asked.push(text);
+          return 'n';
+        },
       },
-    });
+    );
     expect(result.code).not.toBe(0);
     expect(asked[0]).toContain("Block stage beta's steps (deploy-beta) and roll back?");
     expect(requests.some((r) => r.method === 'POST')).toBe(false);
@@ -143,10 +152,13 @@ describe('rollback', () => {
 
   test('without a terminal or --yes it refuses to execute', async () => {
     const { fetch, requests } = server(plan());
-    const result = await pl(['rollback', 'alpha', '--until-stage', 'beta'], {
-      fetch,
-      stdinIsTerminal: false,
-    });
+    const result = await pl(
+      ['rollback', 'alpha', '--until-stage', 'beta', '--build', '11'],
+      {
+        fetch,
+        stdinIsTerminal: false,
+      },
+    );
     expect(result.code).not.toBe(0);
     expect(result.stderr).toContain('--yes');
     expect(requests.some((r) => r.method === 'POST')).toBe(false);
@@ -156,20 +168,25 @@ describe('rollback', () => {
     const refused = plan({
       order: [],
       reverts: [],
-      refusals: ['stage beta has no healthy build older than #12'],
+      refusals: [
+        "'deploy-prod' can't go back to #11: build #11 never ran it successfully",
+      ],
     });
     const { fetch } = server(refused, 'refused');
     const asked: string[] = [];
-    const result = await pl(['rollback', 'alpha', '--until-stage', 'beta'], {
-      fetch,
-      stdinIsTerminal: true,
-      prompt: async (text) => {
-        asked.push(text);
-        return 'y';
+    const result = await pl(
+      ['rollback', 'alpha', '--until-stage', 'beta', '--build', '11'],
+      {
+        fetch,
+        stdinIsTerminal: true,
+        prompt: async (text) => {
+          asked.push(text);
+          return 'y';
+        },
       },
-    });
+    );
     expect(asked[0]).toContain("Block stage beta's steps (deploy-beta) anyway");
-    expect(result.stdout).toContain('no healthy build older than #12');
+    expect(result.stdout).toContain('build #11 never ran it successfully');
     expect(result.stdout).toContain('pl step unblock "alpha/deploy-beta"');
     expect(result.code).toBe(1);
   });
@@ -191,11 +208,14 @@ describe('rollback', () => {
       refusals: [`'deploy-beta' can't go back to #11: ${problem}`],
     });
     const { fetch, requests } = server(refused, 'refused');
-    const result = await pl(['rollback', 'alpha', '--until-stage', 'beta'], {
-      fetch,
-      stdinIsTerminal: true,
-      prompt: async () => 'n',
-    });
+    const result = await pl(
+      ['rollback', 'alpha', '--until-stage', 'beta', '--build', '11'],
+      {
+        fetch,
+        stdinIsTerminal: true,
+        prompt: async () => 'n',
+      },
+    );
     expect(result.stdout).toMatch(
       /deploy-beta\s+rerun\s+#12\s+#11\s+-\s+its image 'image' is a built/,
     );
@@ -211,11 +231,14 @@ describe('rollback', () => {
     });
     warned.stages[0]!.stage.displayName = 'Beta';
     const { fetch } = server(warned);
-    const result = await pl(['rollback', 'alpha', '--until-stage', 'beta'], {
-      fetch,
-      stdinIsTerminal: true,
-      prompt: async () => 'n',
-    });
+    const result = await pl(
+      ['rollback', 'alpha', '--until-stage', 'beta', '--build', '11'],
+      {
+        fetch,
+        stdinIsTerminal: true,
+        prompt: async () => 'n',
+      },
+    );
     expect(result.stdout).toMatch(/Beta \(beta\)\s+#12\s+#11/);
     expect(result.stdout).toContain('Warnings:');
     expect(result.stdout).toContain('secret REGISTRY_PASSWORD is not set');
@@ -224,7 +247,16 @@ describe('rollback', () => {
   test('--dry-run prints the plan and changes nothing; a missing --until-stage value is a usage error', async () => {
     const { fetch, requests } = server(plan());
     const dry = await pl(
-      ['rollback', 'alpha', '--until-stage', 'beta', '--dry-run', '--json'],
+      [
+        'rollback',
+        'alpha',
+        '--until-stage',
+        'beta',
+        '--build',
+        '11',
+        '--dry-run',
+        '--json',
+      ],
       {
         fetch,
         stdinIsTerminal: false,
@@ -250,5 +282,48 @@ describe('rollback', () => {
       },
     );
     expect(decimal.code).toBe(2);
+  });
+  // Catches: a rollback without --build that changes something, or that gives no way to pick a build.
+  test('without --build it lists the builds to pick from and changes nothing', async () => {
+    const listing = plan({
+      build: null,
+      stages: [],
+      order: [],
+      reverts: [],
+      candidates: [
+        {
+          run: 12,
+          versionStamp: 'v4',
+          commit: 'abcdef0123',
+          deployedAt: '2026-12-16T10:00:00Z',
+        },
+        { run: 9, versionStamp: 'v4', commit: null, deployedAt: '2026-12-15T10:00:00Z' },
+      ],
+    });
+    const { fetch, requests } = server(listing);
+    const result = await pl(['rollback', 'alpha', '--until-stage', 'beta'], {
+      fetch,
+      stdinIsTerminal: false,
+    });
+    expect(result.code).toBe(0);
+    expect(requests.find((r) => r.path.includes('/rollback/plan'))!.path).toBe(
+      `/api/pipelines/${ID}/rollback/plan?untilStage=beta`,
+    );
+    expect(result.stdout).toMatch(/#12\s+abcdef0\s+v4/);
+    expect(result.stdout).toMatch(/#9\s+-\s+v4/);
+    expect(result.stdout).toContain(
+      'Pick one: pl rollback alpha --until-stage beta --build <build>',
+    );
+    expect(requests.some((r) => r.method === 'POST')).toBe(false);
+  });
+
+  test('--yes without --build is a usage error', async () => {
+    const { fetch, requests } = server(plan());
+    const result = await pl(['rollback', 'alpha', '--until-stage', 'beta', '--yes'], {
+      fetch,
+    });
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain('--yes needs --build');
+    expect(requests.some((r) => r.path.includes('/rollback'))).toBe(false);
   });
 });

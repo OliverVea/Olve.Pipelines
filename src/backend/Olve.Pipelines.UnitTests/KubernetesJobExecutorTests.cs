@@ -55,7 +55,8 @@ public class KubernetesJobExecutorTests
 
     private static Harness Build(string input = """{"sha":"abcdef1","mode":"normal"}""", TimeProvider? time = null, string? manifest = null)
     {
-        var k8s = new FakeKubernetes();
+        // A deleted Job is gone at the next poll (a cancelled attempt's watcher waits for that).
+        var k8s = new FakeKubernetes { PollsUntilGone = 0 };
         var storage = new FakeStorage();
         var durability = new FakeDurability();
         var scenario = new SchedulerScenario(manifest ?? TestFixtureManifest.Text);
@@ -394,6 +395,24 @@ public class KubernetesJobExecutorTests
         await Assert.That(h.Hello.Status).IsTypeOf<Cancelled>();
         await Assert.That(h.K8s.DeletedJobs).Contains(attempt.KubernetesJobName);
         await Assert.That(h.K8s.DeletedSecrets).Contains(HarnessStorageKeys.UrlSecretName(attempt.Id));
+    }
+
+    // Case 10 (rollback): the watcher of a cancelled attempt ends only once its Job (deleted in the foreground) is gone,
+    // so the step's key stays busy while the pod shuts down.
+    [Test]
+    public async Task CancelledWhileInProgress_WaitsUntilTheJobIsGone()
+    {
+        var h = Build();
+        var attempt = h.Hello;
+        var polls = 0;
+        h.K8s.States.Add(Running);
+        h.K8s.PollsUntilGone = 3;
+        h.K8s.OnPoll = () => { if (++polls == 2) h.Attempts.Cancel(attempt.Id).DiscardResult(); };
+
+        await RunWatcher(h, attempt.Id);
+
+        var afterDelete = h.K8s.Calls.SkipWhile(c => c != "delete-job").ToList();
+        await Assert.That(afterDelete).IsEquivalentTo(new[] { "delete-job", "poll", "poll", "poll", "poll", "delete-secret" }, TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
 
     [Test]

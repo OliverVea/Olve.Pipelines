@@ -53,6 +53,13 @@ public class StageScheduler(
             Advance(run.Id);
     });
 
+    /// <summary>Advances the pipeline's running rollback run: it waits while another run's attempt runs at or after its cut.</summary>
+    public void AdvanceRollback(Id<Pipeline> pipelineId) => schedulingLock.Run(() =>
+    {
+        if (rollbacks.Running(pipelineId) is { } rollback)
+            Advance(rollback.Id);
+    });
+
     /// <summary>What the scheduler would do with a step right now (also used by reruns).</summary>
     internal static StepDecision Decide(PlanStage stage, StepDescriptor step, IRunPool pool)
     {

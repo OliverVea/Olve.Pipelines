@@ -215,17 +215,14 @@ export class ConfigEditor extends LitElement {
 
   @property() declare value: string;
   @property({ attribute: false }) declare schema: JsonSchema | null;
-  @property({ type: Boolean }) declare readonly: boolean;
 
   private _view: EditorView | null = null;
   private readonly _lint = new Compartment();
-  private readonly _editable = new Compartment();
 
   constructor() {
     super();
     this.value = '';
     this.schema = null;
-    this.readonly = false;
   }
 
   /** The editor's current text (what the user typed). */
@@ -246,7 +243,6 @@ export class ConfigEditor extends LitElement {
           yamlLanguage(),
           lintGutter(),
           this._lint.of(this._linter()),
-          this._editable.of(EditorView.editable.of(!this.readonly)),
           autocompletion({ override: [complete(() => this.schema)] }),
           EditorView.updateListener.of((u) => {
             if (u.docChanged)
@@ -268,10 +264,6 @@ export class ConfigEditor extends LitElement {
       });
     if (changed.has('schema'))
       view.dispatch({ effects: this._lint.reconfigure(this._linter()) });
-    if (changed.has('readonly'))
-      view.dispatch({
-        effects: this._editable.reconfigure(EditorView.editable.of(!this.readonly)),
-      });
   }
 
   disconnectedCallback() {

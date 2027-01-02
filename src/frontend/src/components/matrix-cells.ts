@@ -130,9 +130,6 @@ export class MatrixCells extends LitElement {
         align-items: center;
         gap: 0.45rem;
       }
-      tr.selected td {
-        background: color-mix(in srgb, var(--color-primary) 8%, transparent);
-      }
       .reason {
         color: var(--color-text-muted);
         font-size: 0.78rem;
@@ -144,7 +141,6 @@ export class MatrixCells extends LitElement {
   @property({ attribute: false }) declare cells: CellState[] | null;
   @property() declare step: string;
   @property({ type: Boolean }) declare compact: boolean;
-  @property({ attribute: false }) declare selected: Cell | null;
 
   constructor() {
     super();
@@ -152,7 +148,6 @@ export class MatrixCells extends LitElement {
     this.cells = null;
     this.step = '';
     this.compact = false;
-    this.selected = null;
   }
 
   private _state(cell: Cell): CellState {
@@ -252,8 +247,7 @@ export class MatrixCells extends LitElement {
           <tbody>
             ${m.cells.map((cell) => {
               const s = this._state(cell);
-              const picked = this.selected && sameCell(this.selected, cell);
-              return html`<tr class=${picked ? 'selected' : ''}>
+              return html`<tr>
                 <td class="cell t-${toneOf(s.status)}">
                   <div class="in">
                     <span class="dot"></span>

@@ -115,7 +115,6 @@ export class ConfigForm extends LitElement {
   @property({ attribute: false }) declare schema: JsonSchema | null;
   /** Secret name → whether it has a value, for secret references. */
   @property({ attribute: false }) declare secrets: Map<string, boolean>;
-  @property({ type: Boolean }) declare readonly: boolean;
 
   @state() declare private _newKeys: Record<string, string>;
   private _issues = new Map<string, string[]>();
@@ -125,7 +124,6 @@ export class ConfigForm extends LitElement {
     this.text = '';
     this.schema = null;
     this.secrets = new Map();
-    this.readonly = false;
     this._newKeys = {};
   }
 
@@ -203,11 +201,7 @@ export class ConfigForm extends LitElement {
         ${s.description ? html`<span class="desc">${s.description}</span>` : nothing}
         <div class="row">
           <span class="muted">not set</span>
-          <button
-            class="btn small"
-            ?disabled=${this.readonly}
-            @click=${() => this._set(path, seedOf(s))}
-          >
+          <button class="btn small" @click=${() => this._set(path, seedOf(s))}>
             Add
           </button>
         </div>
@@ -217,11 +211,7 @@ export class ConfigForm extends LitElement {
         ${label}${required ? html`<span class="name req">*</span>` : nothing}
         ${
           optional
-            ? html`<button
-                class="btn small"
-                ?disabled=${this.readonly}
-                @click=${() => this._set(path, undefined)}
-              >
+            ? html`<button class="btn small" @click=${() => this._set(path, undefined)}>
                 Remove
               </button>`
             : nothing
@@ -234,7 +224,6 @@ export class ConfigForm extends LitElement {
               <span class="name">${union.discriminator}</span>
               <div class="control">
                 <select
-                  ?disabled=${this.readonly}
                   @change=${(e: Event) => {
                     const i =
                       (e.target as HTMLSelectElement).selectedIndex - (required ? 0 : 1);
@@ -295,7 +284,6 @@ export class ConfigForm extends LitElement {
     value: unknown,
     required: boolean,
   ): TemplateResult {
-    const ro = this.readonly;
     const unset = required
       ? nothing
       : html`<option ?selected=${value === undefined}>
@@ -309,7 +297,7 @@ export class ConfigForm extends LitElement {
           <span>
             <input
               type="checkbox"
-              ?disabled=${ro || required}
+              ?disabled=${required}
               .checked=${value !== undefined}
               @change=${(e: Event) =>
                 this._set(
@@ -334,7 +322,6 @@ export class ConfigForm extends LitElement {
       case 'boolean': {
         const options = kindOf(s) === 'boolean' ? [true, false] : optionsOf(s);
         return html`<select
-          ?disabled=${ro}
           @change=${(e: Event) => {
             const i = (e.target as HTMLSelectElement).selectedIndex - (required ? 0 : 1);
             this._set(path, i < 0 ? undefined : options[i]);
@@ -353,7 +340,6 @@ export class ConfigForm extends LitElement {
         const numeric = kindOf(s) !== 'string';
         return html`<input
           type=${numeric ? 'number' : 'text'}
-          ?readonly=${ro}
           .value=${value === undefined || value === null ? '' : String(value)}
           placeholder=${s.default !== undefined ? `default ${show(s.default)}` : ''}
           @change=${(e: Event) => {
@@ -372,7 +358,6 @@ export class ConfigForm extends LitElement {
                 <div>${this._item(s.items!, [...path, i], item)}</div>
                 <button
                   class="btn small"
-                  ?disabled=${ro}
                   @click=${() =>
                     this._set(
                       path,
@@ -386,7 +371,6 @@ export class ConfigForm extends LitElement {
           <span
             ><button
               class="btn small"
-              ?disabled=${ro}
               @click=${() => this._set(path, [...items, seedOf(s.items!)])}
             >
               Add
@@ -413,7 +397,6 @@ export class ConfigForm extends LitElement {
                 </div>
                 <button
                   class="btn small"
-                  ?disabled=${ro}
                   @click=${() => this._set([...path, name], undefined)}
                 >
                   Remove
@@ -424,7 +407,6 @@ export class ConfigForm extends LitElement {
             <input
               type="text"
               placeholder="new key"
-              ?readonly=${ro}
               .value=${draft}
               @input=${(e: Event) =>
                 (this._newKeys = {
@@ -434,9 +416,7 @@ export class ConfigForm extends LitElement {
             />
             <button
               class="btn small"
-              ?disabled=${
-                ro || !draft.trim() || entries.some(([n]) => n === draft.trim())
-              }
+              ?disabled=${!draft.trim() || entries.some(([n]) => n === draft.trim())}
               @click=${() => {
                 this._set([...path, draft.trim()], seedOf(item));
                 this._newKeys = { ...this._newKeys, [k]: '' };
@@ -448,7 +428,6 @@ export class ConfigForm extends LitElement {
       }
       default:
         return html`<textarea
-          ?readonly=${ro}
           .value=${value === undefined ? '' : JSON.stringify(value, null, 2)}
           @change=${(e: Event) => {
             const text = (e.target as HTMLTextAreaElement).value.trim();

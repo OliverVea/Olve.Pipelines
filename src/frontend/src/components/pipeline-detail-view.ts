@@ -150,7 +150,7 @@ export class PipelineDetailView extends LitElement {
     const q = new URLSearchParams(location.search);
     this._rerunOf = Number(q.get('rerun')) || null;
     this._rerunInput = null;
-    this._triggerOpen = q.get('trigger') === '1' || this._rerunOf !== null;
+    this._triggerOpen = this._rerunOf !== null;
     this._step = q.get('step') ?? '';
     new LiveController(
       this,

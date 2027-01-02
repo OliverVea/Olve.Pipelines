@@ -72,7 +72,7 @@ shows the latest attempt whatever its status; output and files use the latest su
 
 | Do this | `pl` | UI |
 |---|---|---|
-| Start a run | `pl trigger <pipeline> [--input json\|@file] [--field k=v …]` — prints `<pipeline>#<run>` | Pipeline view → trigger form (run plan preview) |
+| Start a run | `pl trigger <pipeline> [--input json\|@file] [--field k=v …]` — prints `<pipeline>#<run>` | Pipeline view → trigger form |
 | List runs | `pl run list <pipeline>` | Runs tab: each run's newest commit; open a row for all its changes |
 | Inspect a run | `pl run get <pipeline>#<run>` — input, version and config snapshot (`v8, config #5`), what started it, its changes, stages, each step's status/reason, blocked/held and links (`→ <url>`) | Run view: version, trigger (its event and timeline), critical path, input, changes |
 | Cancel | `pl run cancel <pipeline>#<run>` | Run view → Cancel |

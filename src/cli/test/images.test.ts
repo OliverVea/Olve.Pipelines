@@ -16,7 +16,6 @@ const step = (imageFrom?: string): DevStep => ({
   secrets: [],
   input: {},
   optionalInputs: {},
-  isFailureHandler: false,
   externalInputs: {},
   preflight: false,
   cellsInputs: {},

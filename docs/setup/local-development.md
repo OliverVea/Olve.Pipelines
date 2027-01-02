@@ -23,8 +23,8 @@ pl dev validate [--json]       # describe, then the service's reconcile checks; 
 ```
 
 `pl dev describe` evaluates the entry point and what it imports (never running handlers) exactly
-like the build Job and prints the input model, secrets, triggers, stages, `when` blocks, failure handlers
-and the CI checks.
+like the build Job and prints the input model, secrets, triggers, stages, `when` blocks and the CI
+checks.
 `--json` prints the canonical manifest. For this repo's fixture:
 
 ```text
@@ -56,9 +56,6 @@ stages:
     none:
     webhook:
       9.  notify-webhook       alpine:3.22
-
-failure handlers:
-  log-failure            on any step
 ```
 
 `pl dev validate` posts the manifest to the instance you are logged in to
@@ -156,7 +153,6 @@ pl dev pipeline --field sha=<sha> --field deployTo=beta [--until <step>] [--only
 - `--from <pipeline>#<run>` starts from that run's pool instead (see above); with `--only` it runs some
   steps locally on that run's data.
 - `--until <step>` stops after the stage containing `<step>`.
-- Failure handlers are not run.
 - With `--config` / `--config-from`, each `select` runs only the case that config picks; without
   one, every case's steps run.
 

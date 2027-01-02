@@ -137,11 +137,6 @@ function resolveRef(
       );
       return absent;
     }
-  } else if (root === 'failure') {
-    problems.push(
-      'failure-handler steps take a FailureContext; pass it with --input-file',
-    );
-    return absent;
   } else {
     const entry = pool.steps.get(root!);
     if (entry?.status !== 'succeeded') {

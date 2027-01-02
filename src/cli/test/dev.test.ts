@@ -269,9 +269,6 @@ describe('input', () => {
     expect(assemble(step('notify'), pool).skippedBecause[0]).toContain(
       "needs 'deploy', which was skipped (when)",
     );
-    expect(assemble(demo().failureHandlers[0]!.step, pool).problems[0]).toContain(
-      '--input-file',
-    );
   });
 
   test('the pool keeps succeeded outputs with their files, round-trips, and refuses a corrupt file', () => {
@@ -307,7 +304,8 @@ describe('pl dev', () => {
     expect(human.stdout).toContain('input:    Req { sha*, deployTo="beta" (beta|prod)');
     expect(human.stdout).toContain('when deployTo in ["prod"]:');
     expect(human.stdout).toContain('[waits for: verdict (Verdict)]');
-    expect(human.stdout).toContain('triage                 on deploy');
+    // An older manifest's failureHandlers are ignored.
+    expect(human.stdout).not.toContain('triage');
     expect((await dev(['describe', '--json'], h, p)).stdout).toBe(demoText);
     h.state.describeExit = 78;
     h.state.describeStderr = 'step src: image is empty';

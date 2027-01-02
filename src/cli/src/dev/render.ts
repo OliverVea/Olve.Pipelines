@@ -85,12 +85,6 @@ export function renderManifest(o: (line: string) => void, m: DevManifest): void 
   o('');
   o('stages:');
   renderStages(o, m.stages, '  ');
-  if (m.failureHandlers.length) {
-    o('');
-    o('failure handlers:');
-    for (const { step, scope } of m.failureHandlers)
-      o(`  ${step.name.padEnd(22)} on ${scope ? scope.join(', ') : 'any step'}`);
-  }
   if (m.ci) {
     o('');
     o(m.ci.description ? `ci — ${m.ci.description}` : 'ci:');
@@ -164,10 +158,7 @@ function inputFields(schema: JsonObject | undefined): string[] {
   });
 }
 
-const triggerLabel = (t: JsonObject) =>
-  str(t.kind) === 'poll'
-    ? `${str(t.name)} (GET ${str(t.url)} every ${t.intervalSeconds}s)`
-    : (str(t.name) ?? str(t.kind) ?? '?');
+const triggerLabel = (t: JsonObject) => str(t.name) ?? str(t.kind) ?? '?';
 
 export function renderSummary(console: DevConsole, results: StepResult[]): void {
   if (console.json) {

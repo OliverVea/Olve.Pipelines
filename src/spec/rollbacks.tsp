@@ -51,7 +51,7 @@ model PlannedRollbackStep {
 
   /**
    * A newer attempt of the step that started running and did not succeed (failed, cancelled, lost or still running):
-   * that attempt's build. It may have applied part of that build, so the step reruns even when `current` is the target.
+   * that attempt's build. It may have applied part of that build, so it counts as what the step runs when it is newer.
    * Null when there is no such attempt.
    */
   attempted: int32 | null;
@@ -70,10 +70,10 @@ model PlannedRollbackStep {
 model PlannedRollbackStage {
   stage: StageView;
 
-  /** The newest build that ran in the stage; null when nothing ran there yet. */
+  /** The newest build that started deploying in the stage; null when nothing ran there yet. */
   current: int32 | null;
 
-  /** The build it goes back to; null when it stays as it is (`reason` says why). */
+  /** The target build when a step of the stage goes back to it; null when the stage stays as it is (`reason` says why). */
   target: int32 | null;
 
   /** Why the stage stays as it is or can't go back; null when it goes back to `target`. */
@@ -81,7 +81,7 @@ model PlannedRollbackStage {
   steps: PlannedRollbackStep[];
 }
 
-/** A build the cut stage could go back to instead: healthy there, on the same pipeline version, older than what it runs now. */
+/** A build to pick as the target: in the window, on the same pipeline version. */
 model RollbackCandidate {
   run: int32;
   versionStamp: string;
@@ -89,7 +89,7 @@ model RollbackCandidate {
   /** The commit the build ran (its input's `source.sha`, else the commit its run was pushed for); null when neither is known. */
   commit: string | null;
 
-  /** When the build finished the cut stage. */
+  /** When the build finished the cut stage (when the run ended, else when it was created, if it never got there). */
   deployedAt: utcDateTime;
 }
 
@@ -100,7 +100,7 @@ model RollbackCandidate {
 model RollbackPlan {
   cut: RollbackCut;
 
-  /** The build asked for; null = each stage's default target. */
+  /** The target build; null = none named yet: the plan only lists `candidates` to pick from and plans nothing. */
   build: int32 | null;
 
   /** Every stage from the cut on, in pipeline order. */
@@ -112,7 +112,7 @@ model RollbackPlan {
   /** The builds it reverts. */
   reverts: int32[];
 
-  /** Other builds the cut stage could go back to, newest first (at most 20). */
+  /** The builds to pick the target from: every build in the window on the same pipeline version, newest first, the newest one per commit (at most 20). */
   candidates: RollbackCandidate[];
 
   refusals: string[];
@@ -136,7 +136,8 @@ model RollbackRequest {
   /** The stage's systemName or id; a systemName wins when a value matches both. */
   untilStage: string;
 
-  build?: int32 | null;
+  /** The target build: each step from the cut on goes back to it when it is older than the newest build that started deploying there. */
+  build: int32;
 
   /** The plan's `order`: if what ran changed since, the request is refused with 409 and nothing changes (nothing is blocked either). */
   steps: RollbackExpectedStep[];
@@ -149,14 +150,7 @@ model RollbackResultStarted {
   run: int32;
 }
 
-/** A rollback of this cut or an earlier one was running; the request joined it: `run` is its number. */
-model RollbackResultJoined {
-  outcome: "joined";
-  plan: RollbackPlan;
-  run: int32;
-}
-
-/** Every stage already runs its target: only the blocks were set (on the cut stage's steps). */
+/** Every step already runs the target or an older build: only the blocks were set (on the cut stage's steps). */
 model RollbackResultNothingToDo {
   outcome: "nothingToDo";
   plan: RollbackPlan;
@@ -172,7 +166,6 @@ model RollbackResultRefused {
 @discriminated(#{ envelope: "none", discriminatorPropertyName: "outcome" })
 union RollbackResult {
   started: RollbackResultStarted,
-  joined: RollbackResultJoined,
   nothingToDo: RollbackResultNothingToDo,
   refused: RollbackResultRefused,
 }
@@ -220,10 +213,10 @@ model RollbackStatus {
 @route("/api")
 interface Rollbacks {
   /**
-   * What `pl rollback --until-stage <stage>` would do: each stage from the cut on goes to the newest build healthy there
-   * (that run applied the stage and every step there succeeded) that is older than what it ran last and not
-   * newer than an earlier stage's target; each of its steps reruns with the input that build ran it with. `build` uses
-   * one build instead. Read-only: it changes and blocks nothing.
+   * What `pl rollback --until-stage <stage> --build <run>` would do: each step from the cut on goes back to `build` when
+   * that is older than the newest build that started deploying there, rerunning with the input `build` ran it with;
+   * every other step stays. Without `build` it plans nothing and lists the `candidates`. Read-only: it changes and
+   * blocks nothing.
    */
   @summary("Plan a rollback")
   @get @route("pipelines/{pipelineId}/rollback/plan") plan(
@@ -234,22 +227,17 @@ interface Rollbacks {
 
   /**
    * Blocks the cut stage's steps (ordinary step blocks: runs are held there, the rollback run is not; lift each with
-   * `POST …/steps/{step}/unblock`), then rolls back: a rollback run cancels every attempt at or after the cut and reruns
-   * each step there with its target build's recorded input, the last stage first. A refused plan reruns nothing and still
-   * blocks the cut stage's steps.
-   * 409 when what ran changed since the caller's plan.
+   * `POST …/steps/{step}/unblock`), then rolls back: a rollback run cancels the other runs past the cut (their attempts
+   * there that have not started are cancelled, running ones finish), waits until nothing runs at or after the cut, and
+   * reruns the plan's steps with the target build's recorded input, the last stage first. A refused plan reruns nothing
+   * and still blocks the cut stage's steps.
+   * 409 when what ran changed since the caller's plan, or while another rollback runs.
    */
   @summary("Roll back")
   @post @route("pipelines/{pipelineId}/rollback") execute(
     @path @format("uuid") pipelineId: string,
     @body body: RollbackRequest,
   ): RollbackResult | NotFound | BadRequest | Conflict | ServiceUnavailable;
-
-  /** Continues the newest rollback run that failed or was cancelled, from its failed step; blocks its cut stage's steps again. */
-  @summary("Continue a failed rollback")
-  @post @route("pipelines/{pipelineId}/rollback/continue") continueRollback(
-    @path @format("uuid") pipelineId: string,
-  ): RollbackRun | NotFound | Conflict | ServiceUnavailable;
 
   @summary("Get a pipeline's rollback state")
   @get @route("pipelines/{pipelineId}/rollback") status(@path @format("uuid") pipelineId: string): RollbackStatus | NotFound;

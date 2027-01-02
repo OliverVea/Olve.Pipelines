@@ -6,7 +6,7 @@ import type { Option } from './registry';
 /** The page size `--all` and whole-list reads ask for: the server's maximum. */
 export const ALL_PAGE = 500;
 
-export const MAX_INT = 2_147_483_647;
+const MAX_INT = 2_147_483_647;
 
 /** The flags and options of a paged list command; `size` is the list's default page size. */
 export const pagingOptions = (noun: string, size: number): Record<string, Option> => ({
@@ -16,7 +16,7 @@ export const pagingOptions = (noun: string, size: number): Record<string, Option
 });
 
 /** An integer option from `min` to `max`, or undefined when it is not given. */
-export function intOption(
+function intOption(
   text: string | undefined,
   name: string,
   min: number,

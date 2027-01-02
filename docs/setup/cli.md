@@ -88,7 +88,7 @@ pl pipeline disable-history <pipeline> [--limit <n>] [--offset <n>] [--all]   # 
 
 # runs. Addresses: <pipeline>#<run>[/<step>[@<attempt>]]; a matrix cell is a step: '<pipeline>#<run>/<step>[os=linux,arch=x64]' (quote it: [...] is a shell glob)
 pl trigger <pipeline> [--input <json|@file|@->] [--field k=v ...]   # prints <pipeline>#<run>
-pl run list <pipeline> [--limit <n>] [--offset <n>] [--all]   # newest first, 20 a page; --page <n> --page-size <n> still work (offset = page × size)
+pl run list <pipeline> [--limit <n>] [--offset <n>] [--all]   # newest first, 20 a page
 pl run get <pipeline>#<run>
 pl run cancel <pipeline>#<run>
 pl run pause <pipeline>#<run>                          # its current stage finishes; no later stage starts until unpaused
@@ -118,7 +118,7 @@ pl step block <pipeline>/<step>                        # a matrix step holds all
 pl step unblock <pipeline>/<step>
 
 # CI of pull requests. CI runs have numbers of their own: <pipeline>#ci<run>[/<step>[@<attempt>]] (<pipeline>#<run> is a deploy run); <pr> is 12 or #12
-pl ci ls <pipeline> [--closed] [--limit <n>] [--offset <n>] [--all]   # newest first by number, 20 a page (--page/--page-size still work); PRs with their latest run: status, steps passed, run, commit; draft/conflict/stale
+pl ci ls <pipeline> [--closed] [--limit <n>] [--offset <n>] [--all]   # newest first by number, 20 a page; PRs with their latest run: status, steps passed, run, commit; draft/conflict/stale
 pl ci show <pipeline> <pr>                             # the PR and every CI run that tested it
 pl ci get <pipeline>#ci<run>                           # what it tested, stages and steps; a reused step names the attempt it reuses
 pl ci cancel <pipeline>#ci<run>

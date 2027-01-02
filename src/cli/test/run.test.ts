@@ -318,7 +318,7 @@ describe('run get and list', () => {
         ? { body: slice([alpha]) }
         : { body: { items: [run()], offset: 20, limit: 20, totalCount: 41 } },
     );
-    const result = await pl(['run', 'list', 'alpha', '--page', '1'], { fetch });
+    const result = await pl(['run', 'list', 'alpha', '--offset', '20'], { fetch });
     expect(result.code).toBe(0);
     expect(requests.at(-1)!.path).toBe(`/api/pipelines/${ID}/runs?offset=20&limit=20`);
     expect(result.stdout).toContain('#15');

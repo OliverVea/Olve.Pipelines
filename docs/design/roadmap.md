@@ -63,6 +63,29 @@ What is being worked on next, agreed with Oliver, and the known gaps. The design
    - Steps carry provenance (package, version, author, repository, docs; optionally verified npm
      provenance).
 
+## After the rollback simplification
+
+The next part of the vision. These are ideas, not designs: each needs design work, and Oliver's yes
+on it, before anything is built. They touch preemption, scheduling, the helm steps and rollback, so
+they build on the rollback simplification (Olve Platform's PR in flight) and come after it lands.
+Oliver decides the order.
+
+1. **Safe cancellations.** A cancel lets the running step finish, then stops the run. A cancel is
+   hard today: the attempt is marked Cancelled, its Job is deleted and the pod is killed after the
+   grace period, which can leave a helm release pending-upgrade or a VM half-installed.
+2. **Step cleanup definitions.** A step says how to clean up after it is interrupted, the way it can
+   override its rollback action. Library steps ship their own, such as the helm steps clearing a
+   pending-upgrade release.
+3. **Baking.** After a deploy, a build soaks for a while before it counts as good or is promoted.
+4. **Rollback after baking.** A build that goes bad while it bakes is rolled back.
+5. **Automated rollback.** A failing check starts a rollback by itself. The simplified rollback
+   requires `--build`, so an automatic one needs a rule for picking its build (for example the last
+   build that finished baking in those stages); that rule is Oliver's decision.
+
+Oliver's caveat on baking and rollback: it clashes with the pipeline layout, or it creates many
+small separate stages where odd things can happen when several builds go through the pipeline at
+once.
+
 ## Deadline
 
 - **npm staged publishing**, before late January 2027. `NPM_TOKEN` is a package-scoped

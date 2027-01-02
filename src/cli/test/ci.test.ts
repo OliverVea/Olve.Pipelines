@@ -141,7 +141,7 @@ const entry = (overrides: Record<string, unknown> = {}): QueueEntry => {
 };
 
 const events = {
-  stream: ['event: hello\ndata: {"type":"hello","lastEventId":"1-0"}\n\n'],
+  stream: ['event: hello\ndata: {"type":"hello"}\n\n'],
 };
 
 const ciPath = `/api/pipelines/${ID}/ci`;
@@ -321,7 +321,6 @@ describe('ci commands', () => {
             attempt: 2,
             status: 'succeeded',
             output: { ok: true },
-            outputKey: null,
           },
         };
       if (req.path.startsWith(`${ciPath}/runs/7/steps/test/files`))
@@ -706,7 +705,6 @@ describe('ci reliability', () => {
       {
         step: 'test',
         attempts: 10,
-        failures: 4,
         ownFailures: 3,
         infrastructureFailures: 1,
         timeouts: 0,

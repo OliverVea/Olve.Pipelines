@@ -33,7 +33,6 @@ const run = (
   supersededByNumber: null,
   rerunOfNumber: null,
   configSnapshot: null,
-  versionId: ID,
   commitSha: null,
   input: { sha: 'abcdef1234' },
   continuable: true,
@@ -46,7 +45,6 @@ const run = (
     pushedAt: null,
     noticedAt: null,
     configReadyAt: null,
-    mapStartedAt: null,
     mapFinishedAt: null,
     event: null,
   },
@@ -55,7 +53,6 @@ const run = (
 
 const stepView = (name: string, overrides: Partial<RunStep> = {}): RunStep => ({
   name,
-  stepVersion: 1,
   status: 'pending',
   reason: null,
   attemptCount: 0,
@@ -68,7 +65,7 @@ const stepView = (name: string, overrides: Partial<RunStep> = {}): RunStep => ({
 });
 
 const events = {
-  stream: ['event: hello\ndata: {"type":"hello","lastEventId":"1-0"}\n\n'],
+  stream: ['event: hello\ndata: {"type":"hello"}\n\n'],
 };
 
 describe('wait', () => {
@@ -115,7 +112,6 @@ describe('wait', () => {
         steps: [
           {
             name: 'build',
-            stepVersion: 1,
             status: 'succeeded',
             reason: null,
             attemptCount: 1,
@@ -127,7 +123,6 @@ describe('wait', () => {
           },
           {
             name: 'approve',
-            stepVersion: 1,
             status: 'waiting',
             reason: null,
             attemptCount: 1,

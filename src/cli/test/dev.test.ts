@@ -860,7 +860,6 @@ function fakeRunApi() {
           attempt: Number(output[2]),
           status: 'succeeded',
           output: outputs[output[1]!] ?? null,
-          outputKey: null,
         },
       };
     const file = /\/steps\/build\/files\/(.+)\?attempt=2$/.exec(req.path);

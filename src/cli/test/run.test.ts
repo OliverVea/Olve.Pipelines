@@ -47,7 +47,6 @@ const run = (overrides: Partial<Run> = {}): Run => ({
   supersededByNumber: null,
   rerunOfNumber: null,
   configSnapshot: 13,
-  versionId: ID,
   commitSha: 'dbdb4b02dc1f',
   input: { mode: 'normal', sha: '1234567' },
   continuable: true,
@@ -58,7 +57,6 @@ const run = (overrides: Partial<Run> = {}): Run => ({
       steps: [
         {
           name: 'hello',
-          stepVersion: 2,
           status: 'succeeded',
           reason: 'boom',
           attemptCount: 2,
@@ -78,7 +76,6 @@ const run = (overrides: Partial<Run> = {}): Run => ({
       steps: [
         {
           name: 'last',
-          stepVersion: null,
           status: 'held',
           reason: null,
           attemptCount: 0,
@@ -99,7 +96,6 @@ const run = (overrides: Partial<Run> = {}): Run => ({
     pushedAt: null,
     noticedAt: null,
     configReadyAt: null,
-    mapStartedAt: null,
     mapFinishedAt: null,
     event: null,
   },
@@ -113,7 +109,7 @@ describe('trigger', () => {
       if (req.path === `/api/pipelines/${ID}/versions`)
         return {
           body: {
-            activation: { type: 'active', versionId: ID, versionNumber: 4, since: '' },
+            activation: { type: 'active', versionNumber: 4 },
             versions: [],
           },
         };
@@ -414,7 +410,7 @@ describe('input answer', () => {
           runNumber: 15,
           stepName: 'approve',
           number: 1,
-          status: { type: 'scheduled', submissionAttempts: 0 },
+          status: { type: 'scheduled' },
           createdAt: '',
         },
       };

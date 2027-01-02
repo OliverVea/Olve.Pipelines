@@ -147,13 +147,13 @@ Order, smallest and least coupled first, so the pattern settles before the big o
 8. Runs and Attempts — done 2026-10-28: `Run` is the whole run (the summary's fields plus version,
    commit, input, continuability, stages and config); `RunSummary` the list item; the list takes
    `offset`/`limit` and answers `RunList {items, offset, limit, total}` (the server's page type is
-   gone; since 2026-12-15 a `@paged` slice, `totalCount` for `total`). `RunStart` (a union on `outcome`, `run` on `started` and `deduplicated`) answers start and rerun; `Attempt` keeps its discriminated
+   gone; since 2026-12-15 a `@paged` slice, `totalCount` for `total`). `RunStart` (a union on `outcome`, `run` on `started`) answers start and rerun; `Attempt` keeps its discriminated
    `status` (`@discriminated` union); the run-scoped step operations (`RunSteps`) and the
    cross-pipeline attempt list moved with it. Still hand-written: the file download (binary) and
    the log stream (SSE), with the manifest validation and the webhooks.
-9. Triggers — decided 2026-10-28: the inbound deliveries (`POST /api/hooks/{pipelineId}/{trigger}`,
-   the callback-input hook, the GitHub binding webhook) stay hand-written. They are not client
-   operations: raw bodies verified by the trigger's own secret, answered with 202/401/413/429/503.
+9. Triggers — decided 2026-10-28: the inbound deliveries (the callback-input hook, the GitHub binding webhook) stay
+   hand-written. They are not client operations: raw bodies verified by their own secret, answered
+   with 202/401/413/503.
 10. Events — done 2026-10-28: `GET /api/events` and the step log stream are `SSEStream`s of
     `@events` unions (`ChangeEvent`, `LogEvent`); the broadcaster and the log streamer yield the
     contract's typed events, so each notice's data now also carries `type` (the event name) and
@@ -191,7 +191,7 @@ binder rather than a 200 report).
 **Every endpoint is a contract operation**, the web UI fallback aside; `EndpointAuthTests` fails on
 any endpoint without the generated operation metadata. That includes the step file download
 (`RunSteps.download`, a `{+path}` catch-all streaming `bytes`), the inbound hooks (`hooks.tsp`:
-the GitHub binding webhook and webhook triggers take the raw body for signatures; callback inputs)
+the GitHub binding webhook takes the raw body for its signature; callback inputs)
 and the `pl` downloads and install scripts (`distribution.tsp`, outside `/api`). Request headers,
 the remote IP and the request origin come through `IHttpContextAccessor`. A download registers
 the S3 response for disposal with the request, since the generated `StreamResponse` disposes only

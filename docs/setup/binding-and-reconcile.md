@@ -16,14 +16,22 @@ pipeline; every pipeline has exactly one.
 | `branch` | branch to watch (default `main`) |
 | `path` | pipeline directory in the repo (default `.pipelines`) |
 | `credentialsSecret` | the **key name** in the pipeline's Secret holding a GitHub token (omit for a public repo) — a reference, never the token |
+| `polls` | off, the binding syncs only on reconcile-now or its webhook |
+
+Its live state is the binding status (`GET …/binding/status`, `pl binding status`):
+
+| Field | Meaning |
+|---|---|
 | `lastReconciledSha` / `lastPushSha` | the config commit last reconciled / the branch head last turned into a push trigger |
 | `head` | the newest commit on the branch (`sha`, `message`, `committedAt`) as the last push check read it; null for a pipeline without an `onPush` trigger |
-| `status` | last reconcile `result`, `lastSyncTime`, `problems`, `warnings`, `sha`, `inProgress`, `versionNumber` (the version it switched to) |
+| `result`, `lastSyncTime`, `problems`, `warnings` | the last reconcile: its result, when it finished, its problems, and its manifest warnings followed by the CI and preview warnings |
+| `reconcileSha`, `reconcileInProgress`, `reconciledVersion` | the commit the last reconcile was for, whether one runs now, and the version the last successful one switched to |
+| `activation`, `pending` | the active version or the switch in progress, and a version waiting to activate |
 
 | `pl` command | Purpose |
 |---|---|
 | `pl binding create <repo> [--branch <b>] [--path <dir>] [--credentials-secret <key>]` | Create a pipeline bound to a repo. Rolls the pipeline back if the bind fails. |
-| `pl binding get <pipeline>` | Show the binding |
+| `pl binding get <pipeline>` | Show the binding and its live state (`--json`: `{binding, status}`) |
 | `pl binding status <pipeline>` | Reconcile result, commit, in-progress flag, resulting and active version, problems and warnings, the branch's newest commit |
 | `pl binding set-credentials <pipeline> [key]` | Set (or, with no key, clear) the token key |
 | `pl binding set-branch <pipeline> <branch>` | Move the binding to another branch of the same repo |

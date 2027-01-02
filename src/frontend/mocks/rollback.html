@@ -816,21 +816,33 @@
         deploying beta. Rollback run #45 takes every stage from Beta on back to #41. Parts
         outlined in gold dashes are new.
       </p>
-      <h3 style="margin-top: 0.9rem">New, for your yes</h3>
+      <h3 style="margin-top: 0.9rem">New elements</h3>
       <ul>
         <li><b>A Roll back button</b> in the pipeline header, next to Trigger (§2).</li>
         <li>
-          <b>A Roll back dialog</b>: pick a stage (the active version's named stages:
-          displayName with systemName) and a build from the plan's
+          <b>A Roll back dialog</b>: pick any stage and a build from the plan's
           <code>candidates</code>, then the read-only plan (<code>stages</code>,
           <code>order</code>, <code>reverts</code>, <code>warnings</code>,
           <code>refusals</code>), then execute. It uses the existing
           <code>GET …/rollback/plan</code> and <code>POST …/rollback</code> (§3–§7).
         </li>
         <li>
+          <b>A stage id in the UI's manifest</b> (approved): each stage of a version
+          carries the id the server gave it, so a stage without a systemName can be picked
+          too, and is sent as <code>untilStage</code> by its id. It is shown as "Stage 5 ·
+          notify": its place in the pipeline and its steps (§3, §4).
+        </li>
+        <li>
+          <b>Plain refusal text</b>: each refused step says in plain words why it can't go
+          back and what to do (§5, with every reason in §12). The UI writes it from the
+          step's <code>problem</code> and the target run; §12 also proposes the same
+          wording for the server's own texts.
+        </li>
+        <li>
           <b>A confirm button that names the blocks</b>: "Block Beta's steps and roll
-          back". For a refused plan it becomes "Block Beta's steps anyway", and with
-          nothing to do "Block smoke's step" (§4–§6).
+          back". For a refused plan it becomes "Only block Beta's steps", because a
+          refused rollback rolls back no step at all, not even the ones without a problem.
+          With nothing to do it is "Block smoke's step" (§4–§6).
         </li>
         <li>
           <b>A rollback run's page</b>: the header links "rollback until Beta · reverts
@@ -839,56 +851,28 @@
           to and status (from <code>GET …/rollback</code>) (§9).
         </li>
         <li>
-          <b>Roll back again</b> replaces Trigger again on a rollback run's page. The
-          server refuses reruns and continues of a rollback run, so step retry is hidden
-          there too (§9, §11).
+          <b>Roll back again</b> replaces Trigger again on the newest rollback run's page.
+          The server refuses reruns and continues of a rollback run, so step retry is
+          hidden there too (§9, §11). An older rollback run's page has neither (§13).
         </li>
         <li>
-          <b>Cancelled runs on the rollback run's page</b>: the runs it cancelled.
-          <b>This needs a new API field</b> (e.g.
-          <code>RollbackRun.cancelledRuns: int32[]</code>). Today the only trace is the
-          reason <code>cancelled: rollback run #45</code> on an attempt, and a run
-          cancelled between steps has no attempt to carry it (§9).
-        </li>
-        <li>
-          <b>An alert on the pipeline header</b> while a rollback's blocks hold: "Rollback
-          run #45 took Beta back to #41; Beta's steps are blocked". This is new text, so
-          it's a proposal (see question 2) (§8).
+          <b>Cancelled runs on the rollback run's page</b> (approved): the runs it
+          cancelled, from a <b>new API field</b>
+          <code>RollbackRun.cancelledRuns: int32[]</code> (§9).
         </li>
       </ul>
       <p class="muted" style="font-size: 0.82rem; margin: 0.3rem 0 0">
-        Nothing else is new: the blocks are today's step lock and "blocked · holding #n"
-        note, a lost run is today's run page with its step reason, and unblocking is
-        today's lock button.
+        Nothing else is new: after a rollback the cut stage's steps show today's lock and
+        "blocked · holding #n" note and nothing more, a lost run is today's run page with
+        its step reason, and unblocking is today's lock button.
       </p>
       <h3 style="margin-top: 0.9rem">Open questions</h3>
       <ol style="font-size: 0.88rem; margin: 0.4rem 0; padding-left: 1.2rem">
-        <li>
-          <b>Cancelled runs</b> needs a new API field
-          (<code>RollbackRun.cancelledRuns</code>). Add it, or drop the list and rely on
-          each lost run's step reason (§10)?
-        </li>
-        <li>
-          Should the <b>pipeline header alert</b> (§8) go in? It would come from
-          <code>GET …/rollback</code> (latest) and show while any of its cut steps is
-          still blocked. Without it, the closed locks are the only sign.
-        </li>
-        <li>
-          A stage without a systemName: the UI's manifest has no stage id to send as
-          <code>untilStage</code>. Offer only named stages (as drawn), or add the stage id
-          to the version's manifest (a new field)?
-        </li>
         <li>
           The running-rollback 409 is the server's text, including
           <code>pl wait rollback</code>. Keep it as it is, or give the UI its own wording?
           Also, should Roll back be disabled while <code>GET …/rollback</code> says one is
           Running?
-        </li>
-        <li>
-          <code>GET …/rollback</code> returns only the newest rollback run. An older
-          rollback run's page has only <code>rollback.cut</code> and <code>reverts</code>:
-          no Rolls back table, and no target build for Roll back again. Accept that
-          reduced page, or add the target build to <code>RunRollback</code> (a new field)?
         </li>
         <li>
           While the rollback waits for attempts past the cut to finish, its steps are only
@@ -897,6 +881,10 @@
         <li>
           On a rollback run's page, the stages before the cut show "never run" in the
           stage graph. Keep the graph there, or show only the Rolls back table?
+        </li>
+        <li>
+          Refusal text (§12): should the server's own texts change to the plain wording
+          (so <code>pl</code> says the same), or only the UI?
         </li>
       </ol>
       <h3 style="margin-top: 0.9rem">Sections</h3>
@@ -912,6 +900,8 @@
         <li>Rollback run #45, all its states</li>
         <li>Run #44, cancelled by the rollback</li>
         <li>A failed rollback, run again</li>
+        <li>Refusal wording, every reason</li>
+        <li>An older rollback run</li>
       </ol>
     </div>
     <div id="root"></div>
@@ -952,7 +942,7 @@
           ? `${s.disp} <span class="mono muted">${s.sys}</span>`
           : s.sys
             ? `<span class="mono">${s.sys}</span>`
-            : `<span class="mono muted">3c9e…a1</span>`;
+            : `Stage 5 <span class="muted">· notify</span>`;
 
       function tile(name, st = {}) {
         const status = st.status ?? 'not-run';
@@ -1032,7 +1022,7 @@
   ${
     open
       ? `<div class="opts">
-     <div>Build (build)</div><div class="on">Beta (beta)</div><div>smoke</div><div>Prod (prod)</div><div class="off">unnamed stage 5 (no systemName)</div></div>`
+     <div>Build (build)</div><div class="on">Beta (beta)</div><div>smoke</div><div>Prod (prod)</div><div class="newmark">Stage 5 · notify</div></div>`
       : `<select class="sel"><option>${chosen}</option></select>`
   }
   <span class="side-note" style="font-weight:400">That stage and every stage after it go back; its steps are blocked.</span></label>`;
@@ -1101,7 +1091,7 @@
     <div class="status">
       <div class="cell"><span class="label">Version</span><a class="value">v7</a><span class="sub">built from <span class="mono">${n === 44 ? 'd41e7aa' : '3f2a9c1'}</span> · config #12</span></div>
       <div class="cell"><span class="label">Trigger</span><span class="value ${trigger === 'rollback' ? 'newmark' : ''}">${trigger}</span><span class="sub">${triggerSub}</span></div>
-      <div class="cell"><span class="label">Started</span><span class="value">${n === 44 ? '4 min ago' : '2 min ago'}</span><span class="sub mono">2027.01.02.${n}</span></div>
+      <div class="cell"><span class="label">Started</span><span class="value">${n === 44 ? '4 min ago' : n === 38 ? '8 days ago' : '2 min ago'}</span><span class="sub mono">2027.01.02.${n}</span></div>
       ${extraCells}
     </div>`;
       }
@@ -1189,7 +1179,7 @@
 
       S(
         'Dialog: pick a stage and a build',
-        "The stage list is the active version's stages: displayName with systemName, or only the systemName. Stage 5 has no systemName, so it can't be picked (question 3). Picking a stage loads the plan's candidates. No build is picked for you, so Plan stays disabled until you pick one.",
+        "The stage list is the active version's stages: displayName with systemName, or only the systemName. Stage 5 has neither, so it shows as its place and its steps, and is sent by its stage id (new field in the UI's manifest). Picking a stage loads the plan's candidates. No build is picked for you, so Plan stays disabled until you pick one.",
         `<div class="two">
     ${dialog(`${stagePicker('', true)}`, `<button class="btn">Cancel</button><button class="btn primary" disabled>Plan</button>`, false)}
     ${dialog(`${stagePicker('Beta (beta)')}${buildPicker(null)}`, `<button class="btn">Cancel</button><button class="btn primary" disabled>Plan</button>`, false)}
@@ -1212,7 +1202,7 @@
 
       S(
         'Dialog: a refused plan',
-        "Build #39 failed in Beta, so it can't put Smoke or Prod back. Refusals use the planner's exact wording. Executing still blocks Beta's steps and reruns nothing, so the button says that.",
+        "Build #39 failed at smoke-beta, so it can't put smoke, Prod or stage 5 back. Each refused step says why in plain words (the wording for every reason is in §12). A refused rollback rolls back nothing, not even deploy-beta and migrate-beta, which could go back. It only blocks Beta's steps, and the button says exactly that.",
         dialog(
           `${stagePicker('Beta (beta)')}${buildPicker(39)}
     <div class="plan-h"><b>Until Beta (v7), back to #39</b><span class="muted">reverts #40, #41, #42, #43, #44</span></div>
@@ -1223,31 +1213,22 @@
       [stageText(STAGES[4]), '#42', '#39'],
     ])}
     ${planOrder([
-      ['notify', 'rerun', '#42', '#39', null, 'build #39 never ran it successfully'],
-      [
-        'publish-sdk',
-        'override',
-        '#42',
-        '#39',
-        null,
-        'build #39 never ran it successfully',
-      ],
-      [
-        'deploy-prod',
-        'rerun',
-        '#42 (tried #43)',
-        '#39',
-        null,
-        'build #39 never ran it successfully',
-      ],
-      ['smoke-beta', 'rerun', '#42', '#39', null, 'build #39 never ran it successfully'],
+      ['notify', 'rerun', '#42', '#39', null, '#39 stopped before it'],
+      ['publish-sdk', 'override', '#42', '#39', null, '#39 stopped before it'],
+      ['deploy-prod', 'rerun', '#42 (tried #43)', '#39', null, '#39 stopped before it'],
+      ['smoke-beta', 'rerun', '#42', '#39', null, '#39 failed it'],
       ['migrate-beta', 'rerun', '#42', '#39', 'c0ffee1'],
       ['deploy-beta', 'rerun', '#42 (tried #44)', '#39', 'c0ffee1'],
     ])}
-    <div class="errors"><p>'notify' can't go back to #39: build #39 never ran it successfully</p><p>'publish-sdk' can't go back to #39: build #39 never ran it successfully</p><p>'deploy-prod' can't go back to #39: build #39 never ran it successfully</p><p>'smoke-beta' can't go back to #39: build #39 never ran it successfully</p></div>`,
-          `<button class="btn">Cancel</button><button class="btn danger newmark">Block Beta's steps anyway</button>`,
+    <div class="errors newmark"><p><b>Nothing can be rolled back to #39</b>: 4 steps can't go back to it.</p>
+      <p><b>smoke-beta</b>: build #39 failed this step, so there is no working smoke-beta of #39 to go back to. Pick a build that passed it.</p>
+      <p><b>deploy-prod</b>: build #39 never got to this step (it stopped at smoke-beta), so there is nothing to go back to. Pick a build that did.</p>
+      <p><b>publish-sdk</b>: build #39 never got to this step (it stopped at smoke-beta), so there is nothing to go back to. Pick a build that did.</p>
+      <p><b>notify</b>: build #39 never got to this step (it stopped at smoke-beta), so there is nothing to go back to. Pick a build that did.</p></div>
+    <p class="side-note newmark">Only blocking holds new runs at Beta (deploy-beta, migrate-beta) and changes nothing that is deployed. Lift the blocks with the lock on each step.</p>`,
+          `<button class="btn">Cancel</button><button class="btn danger newmark">Only block Beta's steps</button>`,
         ) +
-          `<p class="side-note">If a plan shown as clean comes back from POST as <code>refused</code>, the dialog stays open and shows it like this, with the refusals and Beta's steps blocked.</p>`,
+          `<p class="side-note">If a plan shown as clean comes back from POST as <code>refused</code>, the dialog stays open and shows it like this: Beta's steps are already blocked, and the button reads Close.</p>`,
       );
 
       S(
@@ -1286,7 +1267,7 @@
 
       S(
         'Pipeline page after the rollback started',
-        "Beta's two steps carry today's closed lock. #46 was pushed afterwards and is held at deploy-beta. Later stages aren't blocked. The alert is a proposal (question 2).",
+        "Beta's two steps carry today's closed lock. #46 was pushed afterwards and is held at deploy-beta. Later stages aren't blocked. Nothing else marks the rollback on this page.",
         shell(
           pipelineHeader({
             rollbackBtn: true,
@@ -1295,7 +1276,6 @@
             lastTone: 'run',
             lastSub: 'running · 1 min ago',
             health: 'unhealthy',
-            alert: `<a class="alert warn newmark">Rollback run #45 took Beta back to #41; Beta's steps are blocked</a>`,
           }) +
             `<section class="graph">${graph({
               source: { status: 'succeeded', run: 46, ago: '1m ago', dur: '11s' },
@@ -1485,6 +1465,76 @@
             `<button class="btn">Cancel</button><button class="btn primary">Block Beta's steps and roll back</button>`,
           ) +
           `</div>`,
+      );
+
+      const REASONS = [
+        [
+          'build #39 never ran it successfully (the step failed in #39)',
+          'smoke-beta: build #39 failed this step, so there is no working smoke-beta of #39 to go back to. Pick a build that passed it.',
+        ],
+        [
+          'build #39 never ran it successfully (#39 stopped before the step)',
+          'deploy-prod: build #39 never got to this step (it stopped at smoke-beta), so there is nothing to go back to. Pick a build that did.',
+        ],
+        [
+          'the run of build #39 is gone',
+          'deploy-prod: build #39 has been deleted (runs are kept for 183 days, and the newest 20 always), so there is nothing to go back to. Pick a newer build.',
+        ],
+        [
+          'build #39 ran on pipeline version 6, #43 on another; a rollback only goes back within one pipeline version (use helm rollback to cross versions)',
+          "deploy-prod: build #39 was made by pipeline version 6, and this step now runs version 7. A rollback can't cross a change to the pipeline. Pick a build made by version 7.",
+        ],
+        [
+          'the compiled pipeline version 6 of build #39 is gone',
+          "deploy-prod: the compiled pipeline build #39 ran with (version 6) has been deleted, so this step can't run as it did. Pick a newer build.",
+        ],
+        [
+          'config #12 of build #39 is gone',
+          "deploy-prod: the config build #39 ran with (config #12) has been deleted, so this step can't run as it did. Pick a newer build.",
+        ],
+        [
+          'its recorded input is missing / is not an object / is truncated or not JSON',
+          "deploy-prod: what build #39 gave this step wasn't kept whole, so it can't run the same way again. Pick another build.",
+        ],
+        [
+          "its image 'app' is a built image tarball, not a registry digest",
+          "deploy-beta: build #39 deployed its image (app) from a file that isn't kept, not from a registry, so it can't be deployed again. Pick a build whose image was pushed to a registry.",
+        ],
+        [
+          "its image 'app' has no digest",
+          "deploy-beta: build #39 recorded its image (app) without a digest, so the exact image can't be found again. Pick another build.",
+        ],
+      ];
+      S(
+        'Refusal wording, every reason',
+        'New text. Left: the step\'s <code>problem</code> as the server returns it today (the refusal adds "\'step\' can\'t go back to #39: " in front). Right: what the UI shows. The UI picks the wording from the problem and, for the first two rows, reads build #39\'s run (<code>GET …/runs/39</code>) to tell "failed this step" from "stopped before it" and to name where it stopped.',
+        `<div class="panel newmark"><div class="table-wrap"><table><thead><tr><th style="width:40%">Server today</th><th>UI text</th></tr></thead><tbody>
+          ${REASONS.map(([a, b]) => `<tr><td class="mono" style="font-size:.78rem">${a}</td><td>${b}</td></tr>`).join('')}
+        </tbody></table></div>
+        <p class="side-note"><b>Separate proposal (server):</b> the UI text above is matched from today's problem strings, which is fragile. Better: the server returns these plain texts itself, so <code>pl rollback</code> says the same and the UI shows them as they are. Or the plan gives each problem a kind (e.g. <code>problemKind: "failed" | "notReached" | "runGone" | "otherVersion" | "binaryGone" | "configGone" | "inputMissing" | "imageTarball" | "imageNoDigest"</code>, with <code>stoppedAt</code>) and the UI words it. Either is a contract change.</p></div>`,
+      );
+
+      S(
+        'An older rollback run',
+        "Run #38 rolled back a week ago; #45 is newer, so GET …/rollback returns #45. #38's page has what the run itself carries (rollback.cut and reverts): the header link and the rollback trigger. No Rolls back table, no Cancelled runs, no Roll back again, no Trigger again.",
+        shell(
+          runHeader({
+            n: 38,
+            status: 'Succeeded',
+            dur: '5m48s',
+            links: `<span class="links muted newmark">rollback until <b>Prod</b> · reverts <a>#37</a></span>`,
+            trigger: 'rollback',
+            triggerSub: 'by oliver',
+          }) +
+            `<section class="graph"><h3>Stages</h3>${graph(
+              {
+                'deploy-prod': { status: 'succeeded', run: 38, dur: '2m31s' },
+                'publish-sdk': { status: 'succeeded', run: 38, dur: '8s' },
+                notify: { status: 'succeeded', run: 38, dur: '3s' },
+              },
+              { controls: false },
+            )}</section>`,
+        ),
       );
 
       const only = new URLSearchParams(location.search).get('s');

@@ -93,6 +93,9 @@ public class RollbackTests
         await Assert.That(rollback.Rollback!.TargetRunNumber).IsEqualTo(b15.Number);
         await Assert.That(rollback.Rollback.Paused!).IsEquivalentTo([b17.Number]);
         await Assert.That(s.Get(b17).Pause).IsNotNull();
+        var summary = s.D.Views.Summarize(s.Get(b17));
+        await Assert.That(summary.PausedByRollback).IsEqualTo(rollback.Number);
+        await Assert.That(summary.PausedBy).IsNull();
         await Assert.That(Blocked(s)).IsEquivalentTo(["deploy-beta"]);
         // Steps before the cut are reused from 15: no attempts, and deploy-beta gets 15's build.
         await Assert.That(s.D.AttemptService.ListByRun(rollback.Id).Select(a => a.StepName)).IsEquivalentTo(["deploy-beta"]);

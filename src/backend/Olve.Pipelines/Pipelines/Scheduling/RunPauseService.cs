@@ -52,16 +52,16 @@ public class RunPauseService(
     /// A rollback pauses a Running build that started a stage at or after its cut at <paramref name="stage"/>, the highest
     /// stage it started, whether or not a step is running (it may be held at a blocked step). A paused run keeps its pause.
     /// </summary>
-    public Result<Run> PauseForRollback(Id<Run> runId, int stage, string by) => schedulingLock.Run<Result<Run>>(() =>
+    public Result<Run> PauseForRollback(Id<Run> runId, int stage, Run rollback) => schedulingLock.Run<Result<Run>>(() =>
     {
         if (!runs.TryGet(runId, out var run))
             return new NotFoundProblem("Run '{0}' not found.", runId);
         if (run.Status is not RunStatus.Running || run.Pause is not null)
             return run;
-        var paused = runs.SetPause(run.Id, new RunPause(timeProvider.GetUtcNow(), stage, by));
+        var paused = runs.SetPause(run.Id, new RunPause(timeProvider.GetUtcNow(), stage, Rollback: rollback.Id));
         if (paused.Succeeded)
-            logger.LogInformation("Paused run #{RunNumber} ('{RunId}') of pipeline '{PipelineId}' at stage {StageIndex} ({By})",
-                run.Number, run.Id, run.PipelineId, stage, by);
+            logger.LogInformation("Paused run #{RunNumber} ('{RunId}') of pipeline '{PipelineId}' at stage {StageIndex} (rollback run #{RollbackNumber})",
+                run.Number, run.Id, run.PipelineId, stage, rollback.Number);
         return paused;
     });
 

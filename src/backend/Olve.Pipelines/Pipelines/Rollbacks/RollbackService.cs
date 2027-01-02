@@ -64,7 +64,7 @@ public class RollbackService(
                 run.Number, pipelineId, by ?? "(unknown)", plan.Target.Number, plan.Cut.Name, string.Join(", ", plan.Cut.Steps));
 
             foreach (var (paused, stage) in plan.Pauses)
-                if (pauses.PauseForRollback(paused.Id, stage, $"rollback #{run.Number}").TryPickProblems(out var pauseProblems))
+                if (pauses.PauseForRollback(paused.Id, stage, run).TryPickProblems(out var pauseProblems))
                     logger.LogProblems(LogLevel.Warning, pauseProblems, "Rollback run #{RunNumber} could not pause run #{Paused}", run.Number, paused.Number);
             return runs.TryGet(run.Id, out var current) ? current : run;
         });

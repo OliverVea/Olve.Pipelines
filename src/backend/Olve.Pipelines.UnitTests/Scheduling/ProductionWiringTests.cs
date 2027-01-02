@@ -6,7 +6,6 @@ using Olve.Pipelines.Configuration;
 using Olve.Pipelines.Jobs;
 using Olve.Pipelines.Pipelines;
 using Olve.Pipelines.Pipelines.Configs;
-using Olve.Pipelines.Pipelines.Failures;
 using Olve.Pipelines.Pipelines.Retention;
 using Olve.Pipelines.Pipelines.Runs;
 using Olve.Pipelines.Pipelines.Scheduling;
@@ -75,7 +74,7 @@ public class ProductionWiringTests
         await Assert.That(provider.GetServices<IRunOnStartup>().Select(s => s.GetType())).IsEquivalentTo(new[]
         {
             typeof(PipelineSecretEventRegistration), typeof(PipelineConfigBindingEventRegistration), typeof(BindingWebhookEventRegistration),
-            typeof(ConfigEventRegistration), typeof(FailureHandlerEventRegistration), typeof(JobEventRegistration),
+            typeof(ConfigEventRegistration), typeof(JobEventRegistration),
             typeof(RunSchedulingEventRegistration), typeof(RunSchedulingStartup), typeof(ChangeEventRegistration),
             typeof(PipelineEventRegistration), typeof(PipelineVersionEventRegistration), typeof(RunEventRegistration),
             typeof(PullRequestEventRegistration), typeof(PullRequestCatchUpRegistration), typeof(CiEventRegistration), typeof(CiStartup),
@@ -96,7 +95,7 @@ public class ProductionWiringTests
         var hostedRegistration = services.ToList().FindIndex(s => s.ServiceType == typeof(IHostedLifecycleService));
         var persistence = services.ToList().FindIndex(s => s.ImplementationType == typeof(RunPersistenceService));
 
-        foreach (var earlier in (Type[])[typeof(RunEventRegistration), typeof(ConfigEventRegistration), typeof(FailureHandlerEventRegistration), typeof(JobEventRegistration)])
+        foreach (var earlier in (Type[])[typeof(RunEventRegistration), typeof(ConfigEventRegistration), typeof(JobEventRegistration)])
             await Assert.That(startups.IndexOf(typeof(RunSchedulingEventRegistration))).IsGreaterThan(startups.IndexOf(earlier));
         await Assert.That(hostedRegistration).IsLessThan(persistence);
     }

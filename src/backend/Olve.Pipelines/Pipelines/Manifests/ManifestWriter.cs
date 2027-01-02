@@ -64,16 +64,8 @@ public static class ManifestWriter
         w.WriteStartArray("stages");
         foreach (var s in m.Stages) Write(w, s);
         w.WriteEndArray();
+        // The SDK writes an empty list, so manifests keep the hash they had when they held handlers.
         w.WriteStartArray("failureHandlers");
-        foreach (var fh in m.FailureHandlers)
-        {
-            w.WriteStartObject();
-            w.WritePropertyName("step");
-            Write(w, fh.Step);
-            if (fh.Steps is null) w.WriteNull("steps");
-            else WriteStrings(w, "steps", fh.Steps);
-            w.WriteEndObject();
-        }
         w.WriteEndArray();
         if (m.Config.Count > 0)
         {
@@ -166,17 +158,6 @@ public static class ManifestWriter
             case PushTrigger:
                 w.WriteString("kind", "push");
                 w.WriteString("name", PushTrigger.PushName);
-                break;
-            case PollTrigger p:
-                w.WriteString("kind", "poll");
-                w.WriteString("name", p.Name);
-                w.WriteString("url", p.Url);
-                w.WriteStartObject("headers");
-                foreach (var (k, v) in p.Headers) w.WriteString(k, v);
-                w.WriteEndObject();
-                WriteStrings(w, "secrets", p.Secrets);
-                w.WriteString("valuePath", p.ValuePath);
-                w.WriteNumber("intervalSeconds", p.IntervalSeconds);
                 break;
             case WebhookTrigger h:
                 w.WriteString("kind", "webhook");

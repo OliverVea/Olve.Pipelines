@@ -2,7 +2,6 @@ using Olve.Pipelines.Configuration;
 using Olve.Pipelines.Jobs;
 using Olve.Pipelines.Kubernetes.Harness;
 using Olve.Pipelines.Pipelines;
-using Olve.Pipelines.Pipelines.Failures;
 
 namespace Olve.Pipelines.Kubernetes;
 
@@ -76,7 +75,6 @@ public static class KubernetesConfiguration
         builder.Services.AddHostedService<PodWatchService>();
         builder.Services.AddHostedService<LeftoverJobCleanupService>();
         builder.Services.AddHostedService<PipelinePullSecretSweep>();
-        builder.Services.AddSingleton<IFailureHandlerLauncher, HarnessFailureHandlerLauncher>();
     }
 
     /// <summary><c>Jobs:NodeReserve:Cpu</c>/<c>Memory</c> (default 1 and 4Gi) and <c>Jobs:CiCapacityShare</c> (default 0.6).</summary>

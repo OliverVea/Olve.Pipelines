@@ -78,7 +78,7 @@ public class CanonicalJsonTests
         var expected = "sha256:" + Convert.ToHexStringLower(SHA256.HashData(Bytes));
 
         await Assert.That(ManifestVersioning.ManifestHash(Parse())).IsEqualTo(expected);
-        await Assert.That(expected).IsEqualTo("sha256:c199026bd1bd4424d14f926afbc048c99477e7a8470fffb17673c09a9354c889");
+        await Assert.That(expected).IsEqualTo("sha256:3a65867630c7c4990ab0402ea1e87b484e8e6d6c07c8393e7f7ff286456c2055");
     }
 
     [Test]

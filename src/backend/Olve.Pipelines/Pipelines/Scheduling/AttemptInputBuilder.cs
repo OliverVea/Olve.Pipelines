@@ -141,8 +141,6 @@ public static class AttemptInputBuilder
     {
         if (r.Root == ManifestRoots.Input)
             return Walk(pool.Input, r.Path);
-        if (r.Root == ManifestRoots.Failure)
-            return new Absent(); // failure context is built for failure handlers, never in stages
 
         return pool.Get(r.Root) switch
         {

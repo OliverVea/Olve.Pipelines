@@ -4,8 +4,7 @@ namespace Olve.Pipelines.Pipelines.Manifests;
 
 // C# mirror of the v2 manifest (src/sdk/manifest.schema.json, generated from src/sdk/src/describe/manifest-schema.ts).
 // Built only by ManifestParser (hand-written over JsonDocument: the format discriminates by key, and
-// canonical key order puts a poll trigger's "headers" before its "kind", so [JsonPolymorphic] can't
-// read it). JSON Schema views, constants, config and `when` values are kept as cloned JsonElements.
+// canonical key order can put other keys before "kind", so [JsonPolymorphic] can't read it). JSON Schema views, constants, config and `when` values are kept as cloned JsonElements.
 
 /// <summary>A parsed v2 manifest (<c>apiVersion: "2.0"</c>).</summary>
 public sealed record Manifest(
@@ -17,8 +16,7 @@ public sealed record Manifest(
     IReadOnlyDictionary<string, ModelSchemas> Models,
     IReadOnlyList<ManifestSecret> Secrets,
     IReadOnlyList<ManifestTrigger> Triggers,
-    IReadOnlyList<ManifestStage> Stages,
-    IReadOnlyList<ManifestFailureHandler> FailureHandlers)
+    IReadOnlyList<ManifestStage> Stages)
 {
     public const string SupportedApiVersion = "2.0";
 
@@ -75,15 +73,6 @@ public sealed record PushTrigger() : ManifestTrigger(Name: PushName)
 {
     public const string PushName = "push";
 }
-
-/// <summary>Background poller. Header values may reference <c>$SECRET:NAME</c> (NAME ∈ <see cref="Secrets"/>).</summary>
-public sealed record PollTrigger(
-    string Name,
-    string Url,
-    IReadOnlyDictionary<string, string> Headers,
-    IReadOnlyList<string> Secrets,
-    string ValuePath,
-    long IntervalSeconds) : ManifestTrigger(Name);
 
 /// <summary>Inbound HTTP delivery to <c>/api/hooks/{pipeline}/{Name}</c>, authenticated by <see cref="Verify"/>.</summary>
 public sealed record WebhookTrigger(string Name, WebhookTriggerVerify Verify) : ManifestTrigger(Name);
@@ -257,15 +246,10 @@ public sealed record ConstMapping(JsonElement Value) : Mapping;
 /// <summary>An object built field by field.</summary>
 public sealed record ObjectMapping(IReadOnlyDictionary<string, Mapping> Fields) : Mapping;
 
-/// <summary>A failure handler; <see cref="Steps"/> null = any step.</summary>
-public sealed record ManifestFailureHandler(StepDescriptor Step, IReadOnlyList<string>? Steps);
-
 /// <summary>Root names with special meaning in refs.</summary>
 public static class ManifestRoots
 {
     public const string Input = "input";
-    public const string Failure = "failure";
-    public const string FailureContextModel = "FailureContext";
 }
 
 public static class StepKinds

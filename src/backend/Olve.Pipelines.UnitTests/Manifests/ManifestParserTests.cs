@@ -20,14 +20,11 @@ public class ManifestParserTests
         await Assert.That(m!.Name).IsEqualTo("Olve.Pipelines");
         await Assert.That(m.Input).IsEqualTo("DeployRequest");
         await Assert.That(m.Harness.Bun).IsEqualTo("1.4.3");
-        await Assert.That(m.Models.Count).IsEqualTo(8);
+        await Assert.That(m.Models.Count).IsEqualTo(7);
         await Assert.That(m.Models["DeployRequest"].Input).IsNotNull();
         await Assert.That(m.Models["Source"].Input).IsNull();
         await Assert.That(m.Secrets.Select(s => s.Name)).IsEquivalentTo(["GITHUB_TOKEN", "SSH_PRIVATE_KEY"]);
         await Assert.That(m.Triggers[0]).IsTypeOf<PushTrigger>();
-        var poll = (PollTrigger)m.Triggers[1];
-        await Assert.That(poll.Headers["Authorization"]).IsEqualTo("$SECRET:GITHUB_TOKEN");
-        await Assert.That(poll.IntervalSeconds).IsEqualTo(300);
         await Assert.That(m.Stages.Count).IsEqualTo(5);
         var when = (WhenStage)m.Stages[3];
         await Assert.That(when.When["deployTo"].Single().GetString()).IsEqualTo("prod");
@@ -44,7 +41,17 @@ public class ManifestParserTests
         var summary = ((StepsStage)m.Stages[4]).Steps.Single();
         await Assert.That(summary.Output).IsNull();
         await Assert.That(((ModelInputType)summary.InputTypes["cli"]).Optional).IsTrue();
-        await Assert.That(m.FailureHandlers.Single().Steps).IsEquivalentTo(["deploy-prod", "deploy-beta"]);
+    }
+
+    // Catches: stored versions from SDKs that wrote failure handlers no longer loading, so their runs can't be read.
+    [Test]
+    public async Task AManifestWithFailureHandlers_StillParses()
+    {
+        var m = Mutate(r => r["failureHandlers"] = new JsonArray(new JsonObject { ["step"] = new JsonObject { ["name"] = "triage" }, ["steps"] = null }));
+        var without = Mutate(r => r.Remove("failureHandlers"));
+
+        await Assert.That(m.Stages.Count).IsEqualTo(5);
+        await Assert.That(without.Stages.Count).IsEqualTo(5);
     }
 
     [Test]
@@ -173,12 +180,12 @@ public class ManifestParserTests
         {
             r["name"] = 5;
             Step(r, "build")["cpu"] = 1;
-            r["triggers"]![1]!.AsObject().Remove("url");
+            r["triggers"]![0]!.AsObject().Remove("name");
         });
 
         ManifestParser.TryParse(Encoding.UTF8.GetBytes(json), out _, out var issues);
 
         await Assert.That(issues.Select(i => i.Path))
-            .IsEquivalentTo(["name", "stages[1].steps[0].cpu", "triggers[1].url"]);
+            .IsEquivalentTo(["name", "stages[1].steps[0].cpu", "triggers[0].name"]);
     }
 }

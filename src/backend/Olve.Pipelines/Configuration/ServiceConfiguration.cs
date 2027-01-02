@@ -7,7 +7,6 @@ using Olve.Pipelines.Kubernetes.Harness;
 using Olve.Pipelines.Pipelines;
 using Olve.Pipelines.Pipelines.Ci;
 using Olve.Pipelines.Pipelines.Configs;
-using Olve.Pipelines.Pipelines.Failures;
 using Olve.Pipelines.Pipelines.Manifests;
 using Olve.Pipelines.Pipelines.Retention;
 using Olve.Pipelines.Pipelines.Runs;
@@ -149,8 +148,6 @@ public static class ServiceConfiguration
         // per-binding config ETag cache and locks); hosted only so shutdown cancels background reconciles.
         services.AddSingleton<DeployPollService>();
         services.AddHostedService(sp => sp.GetRequiredService<DeployPollService>());
-        services.AddSingleton<PollTriggerService>();
-        services.AddSingleton<IPollSourceProvider>(sp => sp.GetRequiredService<PollTriggerService>());
         services.AddSingleton<IPollSourceProvider>(sp => sp.GetRequiredService<DeployPollService>());
         services.AddSingleton<IConfigLock>(sp => sp.GetRequiredService<DeployPollService>());
         services.AddSingleton(sp => new ExternalInputPollOptions(sp.GetRequiredService<IConfiguration>()
@@ -211,7 +208,6 @@ public static class ServiceConfiguration
         services.AddSingleton<PipelineEnableAtService>();
         services.AddSingleton<IPollSourceProvider>(sp => sp.GetRequiredService<PipelineEnableAtService>());
         services.AddSingleton<AttachmentStore<Pipeline, PendingRunStart>>();
-        services.AddSingleton<AttachmentStore<Pipeline, PollTriggerStates>>();
         services.AddTransient<StepBlockService>();
         services.AddTransient<StageScheduler>();
         services.AddTransient<RunStartService>();
@@ -232,19 +228,6 @@ public static class ServiceConfiguration
         services.AddTransient<ConfigActivationService>();
         services.AddTransient<ConfigService>();
         services.AddSingleton<IRunOnStartup, ConfigEventRegistration>();
-
-        // Failure handlers (onFailure): a failed run dispatches its pinned manifest's handlers as untracked
-        // harness Jobs (the K8s launcher replaces the no-op when Kubernetes is configured).
-        services.AddSingleton(sp =>
-        {
-            var config = sp.GetRequiredService<IConfiguration>();
-            var linkBase = config["Links:BaseUrl"];
-            if (string.IsNullOrWhiteSpace(linkBase)) linkBase = config["Webhooks:PublicBaseUrl"];
-            return new FailureHandlerOptions(linkBase ?? "");
-        });
-        services.AddTransient<FailureHandlerService>();
-        services.TryAddSingleton<IFailureHandlerLauncher, NoOpFailureHandlerLauncher>();
-        services.AddSingleton<IRunOnStartup, FailureHandlerEventRegistration>();
 
         // Job machinery: each attempt runs as one K8s Job.
         services.AddTransient<JobLogService>();

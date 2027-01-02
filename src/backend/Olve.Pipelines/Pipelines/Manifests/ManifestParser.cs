@@ -105,7 +105,7 @@ public static class ManifestParser
     private static Manifest? ParseManifest(Ctx ctx, JsonElement e)
     {
         const string p = "$";
-        if (!ctx.Object(e, p, ["apiVersion", "name", "input", "harness", "models", "secrets", "triggers", "stages", "failureHandlers"], ["description", "config", "retention", "codeHash", "ci", "imagePull"]))
+        if (!ctx.Object(e, p, ["apiVersion", "name", "input", "harness", "models", "secrets", "triggers", "stages"], ["description", "config", "retention", "codeHash", "ci", "imagePull", "failureHandlers"]))
             return null;
 
         var apiVersion = ctx.String(e, "apiVersion", p);
@@ -119,7 +119,6 @@ public static class ManifestParser
         var secrets = ctx.Array(e, "secrets", p, (v, path) => ParseSecret(ctx, v, path));
         var triggers = ctx.Array(e, "triggers", p, (v, path) => ParseTrigger(ctx, v, path));
         var stages = ctx.Array(e, "stages", p, (v, path) => ParseStage(ctx, v, path));
-        var failureHandlers = ctx.Array(e, "failureHandlers", p, (v, path) => ParseFailureHandler(ctx, v, path));
         var config = e.TryGetProperty("config", out _)
             ? ctx.Array(e, "config", p, (v, path) => ParseConfigEntry(ctx, v, path))
             : [];
@@ -132,9 +131,9 @@ public static class ManifestParser
         var imagePull = hasImagePull ? ctx.Dictionary(e, "imagePull", p, (v, path) => ParseImagePullCredential(ctx, v, path)) : null;
 
         if ((hasCi && ci is null) || (hasImagePull && imagePull is null) || apiVersion is null || name is null || input is null || harness is null || models is null || secrets is null
-            || triggers is null || stages is null || failureHandlers is null || config is null || (hasRetention && retention is null))
+            || triggers is null || stages is null || config is null || (hasRetention && retention is null))
             return null;
-        return new Manifest(apiVersion, name, description, input, harness, models, secrets, triggers, stages, failureHandlers) { Config = config, Retention = retention, CodeHash = codeHash, Ci = ci, ImagePull = imagePull };
+        return new Manifest(apiVersion, name, description, input, harness, models, secrets, triggers, stages) { Config = config, Retention = retention, CodeHash = codeHash, Ci = ci, ImagePull = imagePull };
     }
 
     private static ImagePullCredential? ParseImagePullCredential(Ctx ctx, JsonElement e, string path)
@@ -244,7 +243,7 @@ public static class ManifestParser
         if (!ctx.Expect(e, JsonValueKind.Object, path, "an object")) return null;
         if (!e.TryGetProperty("kind", out var kindEl) || kindEl.ValueKind != JsonValueKind.String)
         {
-            ctx.Error(ManifestIssueCodes.MissingProperty, Ctx.Child(path, "kind"), "a trigger needs a string 'kind' ('push', 'poll' or 'webhook')");
+            ctx.Error(ManifestIssueCodes.MissingProperty, Ctx.Child(path, "kind"), "a trigger needs a string 'kind' ('push' or 'webhook')");
             return null;
         }
         switch (kindEl.GetString())
@@ -255,23 +254,13 @@ public static class ManifestParser
                 if (pushName is not null && pushName != PushTrigger.PushName)
                     ctx.Error(ManifestIssueCodes.InvalidValue, Ctx.Child(path, "name"), "a push trigger's name must be 'push'");
                 return pushName == PushTrigger.PushName ? new PushTrigger() : null;
-            case "poll":
-                if (!ctx.Object(e, path, ["kind", "name", "url", "headers", "secrets", "valuePath", "intervalSeconds"], [])) return null;
-                var name = ctx.String(e, "name", path);
-                var url = ctx.String(e, "url", path);
-                var headers = ctx.Dictionary(e, "headers", path, (v, hp) => ctx.Expect(v, JsonValueKind.String, hp, "a string") ? v.GetString() : null);
-                var secrets = ctx.StringArray(e, "secrets", path);
-                var valuePath = ctx.String(e, "valuePath", path);
-                var interval = ctx.Integer(e, "intervalSeconds", path);
-                if (name is null || url is null || headers is null || secrets is null || valuePath is null || interval is null) return null;
-                return new PollTrigger(name, url, headers!, secrets, valuePath, interval.Value);
             case "webhook":
                 if (!ctx.Object(e, path, ["kind", "name", "verify"], [])) return null;
                 var hookName = ctx.String(e, "name", path);
                 var verify = ParseWebhookVerify(ctx, e.GetProperty("verify"), Ctx.Child(path, "verify"));
                 return hookName is null || verify is null ? null : new WebhookTrigger(hookName, verify);
             default:
-                ctx.Error(ManifestIssueCodes.InvalidValue, Ctx.Child(path, "kind"), $"unknown trigger kind '{kindEl.GetString()}' (expected 'push', 'poll' or 'webhook')");
+                ctx.Error(ManifestIssueCodes.InvalidValue, Ctx.Child(path, "kind"), $"unknown trigger kind '{kindEl.GetString()}' (expected 'push' or 'webhook')");
                 return null;
         }
     }
@@ -367,21 +356,6 @@ public static class ManifestParser
         }
         if (i == 0) ctx.Error(ManifestIssueCodes.InvalidValue, path, "a when field needs at least one value");
         return values.Count == i && i > 0 ? values : null;
-    }
-
-    private static ManifestFailureHandler? ParseFailureHandler(Ctx ctx, JsonElement e, string path)
-    {
-        if (!ctx.Object(e, path, ["step", "steps"], [])) return null;
-        var step = ParseStep(ctx, e.GetProperty("step"), Ctx.Child(path, "step"));
-        var stepsEl = e.GetProperty("steps");
-        IReadOnlyList<string>? steps = null;
-        var stepsOk = true;
-        if (stepsEl.ValueKind != JsonValueKind.Null)
-        {
-            steps = ctx.StringArray(e, "steps", path);
-            stepsOk = steps is not null;
-        }
-        return step is null || !stepsOk ? null : new ManifestFailureHandler(step, steps);
     }
 
     private static StepDescriptor? ParseStep(Ctx ctx, JsonElement e, string path)

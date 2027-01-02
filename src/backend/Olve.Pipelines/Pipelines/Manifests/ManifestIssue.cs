@@ -65,7 +65,6 @@ public static class ManifestIssueCodes
     public const string StepImageFromExternal = "step-image-from-external";
     public const string StepImageFromUnknown = "step-image-from-unknown";
     public const string StepImageFromType = "step-image-from-type";
-    public const string StepImageFromHandler = "step-image-from-handler";
     public const string ImagePullSecretUndeclared = "image-pull-secret-undeclared";
     public const string ImagePullHostInvalid = "image-pull-host-invalid";
     public const string StepHashInvalid = "step-handler-hash-invalid";
@@ -85,13 +84,11 @@ public static class ManifestIssueCodes
     public const string RefNoOutput = "ref-no-output";
     public const string RefPathUnknown = "ref-path-unknown";
     public const string RefMaybeAvailable = "ref-maybe-available";
-    public const string RefFailureOutsideHandler = "ref-failure-outside-handler";
     public const string InputTypeMismatch = "input-type-mismatch";
     public const string MappingFieldMissing = "mapping-field-missing";
     public const string MappingFieldUnknown = "mapping-field-unknown";
     public const string ExternalInputClash = "external-input-clash";
     public const string ExternalInputNoSource = "external-input-no-source";
-    public const string ExternalInputInFailureHandler = "external-input-in-failure-handler";
     public const string ExternalInputTitleEmpty = "external-input-title-empty";
     public const string ExternalInputSource = "external-input-source";
     public const string ExternalInputLink = "external-input-link";
@@ -99,7 +96,6 @@ public static class ManifestIssueCodes
 
     // ── matrix ──
     public const string MatrixInvalid = "matrix-invalid";
-    public const string MatrixInFailureHandler = "matrix-in-failure-handler";
     public const string RefMatrixStep = "ref-matrix-step";
     public const string CellsInputInvalid = "cells-input-invalid";
 
@@ -112,20 +108,12 @@ public static class ManifestIssueCodes
     public const string SecretDuplicate = "secret-duplicate";
     public const string SecretUndeclared = "secret-undeclared";
     public const string SecretDuplicateInStep = "step-secret-duplicate";
-    public const string PollSecretUndeclared = "poll-secret-undeclared";
-    public const string PollHeaderSecretUndeclared = "poll-header-secret-undeclared";
     public const string WebhookSecretUndeclared = "webhook-secret-undeclared";
 
     // ── triggers ──
     public const string TriggerPushDuplicate = "trigger-push-duplicate";
     public const string TriggerNameDuplicate = "trigger-name-duplicate";
     public const string TriggerNameInvalid = "trigger-name-invalid";
-    public const string TriggerIntervalInvalid = "trigger-interval-invalid";
-
-    // ── failure handlers ──
-    public const string FailureHandlerStepUnknown = "failure-handler-step-unknown";
-    public const string FailureHandlerInputInvalid = "failure-handler-input-invalid";
-    public const string FailureHandlerConflict = "failure-handler-conflict";
 
     // ── config ──
     public const string ConfigNameInvalid = "config-name-invalid";

@@ -16,7 +16,6 @@ namespace Olve.Pipelines.Pipelines;
 /// runs/&lt;p&gt;/&lt;run&gt;/&lt;step&gt;/&lt;a&gt;/output.json
 /// runs/&lt;p&gt;/&lt;run&gt;/&lt;step&gt;/&lt;a&gt;/files/…
 /// runs/&lt;p&gt;/&lt;run&gt;/&lt;step&gt;/&lt;a&gt;/log
-/// runs/&lt;p&gt;/&lt;run&gt;/_failure/&lt;handler&gt;/&lt;id&gt;/{input.json,log}   failure-handler runs
 /// config/&lt;p&gt;/&lt;n&gt;.yaml                config snapshot n, as written (write-once)
 /// ci/&lt;p&gt;/&lt;run&gt;/run.json              persisted state of one CI run and its attempts
 /// ci/&lt;p&gt;/&lt;run&gt;/&lt;step&gt;/&lt;a&gt;/…        a CI attempt's input, output, files and log, laid out like a run's
@@ -73,13 +72,6 @@ public static class StorageLayout
         => $"{AttemptFilesPrefix(pipelineId, runNumber, stepName, attemptNumber)}/{objectPath}";
 
     public static string AttemptLogKey(Attempt attempt) => $"{AttemptPrefix(attempt)}/log";
-
-    /// <summary>
-    /// Objects of one failure-handler run (<c>input.json</c>, <c>log</c>), under the failed run so retention
-    /// removes them with it. <c>_failure</c> cannot collide with a step directory: step and cell names start with a DNS label.
-    /// </summary>
-    public static string FailureHandlerPrefix(Id<Pipeline> pipelineId, int runNumber, string handlerName, string dispatchId)
-        => $"{RunPrefix(pipelineId, runNumber)}/_failure/{handlerName}/{dispatchId}";
 
     public static string CiRunPrefix(Id<Pipeline> pipelineId, int runNumber)
         => $"ci/{Format(pipelineId)}/{runNumber}";

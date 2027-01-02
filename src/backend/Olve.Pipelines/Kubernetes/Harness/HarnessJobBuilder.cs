@@ -29,7 +29,7 @@ public sealed record HarnessUrls(
 /// <param name="Secrets">The step's declared secret names; each becomes one same-named env var.</param>
 /// <param name="PipelineSecretName">The pipeline's K8s Secret (<c>olve-pipeline-&lt;idN&gt;</c>, see <see cref="HarnessJobBuilder.PipelineSecretName"/>).</param>
 /// <param name="VersionStamp">The run's derived version (<c>OLVE_VERSION_STAMP</c>).</param>
-/// <param name="Role">The <c>olve-role</c> label: <c>step</c> for attempts, <see cref="HarnessJobBuilder.FailureHandlerRole"/> for failure handlers.</param>
+/// <param name="Role">The <c>olve-role</c> label: <c>step</c> for attempts.</param>
 /// <param name="AttemptId">The attempt (names its URL Secret); null for failure handlers, which pass <paramref name="UrlSecretNameOverride"/>.</param>
 /// <param name="RunId">The run's id as the pod sees it (<c>OLVE_RUN_ID</c>).</param>
 /// <param name="UrlSecretNameOverride">The URL Secret's name; null = the attempt's (<see cref="HarnessStorageKeys.UrlSecretName"/>).</param>
@@ -121,9 +121,6 @@ public static partial class HarnessJobBuilder
 
     /// <summary>The <c>olve-role</c> of a CI attempt's Job.</summary>
     public const string CiStepRole = "ci-step";
-
-    /// <summary><c>olve-role</c> of v2 failure-handler Jobs (v1's bare handler Jobs use <c>failure-handler</c>).</summary>
-    public const string FailureHandlerRole = "on-failure";
 
     public const string StepUrlKey = "OLVE_STEP_URL";
     public const string InputUrlKey = "OLVE_INPUT_URL";

@@ -62,7 +62,7 @@ public class RunPersistenceServiceTests
         var domain = new TestRunDomain(manifestStorage: store);
         var readiness = new PersistenceReadiness();
         var service = new RunPersistenceService(
-            domain.Versions, domain.Runs, domain.Attempts, domain.Activations, domain.Sequences, domain.BlockedSteps, domain.PendingStarts, domain.EntityVersions, domain.PollTriggers,
+            domain.Versions, domain.Runs, domain.Attempts, domain.Activations, domain.Sequences, domain.BlockedSteps, domain.PendingStarts, domain.EntityVersions,
             domain.ConfigSnapshotStore, domain.PendingVersions, domain.SecretExpiries, domain.Availability, domain.Manifests,
             new StorageOptions("test-bucket", Mode: mode), readiness,
             NullLogger<RunPersistenceService>.Instance, store, domain.Plans, domain.ConfigSnapshots);
@@ -213,7 +213,7 @@ public class RunPersistenceServiceTests
         var store = new HangingStore();
         var node = CreateNode(store);
         var service = new RunPersistenceService(
-            node.Domain.Versions, node.Domain.Runs, node.Domain.Attempts, node.Domain.Activations, node.Domain.Sequences, node.Domain.BlockedSteps, node.Domain.PendingStarts, node.Domain.EntityVersions, node.Domain.PollTriggers,
+            node.Domain.Versions, node.Domain.Runs, node.Domain.Attempts, node.Domain.Activations, node.Domain.Sequences, node.Domain.BlockedSteps, node.Domain.PendingStarts, node.Domain.EntityVersions,
             node.Domain.ConfigSnapshotStore, node.Domain.PendingVersions, node.Domain.SecretExpiries, node.Domain.Availability, node.Domain.Manifests,
             new StorageOptions("test-bucket"), new PersistenceReadiness(), NullLogger<RunPersistenceService>.Instance, store)
         { SaveTimeout = TimeSpan.FromMilliseconds(1) };
@@ -730,25 +730,18 @@ public class RunPersistenceServiceTests
         await Assert.That(pending.ChangedDefaults.Single().Path).IsEqualTo("target.namespace");
     }
 
+    // Catches: a pipeline-state.json holding poll-trigger values (an older release wrote them) failing to load.
     [Test]
-    public async Task Restart_RestoresPollTriggerLastValues()
+    public async Task PipelineStateWithPollTriggerValues_Loads()
     {
         var store = new FakeObjectStore();
-        var a = await StartNode(store);
-        var pipeline = a.Domain.CreatePipeline();
-        var states = new PollTriggerStates(new Dictionary<string, PollTriggerState>
-        {
-            ["poll"] = new("https://example.test/head", "abc123", DateTimeOffset.UnixEpoch),
-        });
-        a.Domain.PollTriggers.Set(pipeline.Id, states);
-        await a.Service.StoppingAsync(CancellationToken.None);
-        a.Service.Dispose();
+        store.Objects[RunPersistenceService.StateKey] = System.Text.Encoding.UTF8.GetBytes(
+            """{"Activations":[],"Sequences":[],"PollTriggers":[{"PipelineId":"7d0c5f6e-2a1b-4c3d-9e8f-0a1b2c3d4e5f","States":{"Triggers":{"poll":{"Url":"https://x","LastValue":"v","ObservedAt":"2026-01-01T00:00:00Z"}}}}]}""");
+        var node = CreateNode(store);
 
-        var b = CreateNode(store);
-        await b.Service.StartingAsync(CancellationToken.None);
+        await node.Service.StartingAsync(CancellationToken.None);
 
-        await Assert.That(b.Domain.PollTriggers.TryGet(pipeline.Id, out var loaded)).IsTrue();
-        await Assert.That(loaded!.Triggers["poll"]).IsEqualTo(states.Triggers["poll"]);
+        await Assert.That(node.Readiness.IsReady).IsTrue();
     }
 
     [Test]
@@ -819,7 +812,6 @@ public class RunPersistenceServiceTests
         .. SetAndRemoved("blocked steps", d => d.BlockedSteps, new PipelineBlockedSteps(["deploy"])),
         .. SetAndRemoved("queued run start", d => d.PendingStarts, new PendingRunStart("{}", new RunTrigger(RunTriggerKind.Manual), DateTimeOffset.UnixEpoch)),
         .. SetAndRemoved("entity versions", d => d.EntityVersions, EntityVersionMap.Empty),
-        .. SetAndRemoved("poll trigger values", d => d.PollTriggers, new PollTriggerStates(new Dictionary<string, PollTriggerState>())),
         .. SetAndRemoved("pending version", d => d.PendingVersions, new PendingVersion(Id.New<PipelineVersion>(), 1, DateTimeOffset.UnixEpoch, [], [])),
         new("version added", d =>
         {

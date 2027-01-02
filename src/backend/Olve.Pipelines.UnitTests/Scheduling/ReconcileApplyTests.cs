@@ -115,7 +115,7 @@ public class ReconcileApplyTests
         var (_, p, service) = Build();
 
         await service.Apply(p.Id, Sha, "{\"apiVersion\":\"2.0\"}").Problems.AreExactly(
-            ((string[])["name", "input", "harness", "models", "secrets", "triggers", "stages", "failureHandlers"])
+            ((string[])["name", "input", "harness", "models", "secrets", "triggers", "stages"])
                 .Select(p => $"manifest [manifest-missing-property] {p}: missing required property '{p}'").ToArray());
     }
 }

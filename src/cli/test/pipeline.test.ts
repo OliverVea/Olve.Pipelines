@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { Pipeline } from '@olve/api';
-import { parseUntil } from '../src/commands/pipeline';
+import { describeSkipped, parseUntil } from '../src/commands/pipeline';
+import { time } from '../src/format';
 import { ID, fakeFetch, health, pl, slice, onPath } from './helpers';
 
 const alpha = (overrides: Partial<Pipeline> = {}): Pipeline => ({
@@ -367,7 +368,13 @@ describe('pipeline disable and enable', () => {
     const h = await pl(['pipeline', 'health', 'alpha'], { fetch });
     expect(h.stdout).toContain('status:      Disabled');
     expect(h.stdout).toContain('disabled:    Parked while it is not developed');
-    expect(h.stdout).toContain('skipped:     3 (newest: push abcdef1)');
+    expect(h.stdout).toContain(
+      `skipped:     3 (newest: push abcdef1 at ${time('2026-10-28T11:30:00Z')})`,
+    );
+    const named = { kind: 'push' as const, trigger: 'release', detail: null };
+    expect(
+      describeSkipped({ ...disabled, skipped: [{ ...named, at: disabled.at }] }),
+    ).toBe(`3 (newest: push 'release' at ${time(disabled.at)})`);
   });
 
   test('enable reports what was skipped and points at --push', async () => {

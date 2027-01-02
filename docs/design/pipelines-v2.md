@@ -232,12 +232,8 @@ event), never a half-run.
   a free 304) and gets a GitHub hook when the instance has a public base URL and the binding a token
   allowed to manage hooks. Whether a moved branch head starts a run is the manifest's `onPush`, so
   `onPush` takes no source config; repo, branch and credentials are binding data.
-- **Webhook**: the server takes a webhook trigger in the manifest at
-  `POST /api/hooks/{pipeline}/{trigger}`, verified with a declared secret (`hmac-sha256` over the raw
-  body, or `bearer`), answered 202 and mapped in the background; the SDK declares none.
 - **Config before run.** On a bound pipeline every automatic trigger starts its run only once the
-  binding's current config commit is applied (`IConfigLock`, reconciling first). A webhook delivery
-  in that state is dropped and logged.
+  binding's current config commit is applied (`IConfigLock`, reconciling first).
 
 **Input mapping.** By default a step's inputs are matched **by model** from what is available (the
 pipeline input + outputs of earlier stages). An optional per-step mapper builds the input

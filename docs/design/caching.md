@@ -363,7 +363,7 @@ export default pipeline({
   the warning changes nothing about what is cached. Two limits: a library step that says `reuse`
   (`gitHubSource`, §5.3) silences the warning for every pipeline that uses it, which is the library
   author vouching for it; and reconcile warnings are passive. An automatic reconcile stores them on
-  the binding (`ReconcileStatus.Warnings`, read with `pl binding`) and tells nobody, so the warning
+  the binding (its status's `warnings`, read with `pl binding status`) and tells nobody, so the warning
   helps mostly in the opt-in commit's own reconcile report. Whether it should be louder is open (§15).
 - **A forgotten side effect is skipped silently on a hit.** A custom deploy, publish or notification
   that declares no secret, no `clusterAccess` and no `none` is reused instead of run: the run shows

@@ -55,6 +55,9 @@ model RunSummary {
 
   /** For a rollback run: where it cut the pipeline and the builds it reverts; null for any other run. */
   rollback?: RunRollback | null;
+
+  /** When a Running run was paused; null when it isn't paused. A paused run finishes its current stage but starts no later stage. */
+  pausedAt?: utcDateTime | null;
 }
 
 /** What makes a run a rollback run. `pl rollback <pipeline>` shows its deploys. */
@@ -687,6 +690,23 @@ interface Runs {
   /** Cancels the run and its scheduled and in-progress attempts (their Jobs are deleted). */
   @summary("Cancel a run")
   @post @route("{number}/cancel") cancel(
+    @path @format("uuid") pipelineId: string,
+    @path number: int32,
+  ): Run | NotFound | BadRequest | Conflict | ServiceUnavailable;
+
+  /**
+   * Pauses a Running run that is deploying a stage: the steps of that stage finish (automatic retries included), but the
+   * run starts no later stage until it is unpaused. A newer run that overtakes it supersedes it as usual.
+   */
+  @summary("Pause a run")
+  @post @route("{number}/pause") pause(
+    @path @format("uuid") pipelineId: string,
+    @path number: int32,
+  ): Run | NotFound | BadRequest | Conflict | ServiceUnavailable;
+
+  /** Lifts the pause: the run carries on from the stage where it stopped. */
+  @summary("Unpause a run")
+  @post @route("{number}/unpause") unpause(
     @path @format("uuid") pipelineId: string,
     @path number: int32,
   ): Run | NotFound | BadRequest | Conflict | ServiceUnavailable;

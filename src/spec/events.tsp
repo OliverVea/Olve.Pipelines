@@ -153,7 +153,7 @@ model AvailabilityChanged {
   disabled: boolean;
 }
 
-/** A rollback run succeeded: every step from the cut on reran with its target. The cut stage's steps stay blocked. */
+/** A rollback run succeeded: every step it planned went back to the target. The cut stage's steps stay blocked. */
 model RolledBack {
   type: "rolled-back";
   @format("uuid") pipelineId: string;
@@ -161,7 +161,7 @@ model RolledBack {
   stage: string;
 }
 
-/** A rollback run failed or was cancelled; the cut stage's steps stay blocked (`pl rollback --continue` resumes it). */
+/** A rollback run failed or was cancelled; the cut stage's steps stay blocked (run the same rollback again: `pl rollback <pipeline> --until-stage <stage> --build <target>`). */
 model RollbackFailed {
   type: "rollback-failed";
   @format("uuid") pipelineId: string;

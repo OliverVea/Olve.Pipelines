@@ -1,0 +1,1601 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Rollback mock — Olve Pipelines</title>
+    <style>
+      /* ---- theme.css (verbatim) ---- */
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+      :root {
+        --blue-100: #718da5;
+        --blue-200: #496c89;
+        --blue-300: #2a4f6e;
+        --blue-400: #123552;
+        --blue-500: #042037;
+        --gold-100: #ffebaa;
+        --gold-200: #d4bc6a;
+        --gold-300: #aa8f39;
+        --gold-400: #806715;
+        --gold-500: #554100;
+        --coral-100: #ffc0aa;
+        --coral-200: #d4856a;
+        --coral-300: #aa5639;
+        --coral-400: #803015;
+        --coral-500: #551600;
+        --color-bg: #f5f8fb;
+        --color-surface: #ffffff;
+        --color-surface-hover: #eef3f8;
+        --color-border: #d3dde6;
+        --color-text: var(--blue-500);
+        --color-text-muted: var(--blue-200);
+        --color-primary: var(--blue-300);
+        --color-primary-hover: var(--blue-400);
+        --color-danger: var(--coral-300);
+        --color-danger-hover: var(--coral-400);
+        --color-success: #178351;
+        --color-warning: var(--gold-400);
+        --color-pending: var(--blue-200);
+        --color-ask: #6a4bbf;
+        --radius: 6px;
+        --radius-lg: 10px;
+        --font-mono: 'JetBrains Mono', 'Fira Code', 'Consolas', monospace;
+        --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+        --transition: 150ms ease;
+        --shadow: 0 1px 3px rgba(4, 32, 55, 0.08), 0 1px 2px rgba(4, 32, 55, 0.04);
+        --color-code-bg: #eef3f8;
+        --color-when: var(--gold-300);
+        --color-brand: var(--gold-300);
+        color-scheme: light;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme='light']) {
+          --color-bg: #0c1a28;
+          --color-surface: #12253a;
+          --color-surface-hover: #183049;
+          --color-border: #26405a;
+          --color-text: #dbe5ee;
+          --color-text-muted: #8aa2b8;
+          --color-primary: #8db3d6;
+          --color-primary-hover: #b3cde6;
+          --color-danger: var(--coral-200);
+          --color-danger-hover: var(--coral-100);
+          --color-success: #4fbf8a;
+          --color-warning: var(--gold-200);
+          --color-pending: #6f8aa3;
+          --color-ask: #b7a2f2;
+          --color-code-bg: #0f2033;
+          --color-when: var(--gold-200);
+          --color-brand: var(--gold-200);
+          --shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+          color-scheme: dark;
+        }
+      }
+      html {
+        font-family: var(--font-sans);
+        font-size: 15px;
+        line-height: 1.5;
+        color: var(--color-text);
+        background: var(--color-bg);
+        -webkit-font-smoothing: antialiased;
+      }
+      body {
+        margin: 0;
+        padding: 0;
+      }
+      a {
+        color: var(--color-primary);
+        text-decoration: none;
+      }
+      a:hover {
+        text-decoration: underline;
+      }
+      code,
+      pre {
+        font-family: var(--font-mono);
+        font-size: 0.9em;
+      }
+      button {
+        cursor: pointer;
+        font-family: inherit;
+        font-size: inherit;
+      }
+      input,
+      textarea,
+      select {
+        font-family: inherit;
+        font-size: inherit;
+      }
+
+      /* ---- app-shell header (verbatim) ---- */
+      .shell {
+        max-width: 1320px;
+        margin: 0 auto;
+        padding: 1.5rem;
+      }
+      .shell > header {
+        display: flex;
+        align-items: center;
+        gap: 1rem;
+        margin-bottom: 2rem;
+        padding-bottom: 1rem;
+        border-bottom: 1px solid var(--color-border);
+      }
+      .shell > header h1 {
+        margin: 0;
+        white-space: nowrap;
+        font-size: 1.25rem;
+        font-weight: 600;
+        display: flex;
+        align-items: center;
+        gap: 0.55rem;
+      }
+      .shell > header h1 svg {
+        width: 20px;
+        height: 20px;
+      }
+      .user-info {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        font-size: 0.85rem;
+        color: var(--color-text-muted);
+      }
+      .user-name {
+        color: var(--color-text);
+      }
+      .auth-btn {
+        padding: 0.35rem 0.75rem;
+        border-radius: var(--radius);
+        border: 1px solid var(--color-border);
+        background: var(--color-surface);
+        color: var(--color-text);
+        font-size: 0.8rem;
+      }
+      @media (max-width: 640px) {
+        .shell {
+          padding: 1rem;
+        }
+        .user-name {
+          display: none;
+        }
+      }
+
+      /* ---- ui.ts sharedStyles (verbatim subset) ---- */
+      .mono,
+      code {
+        font-family: var(--font-mono);
+        font-size: 0.86em;
+      }
+      .muted {
+        color: var(--color-text-muted);
+      }
+      .errors {
+        margin: 0.5rem 0;
+        padding: 0.5rem 0.75rem;
+        border-left: 3px solid var(--color-danger);
+        background: color-mix(in srgb, var(--color-danger) 8%, transparent);
+        color: var(--color-text);
+        font-size: 0.85rem;
+        border-radius: 0 var(--radius) var(--radius) 0;
+      }
+      .errors p {
+        margin: 0.15rem 0;
+      }
+      h2 {
+        margin: 0;
+        font-size: 1.35rem;
+        font-weight: 650;
+        letter-spacing: -0.01em;
+      }
+      h3 {
+        margin: 0 0 0.6rem;
+        font-size: 0.95rem;
+        font-weight: 650;
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+        padding: 0.3rem 0.7rem;
+        border-radius: var(--radius);
+        border: 1px solid var(--color-border);
+        background: var(--color-surface);
+        color: var(--color-text);
+        font-size: 0.82rem;
+        line-height: 1.4;
+        white-space: nowrap;
+      }
+      .btn:hover:not(:disabled) {
+        background: var(--color-surface-hover);
+        border-color: var(--color-primary);
+      }
+      .btn:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+      .btn.primary {
+        background: var(--color-primary);
+        border-color: var(--color-primary);
+        color: var(--color-surface);
+      }
+      .btn.primary:hover:not(:disabled) {
+        background: var(--color-primary-hover);
+        border-color: var(--color-primary-hover);
+      }
+      .btn.danger:hover:not(:disabled) {
+        border-color: var(--color-danger);
+        color: var(--color-danger);
+      }
+      .btn.small {
+        padding: 0.15rem 0.5rem;
+        font-size: 0.75rem;
+      }
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.3rem;
+        padding: 0.05rem 0.5rem;
+        border-radius: 999px;
+        font-size: 0.75rem;
+        line-height: 1.5;
+        border: 1px solid var(--color-border);
+        color: var(--color-text-muted);
+        background: var(--color-surface);
+        white-space: nowrap;
+      }
+      .st {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+        font-size: 0.8rem;
+        white-space: nowrap;
+      }
+      .dot {
+        width: 0.6rem;
+        height: 0.6rem;
+        border-radius: 50%;
+        flex-shrink: 0;
+        background: var(--tone, var(--color-pending));
+        border: 1.5px solid var(--tone, var(--color-pending));
+      }
+      .t-ok {
+        --tone: var(--color-success);
+      }
+      .t-fail {
+        --tone: var(--color-danger);
+      }
+      .t-run {
+        --tone: var(--color-primary);
+      }
+      .t-wait {
+        --tone: var(--color-warning);
+      }
+      .t-idle {
+        --tone: var(--color-pending);
+      }
+      .t-off {
+        --tone: var(--color-text-muted);
+      }
+      .t-idle .dot {
+        background: transparent;
+        border-style: dashed;
+      }
+      .t-off .dot {
+        background: transparent;
+      }
+      .t-run .dot {
+        animation: pulse 1.6s ease-in-out infinite;
+      }
+      @keyframes pulse {
+        50% {
+          opacity: 0.35;
+        }
+      }
+      .panel {
+        background: var(--color-surface);
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-lg);
+        padding: 0.9rem 1rem;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.85rem;
+      }
+      th,
+      td {
+        text-align: left;
+        padding: 0.35rem 0.5rem;
+        border-bottom: 1px solid var(--color-border);
+        vertical-align: middle;
+      }
+      th {
+        color: var(--color-text-muted);
+        font-weight: 500;
+        font-size: 0.78rem;
+      }
+      tbody tr:hover {
+        background: var(--color-surface-hover);
+      }
+      .table-wrap {
+        overflow-x: auto;
+      }
+      .num {
+        font-variant-numeric: tabular-nums;
+      }
+      .dialog {
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-lg);
+        background: var(--color-surface);
+        color: var(--color-text);
+        padding: 1.1rem 1.25rem;
+        max-width: min(560px, calc(100vw - 2rem));
+        width: 100%;
+        box-shadow: 0 10px 30px rgba(4, 32, 55, 0.25);
+      }
+      .dialog-actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 0.5rem;
+        margin-top: 1rem;
+      }
+
+      /* ---- headerStyles, tabStyles, statusCardStyles (verbatim) ---- */
+      .line {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.3rem 0.75rem;
+      }
+      .line .spacer {
+        flex: 1;
+      }
+      .crumb {
+        color: var(--color-text-muted);
+        font-weight: 500;
+      }
+      .sep {
+        margin: 0 0.35rem;
+        color: var(--color-text-muted);
+        font-weight: 400;
+      }
+      .tabs {
+        display: flex;
+        gap: 0.25rem;
+        margin-top: 0.9rem;
+        border-bottom: 1px solid var(--color-border);
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+      .tabs a {
+        flex: none;
+        padding: 0.45rem 0.7rem;
+        margin-bottom: -1px;
+        border-bottom: 2px solid transparent;
+        color: var(--color-text-muted);
+        font-size: 0.88rem;
+        font-weight: 500;
+      }
+      .tabs a[aria-current='page'] {
+        color: var(--color-text);
+        border-bottom-color: var(--color-primary);
+      }
+      .status {
+        display: flex;
+        flex-wrap: wrap;
+        margin-top: 0.75rem;
+        background: var(--color-surface);
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-lg);
+        box-shadow: var(--shadow);
+      }
+      .cell {
+        display: flex;
+        flex-direction: column;
+        gap: 0.1rem;
+        min-width: 0;
+        padding: 0.55rem 1rem;
+      }
+      .cell:not(:last-child) {
+        border-right: 1px solid var(--color-border);
+      }
+      .cell.grow {
+        flex: 1;
+      }
+      .label {
+        font-size: 0.68rem;
+        font-weight: 600;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--color-text-muted);
+      }
+      .value {
+        font-size: 0.98rem;
+        font-weight: 600;
+        color: var(--color-text);
+      }
+      .value.st {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
+      }
+      .sub {
+        font-size: 0.78rem;
+        color: var(--color-text-muted);
+      }
+      .alerts {
+        display: flex;
+        flex-direction: column;
+        gap: 0.35rem;
+        margin-top: 0.5rem;
+      }
+      .alert {
+        padding: 0.4rem 0.75rem;
+        border-radius: var(--radius);
+        border-left: 3px solid currentColor;
+        background: color-mix(in srgb, currentColor 8%, transparent);
+        font-size: 0.82rem;
+      }
+      .alert.warn {
+        color: var(--color-warning);
+      }
+      .links {
+        font-size: 0.85rem;
+      }
+      .dur {
+        font-size: 0.85rem;
+        font-variant-numeric: tabular-nums;
+      }
+      .note {
+        margin: 0.6rem 0 0;
+        font-size: 0.82rem;
+        padding: 0.4rem 0.7rem;
+        border-left: 3px solid var(--color-warning);
+        background: color-mix(in srgb, var(--color-warning) 8%, transparent);
+        border-radius: 0 var(--radius) var(--radius) 0;
+      }
+      @media (max-width: 640px) {
+        .line {
+          gap: 0.25rem 0.6rem;
+        }
+        .line h2 {
+          font-size: 1.15rem;
+        }
+        .cell {
+          flex: 1 1 40%;
+          padding: 0.5rem 0.75rem;
+          border-bottom: 1px solid var(--color-border);
+        }
+        .cell:not(:last-child) {
+          border-right: 0;
+        }
+        .cell.grow {
+          flex-basis: 100%;
+          border-bottom: 0;
+        }
+      }
+
+      /* ---- stage-graph.styles.ts (verbatim subset) ---- */
+      .graph {
+        margin-top: 1.5rem;
+      }
+      .scroller {
+        width: max(100%, 90vw);
+        margin-left: min(0px, calc(50% - 45vw));
+        overflow-x: auto;
+        padding: 0.9rem 0 0.4rem;
+      }
+      .row {
+        display: flex;
+        align-items: stretch;
+        width: max-content;
+        margin-inline: auto;
+      }
+      .col {
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        gap: 0.5rem;
+      }
+      .barrier {
+        position: relative;
+        width: 1.5rem;
+        flex-shrink: 0;
+      }
+      .barrier::after {
+        content: '';
+        position: absolute;
+        left: calc(50% - 4px);
+        top: calc(50% - 4px);
+        width: 7px;
+        height: 7px;
+        border-top: 1.5px solid var(--color-text-muted);
+        border-right: 1.5px solid var(--color-text-muted);
+        transform: rotate(45deg);
+      }
+      .stagecol {
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+      }
+      .sname {
+        height: 1.3rem;
+        padding-left: 0.15rem;
+        overflow: hidden;
+        color: var(--color-text-muted);
+        font-size: 0.72rem;
+        font-weight: 600;
+        line-height: 1.3rem;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+      }
+      .sname.sys {
+        font-family: var(--font-mono);
+        font-size: 0.68rem;
+        font-weight: 400;
+      }
+      .tile {
+        position: relative;
+        background: var(--color-surface);
+        border: 1px solid var(--color-border);
+        border-left: 3px solid var(--tone, var(--color-border));
+        border-radius: var(--radius);
+        width: 15.5rem;
+        padding: 0.5rem 0.65rem;
+      }
+      .plain {
+        --tone: var(--color-border);
+      }
+      .head {
+        display: flex;
+        align-items: flex-start;
+        gap: 0.4rem;
+      }
+      .name {
+        flex: 1;
+        min-width: 0;
+        font-weight: 600;
+        font-size: 0.88rem;
+        overflow-wrap: anywhere;
+      }
+      .badge {
+        font-size: 0.66rem;
+        font-weight: 650;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        padding: 0.1rem 0.35rem;
+        border-radius: 3px;
+        white-space: nowrap;
+        color: var(--tone);
+        background: color-mix(in srgb, var(--tone) 15%, transparent);
+      }
+      .t-idle .badge,
+      .t-off .badge {
+        background: transparent;
+        border: 1px solid color-mix(in srgb, var(--tone) 45%, transparent);
+      }
+      .meta {
+        margin-top: 0.3rem;
+        min-height: 1.15rem;
+        display: flex;
+        align-items: center;
+        gap: 0.35rem;
+        font-size: 0.74rem;
+        color: var(--color-text-muted);
+        white-space: nowrap;
+        overflow: hidden;
+      }
+      .meta > :not(.icon) + :not(.icon)::before {
+        content: '·';
+        margin-right: 0.35rem;
+      }
+      .reason {
+        margin-top: 0.2rem;
+        font-size: 0.72rem;
+        color: var(--color-text-muted);
+      }
+      .block-note {
+        margin-top: 0.2rem;
+        font-size: 0.72rem;
+        color: var(--color-warning);
+      }
+      .icon {
+        display: inline-flex;
+        padding: 0.15rem;
+        border: 0;
+        border-radius: var(--radius);
+        background: transparent;
+        color: var(--color-text-muted);
+        opacity: 0.45;
+      }
+      .lock {
+        margin-left: auto;
+      }
+      .lock.closed {
+        opacity: 1;
+        color: var(--color-warning);
+      }
+      .icon svg {
+        width: 0.85rem;
+        height: 0.85rem;
+      }
+      @media (max-width: 640px) {
+        .row {
+          flex-direction: column;
+          width: 100%;
+        }
+        .barrier {
+          width: auto;
+          height: 1.4rem;
+        }
+        .barrier::after {
+          transform: rotate(135deg);
+        }
+        .tile {
+          width: 100%;
+        }
+      }
+
+      /* ================= NEW in this mock ================= */
+      @media (max-width: 640px) {
+        .hide-phone {
+          display: none;
+        }
+      }
+      .mock-top {
+        max-width: 1320px;
+        margin: 0 auto;
+        padding: 1.5rem 1.5rem 0;
+      }
+      .mock-top h1 {
+        font-size: 1.3rem;
+        margin: 0 0 0.4rem;
+      }
+      .mock-top ul {
+        margin: 0.4rem 0;
+        padding-left: 1.2rem;
+        font-size: 0.88rem;
+      }
+      .mock-top li {
+        margin: 0.2rem 0;
+      }
+      .mock-top .toc {
+        columns: 2;
+        font-size: 0.85rem;
+      }
+      .sec {
+        max-width: 1320px;
+        margin: 2.5rem auto 0;
+        padding: 0 1.5rem;
+      }
+      .sec > h2.sec-h {
+        font-size: 1.05rem;
+        margin: 0;
+      }
+      .sec > p.sec-n {
+        margin: 0.15rem 0 0.6rem;
+        font-size: 0.85rem;
+        color: var(--color-text-muted);
+      }
+      .frame {
+        border: 1px dashed var(--color-border);
+        border-radius: var(--radius-lg);
+        background: var(--color-bg);
+      }
+      .frame .shell {
+        padding: 1rem 1.25rem;
+      }
+      .frame .shell > header {
+        margin-bottom: 1.25rem;
+      }
+      .backdrop {
+        background: rgba(4, 32, 55, 0.35);
+        padding: 1.5rem;
+        display: flex;
+        justify-content: center;
+        border-radius: var(--radius-lg);
+      }
+      .dialog.wide {
+        max-width: min(820px, calc(100vw - 2rem));
+      }
+      .dialog h3 {
+        font-size: 1.05rem;
+        margin-bottom: 0.8rem;
+      }
+      .field {
+        display: flex;
+        flex-direction: column;
+        gap: 0.25rem;
+        margin-bottom: 0.8rem;
+      }
+      .field > span {
+        font-size: 0.78rem;
+        font-weight: 600;
+        color: var(--color-text-muted);
+      }
+      select.sel {
+        padding: 0.35rem 0.5rem;
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius);
+        background: var(--color-surface);
+        color: var(--color-text);
+        max-width: 100%;
+      }
+      .opts {
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius);
+        padding: 0.25rem 0;
+        font-size: 0.85rem;
+        background: var(--color-surface);
+      }
+      .opts div {
+        padding: 0.2rem 0.6rem;
+      }
+      .opts .on {
+        background: var(--color-primary);
+        color: var(--color-surface);
+      }
+      .opts .off {
+        color: var(--color-text-muted);
+        opacity: 0.6;
+      }
+      tr.pick td:first-child {
+        width: 1.6rem;
+      }
+      tr.sel-row {
+        background: color-mix(in srgb, var(--color-primary) 10%, transparent);
+      }
+      .plan-h {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.3rem 0.8rem;
+        align-items: baseline;
+        margin: 0.2rem 0 0.6rem;
+        font-size: 0.88rem;
+      }
+      .warns {
+        margin: 0.5rem 0;
+        padding: 0.5rem 0.75rem;
+        border-left: 3px solid var(--color-warning);
+        background: color-mix(in srgb, var(--color-warning) 8%, transparent);
+        font-size: 0.85rem;
+        border-radius: 0 var(--radius) var(--radius) 0;
+      }
+      .warns p {
+        margin: 0.15rem 0;
+      }
+      td.prob {
+        color: var(--color-danger);
+      }
+      .two {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        gap: 1rem;
+      }
+      @media (max-width: 760px) {
+        .two {
+          grid-template-columns: 1fr;
+        }
+      }
+      .side-note {
+        font-size: 0.8rem;
+        color: var(--color-text-muted);
+        margin: 0.4rem 0 0;
+      }
+      .newmark {
+        outline: 2px dashed var(--color-when);
+        outline-offset: 3px;
+        border-radius: var(--radius);
+      }
+      @media (max-width: 640px) {
+        .mock-top .toc {
+          columns: 1;
+        }
+        .sec,
+        .mock-top {
+          padding-left: 1rem;
+          padding-right: 1rem;
+        }
+        .backdrop {
+          padding: 0.5rem;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="mock-top">
+      <h1>Rollback in the web UI — mock</h1>
+      <p class="muted" style="margin: 0; font-size: 0.85rem">
+        Fake data. Pipeline <b>web-shop</b>, active version v7. Builds #39–#44 exist; #42
+        went out to prod and is bad, #43 failed partway through deploy-prod, #44 is
+        deploying beta. Rollback run #45 takes every stage from Beta on back to #41. Parts
+        outlined in gold dashes are new.
+      </p>
+      <h3 style="margin-top: 0.9rem">New elements</h3>
+      <ul>
+        <li><b>A Roll back button</b> in the pipeline header, next to Trigger (§2).</li>
+        <li>
+          <b>A Roll back dialog</b>: pick any stage and a build from the plan's
+          <code>candidates</code>, then the read-only plan (<code>stages</code>,
+          <code>order</code>, <code>reverts</code>, <code>warnings</code>,
+          <code>refusals</code>), then execute. It uses the existing
+          <code>GET …/rollback/plan</code> and <code>POST …/rollback</code> (§3–§7).
+        </li>
+        <li>
+          <b>A stage id in the UI's manifest</b> (approved): each stage of a version
+          carries the id the server gave it, so a stage without a systemName can be picked
+          too, and is sent as <code>untilStage</code> by its id. It is shown as "Stage 5 ·
+          notify": its place in the pipeline and its steps (§3, §4).
+        </li>
+        <li>
+          <b>Plain refusal text</b>: each refused step says in plain words why it can't go
+          back and what to do (§5, with every reason in §12). The UI writes it from the
+          step's <code>problem</code> and the target run; §12 also proposes the same
+          wording for the server's own texts.
+        </li>
+        <li>
+          <b>A confirm button that names the blocks</b>: "Block Beta's steps and roll
+          back". For a refused plan it becomes "Only block Beta's steps", because a
+          refused rollback rolls back no step at all, not even the ones without a problem.
+          With nothing to do it is "Block smoke's step" (§4–§6).
+        </li>
+        <li>
+          <b>A rollback run's page</b>: the header links "rollback until Beta · reverts
+          #42, #43, #44" (from <code>rollback</code> on the run), the Trigger cell reads
+          <b>rollback</b>, and a <b>Rolls back table</b> lists each step's action, from,
+          to and status (from <code>GET …/rollback</code>) (§9).
+        </li>
+        <li>
+          <b>Roll back again</b> replaces Trigger again on the newest rollback run's page.
+          The server refuses reruns and continues of a rollback run, so step retry is
+          hidden there too (§9, §11). An older rollback run's page has neither (§13).
+        </li>
+        <li>
+          <b>Cancelled runs on the rollback run's page</b> (approved): the runs it
+          cancelled, from a <b>new API field</b>
+          <code>RollbackRun.cancelledRuns: int32[]</code> (§9). A <b>Still running</b>
+          column names a cancelled run's steps that are still finishing (from each run's
+          steps), since such a run already shows Cancelled.
+        </li>
+        <li>
+          <b>"cancelled by rollback run #45"</b> on a cancelled run's page: a header link,
+          and a note while a step of it still runs (§10).
+          <b>Needs a server change</b> (proposal:
+          <code>RunSummary.cancelledByRollback</code>).
+        </li>
+        <li>
+          <b>"didn't finish this stage"</b> in the build list instead of a date, for a
+          build that never finished the chosen stage (§3).
+          <b>Needs a server change</b> (proposal:
+          <code>RollbackCandidate.deployedAt</code> null for such a build; today it falls
+          back to the run's end or creation time).
+        </li>
+      </ul>
+      <p class="muted" style="font-size: 0.82rem; margin: 0.3rem 0 0">
+        Nothing else is new: after a rollback the cut stage's steps show today's lock and
+        "blocked · holding #n" note and nothing more, a lost run is today's run page with
+        its step reason, and unblocking is today's lock button.
+      </p>
+      <h3 style="margin-top: 0.9rem">Open questions</h3>
+      <ol style="font-size: 0.88rem; margin: 0.4rem 0; padding-left: 1.2rem">
+        <li>
+          The running-rollback 409 is the server's text, including
+          <code>pl wait rollback</code>. Keep it as it is, or give the UI its own wording?
+          Also, should Roll back be disabled while <code>GET …/rollback</code> says one is
+          Running?
+        </li>
+        <li>
+          While the rollback waits for attempts past the cut to finish, its steps are only
+          <code>pending</code>, and no field says what it waits for (§9a). Is that enough?
+        </li>
+        <li>
+          On a rollback run's page, the stages before the cut show "never run" in the
+          stage graph. Keep the graph there, or show only the Rolls back table?
+        </li>
+        <li>
+          Refusal text (§12): should the server's own texts change to the plain wording
+          (so <code>pl</code> says the same), or only the UI?
+        </li>
+      </ol>
+      <h3 style="margin-top: 0.9rem">Sections</h3>
+      <ol class="toc">
+        <li>Pipeline page today</li>
+        <li>Pipeline page with Roll back</li>
+        <li>Dialog: pick a stage and a build</li>
+        <li>Dialog: the plan</li>
+        <li>Dialog: a refused plan</li>
+        <li>Dialog: nothing to do</li>
+        <li>Dialog: the two 409s</li>
+        <li>Pipeline page after the rollback started</li>
+        <li>Rollback run #45, all its states</li>
+        <li>Run #44, cancelled by the rollback</li>
+        <li>A failed rollback, run again</li>
+        <li>Refusal wording, every reason</li>
+        <li>An older rollback run</li>
+      </ol>
+    </div>
+    <div id="root"></div>
+
+    <script>
+      const LOGO = `<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="7" width="6" height="6" rx="1.5" fill="var(--color-text)"/><rect x="13" y="1" width="6" height="6" rx="1.5" fill="var(--color-text)"/><path d="M7 10h3M13 4h-1.25A1.75 1.75 0 0 0 10 5.75v8.5A1.75 1.75 0 0 0 11.75 16H13" fill="none" stroke="var(--color-text)" stroke-width="1.5"/><rect x="13.75" y="13.75" width="4.5" height="4.5" rx="1.25" fill="none" stroke="var(--color-brand)" stroke-width="1.5"/></svg>`;
+      const LOCK = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>`;
+      const TONE = {
+        succeeded: 'ok',
+        failed: 'fail',
+        running: 'run',
+        'in-progress': 'run',
+        scheduled: 'run',
+        pending: 'idle',
+        'not-run': 'idle',
+        held: 'wait',
+        cancelled: 'off',
+        Running: 'run',
+        Succeeded: 'ok',
+        Failed: 'fail',
+        Cancelled: 'off',
+        healthy: 'ok',
+        unhealthy: 'fail',
+      };
+      const label = (s) =>
+        s === 'in-progress' ? 'running' : s === 'not-run' ? 'not run' : s.toLowerCase();
+
+      // The pipeline: v7's stages.
+      const STAGES = [
+        { sys: 'build', disp: 'Build', steps: ['source', 'build-image'] },
+        { sys: 'beta', disp: 'Beta', steps: ['deploy-beta', 'migrate-beta'] },
+        { sys: 'smoke', disp: null, steps: ['smoke-beta'] },
+        { sys: 'prod', disp: 'Prod', steps: ['deploy-prod', 'publish-sdk'] },
+        { sys: null, disp: null, steps: ['notify'] },
+      ];
+      const stageText = (s) =>
+        s.disp
+          ? `${s.disp} <span class="mono muted">${s.sys}</span>`
+          : s.sys
+            ? `<span class="mono">${s.sys}</span>`
+            : `Stage 5 <span class="muted">· notify</span>`;
+
+      function tile(name, st = {}) {
+        const status = st.status ?? 'not-run';
+        const tone = status === 'not-run' ? 'plain' : TONE[status];
+        const meta =
+          status === 'not-run'
+            ? '<span>never run</span>'
+            : `${st.run ? `<a class="run" style="color:inherit" href="#">#${st.run}</a>` : ''}${st.ago ? `<span>${st.ago}</span>` : ''}${st.dur ? `<span>${st.dur}</span>` : ''}`;
+        const lock =
+          st.controls === false
+            ? ''
+            : `<button class="icon lock ${st.blocked ? 'closed' : ''}" aria-label="${st.blocked ? 'Unblock' : 'Block'} ${name}">${LOCK}</button>`;
+        return `<div class="tile t-${tone} ${tone === 'plain' ? 'plain' : ''}">
+    <div class="head"><span class="name">${name}</span>${status !== 'not-run' ? `<span class="badge">${label(status)}</span>` : ''}</div>
+    <div class="meta">${meta}${lock}</div>
+    ${st.reason ? `<div class="reason">${st.reason}</div>` : ''}
+    ${st.blocked ? `<div class="block-note">blocked${st.holding ? ` · holding ${st.holding}` : ''}</div>` : ''}
+  </div>`;
+      }
+      function graph(states, opts = {}) {
+        const cols = STAGES.map((s) => {
+          const col = `<div class="col">${s.steps.map((n) => tile(n, { ...(states[n] ?? {}), controls: opts.controls })).join('')}</div>`;
+          const nm = s.disp ?? s.sys;
+          return nm
+            ? `<div class="stagecol"><div class="sname ${s.disp ? '' : 'sys'}" title="${s.sys ?? ''}">${nm}</div>${col}</div>`
+            : col;
+        });
+        return `<div class="scroller"><div class="row">${cols.join('<div class="barrier"></div>')}</div></div>`;
+      }
+      const shell = (body) =>
+        `<div class="frame"><div class="shell"><header><h1>${LOGO}Olve Pipelines</h1><span style="flex:1"></span><div class="user-info"><span class="user-name">oliver</span><button class="auth-btn">Log out</button></div></header><main>${body}</main></div></div>`;
+
+      function pipelineHeader({
+        rollbackBtn = false,
+        health = 'healthy',
+        lastRun = '#42',
+        lastTone = 'ok',
+        lastSub = 'succeeded · 2 h ago',
+        active = null,
+        alert = '',
+      } = {}) {
+        return `<div class="line"><h2>web-shop</h2><span class="st t-${TONE[health]}"><span class="dot"></span>${health}</span><span class="spacer"></span>
+    ${rollbackBtn ? `<button class="btn newmark">Roll back</button>` : ''}<button class="btn primary">Trigger</button></div>
+    <p class="muted" style="margin:.25rem 0 0;font-size:.88rem">The shop's API: built, deployed to beta, smoke-tested, then deployed to prod.</p>
+    <nav class="tabs"><a aria-current="page">Overview</a><a>Runs</a><a>Versions</a><a>Config</a><a>Secrets</a><a>Binding</a></nav>
+    <div class="status">
+      <div class="cell"><span class="label">Version</span><a class="value">v7</a><span class="sub">active</span></div>
+      <div class="cell"><span class="label">Last run</span><a class="value st t-${lastTone}"><span class="dot"></span>${lastRun}</a><span class="sub">${lastSub}</span></div>
+      <div class="cell"><span class="label">Critical path</span><a class="value">6m40s</a><span class="sub">median of 20 runs</span></div>
+      ${active ? `<div class="cell"><span class="label">Active</span><a class="value">${active[0]} running</a><span class="sub ${active[1] ? '' : ''}" style="${active[1] ? 'color:var(--color-warning)' : ''}">${active[1]} held</span></div>` : ''}
+    </div>
+    ${alert ? `<div class="alerts">${alert}</div>` : ''}`;
+      }
+
+      const TODAY = {
+        source: { status: 'succeeded', run: 44, ago: '4m ago', dur: '12s' },
+        'build-image': { status: 'succeeded', run: 44, ago: '3m ago', dur: '1m48s' },
+        'deploy-beta': { status: 'in-progress', run: 44, ago: '40s ago', dur: '40s' },
+        'migrate-beta': { status: 'scheduled', run: 44, ago: '40s ago' },
+        'smoke-beta': { status: 'succeeded', run: 42, ago: '2 h ago', dur: '2m05s' },
+        'deploy-prod': {
+          status: 'failed',
+          run: 43,
+          ago: '50m ago',
+          dur: '3m12s',
+          reason: 'helm upgrade: timed out waiting for the condition',
+        },
+        'publish-sdk': { status: 'succeeded', run: 42, ago: '2 h ago', dur: '22s' },
+        notify: { status: 'succeeded', run: 42, ago: '2 h ago', dur: '3s' },
+      };
+
+      // ---- dialog pieces ----
+      const stagePicker = (
+        chosen,
+        open = false,
+      ) => `<label class="field"><span>Roll back from stage</span>
+  ${
+    open
+      ? `<div class="opts">
+     <div>Build (build)</div><div class="on">Beta (beta)</div><div>smoke</div><div>Prod (prod)</div><div class="newmark">Stage 5 · notify</div></div>`
+      : `<select class="sel"><option>${chosen}</option></select>`
+  }
+  <span class="side-note" style="font-weight:400">That stage and every stage after it go back; its steps are blocked.</span></label>`;
+
+      const CANDIDATES = [
+        [44, '2027.01.02.44', 'd41e7aa', null],
+        [43, '2027.01.02.43', '5e0b9f2', '55 min ago'],
+        [42, '2027.01.02.42', '9b1e0d4', '2 h ago'],
+        [41, '2027.01.01.41', '3f2a9c1', 'yesterday 16:40'],
+        [40, '2027.01.01.40', 'a71c2e8', null],
+        [39, '2026.12.31.39', 'c0ffee1', '2 days ago'],
+      ];
+      const buildPicker = (chosen) => `<div class="field"><span>Go back to build</span>
+  <div class="table-wrap"><table><thead><tr><th></th><th>Build</th><th>Commit</th><th class="hide-phone">Version</th><th>Deployed</th></tr></thead><tbody>
+  ${CANDIDATES.map(([n, v, c, d]) => `<tr class="pick ${n === chosen ? 'sel-row' : ''}"><td><input type="radio" name="b${chosen}" ${n === chosen ? 'checked' : ''}></td><td class="num">#${n}</td><td class="mono">${c}</td><td class="mono hide-phone">${v}</td><td>${d ?? '<span class="muted newmark">didn\'t finish this stage</span>'}</td></tr>`).join('')}
+  </tbody></table></div></div>`;
+
+      const planStages = (
+        rows,
+      ) => `<h3 style="margin:.8rem 0 .3rem;font-size:.85rem">Stages</h3><div class="table-wrap"><table><thead><tr><th>Stage</th><th>Now</th><th>Target</th><th>Note</th></tr></thead><tbody>
+  ${rows.map(([s, now, target, note]) => `<tr><td>${s}</td><td class="num">${now}</td><td class="num">${target}</td><td class="muted">${note ?? ''}</td></tr>`).join('')}</tbody></table></div>`;
+      const planOrder = (
+        rows,
+      ) => `<h3 style="margin:.8rem 0 .3rem;font-size:.85rem">Rolls back, in this order</h3><div class="table-wrap"><table><thead><tr><th>Step</th><th>Action</th><th>Now</th><th>Target</th><th>Commit</th><th>Problem</th></tr></thead><tbody>
+  ${rows.map(([s, a, now, t, c, p]) => `<tr><td>${s}</td><td>${a === 'override' ? '<span class="pill">override</span>' : 'rerun'}</td><td class="num">${now}</td><td class="num">${t}</td><td class="mono">${c ?? '–'}</td><td class="prob">${p ?? ''}</td></tr>`).join('')}</tbody></table></div>`;
+
+      const STAGES_41 = [
+        [stageText(STAGES[1]), '#44', '#41'],
+        [stageText(STAGES[2]), '#42', '#41'],
+        [stageText(STAGES[3]), '#43', '#41'],
+        [stageText(STAGES[4]), '#42', '#41'],
+      ];
+      const ORDER_41 = [
+        ['notify', 'rerun', '#42', '#41', '3f2a9c1'],
+        ['publish-sdk', 'override', '#42', '#41', '3f2a9c1'],
+        ['deploy-prod', 'rerun', '#42 (tried #43)', '#41', '3f2a9c1'],
+        ['smoke-beta', 'rerun', '#42', '#41', '3f2a9c1'],
+        ['migrate-beta', 'rerun', '#42', '#41', '3f2a9c1'],
+        ['deploy-beta', 'rerun', '#42 (tried #44)', '#41', '3f2a9c1'],
+      ];
+
+      const dialog = (body, actions, wide = true) =>
+        `<div class="backdrop"><div class="dialog ${wide ? 'wide' : ''} newmark"><h3>Roll back web-shop</h3>${body}<div class="dialog-actions">${actions}</div></div></div>`;
+
+      const plan41 = (
+        extra = '',
+        warn = true,
+      ) => `${stagePicker('Beta (beta)')}${buildPicker(41)}
+  <div class="plan-h"><b>Until Beta (v7), back to #41</b><span class="muted">reverts #42, #43, #44</span></div>
+  ${planStages(STAGES_41)}${planOrder(ORDER_41)}
+  ${warn ? `<div class="warns"><p>secret SLACK_WEBHOOK is not set: 'notify' roll back without it, as runs do while it is unset</p></div>` : ''}${extra}`;
+
+      // ---- run page pieces ----
+      function runHeader({
+        n,
+        status,
+        dur,
+        links = '',
+        actions = '',
+        trigger = 'push',
+        triggerSub = 'via webhook',
+        extraCells = '',
+      }) {
+        return `<div class="line"><h2><a class="crumb">web-shop</a><span class="sep">/</span>Run #${n}</h2>
+    <span class="st t-${TONE[status]}"><span class="dot"></span>${label(status)}</span><span class="dur muted">${dur}</span>${links}<span class="spacer"></span>${actions}</div>
+    <div class="status">
+      <div class="cell"><span class="label">Version</span><a class="value">v7</a><span class="sub">built from <span class="mono">${n === 44 ? 'd41e7aa' : '3f2a9c1'}</span> · config #12</span></div>
+      <div class="cell"><span class="label">Trigger</span><span class="value ${trigger === 'rollback' ? 'newmark' : ''}">${trigger}</span><span class="sub">${triggerSub}</span></div>
+      <div class="cell"><span class="label">Started</span><span class="value">${n === 44 ? '4 min ago' : n === 38 ? '8 days ago' : '2 min ago'}</span><span class="sub mono">2027.01.02.${n}</span></div>
+      ${extraCells}
+    </div>`;
+      }
+      const RB_LINKS = `<span class="links muted newmark">rollback until <b>Beta</b> · reverts <a>#42</a>, <a>#43</a>, <a>#44</a></span>`;
+      const rollsBack = (
+        rows,
+      ) => `<section class="graph newmark" style="padding:.2rem"><h3>Rolls back</h3><div class="table-wrap"><table><thead><tr><th>Step</th><th>Action</th><th>From</th><th>To</th><th>Status</th></tr></thead><tbody>
+  ${rows.map(([s, a, f, t, st]) => `<tr><td>${s}</td><td>${a === 'override' ? '<span class="pill">override</span>' : 'rerun'}</td><td class="num">${f}</td><td class="num">${t}</td><td><span class="st t-${TONE[st]}"><span class="dot"></span>${label(st)}</span></td></tr>`).join('')}
+  </tbody></table></div></section>`;
+      const RB = (sts) => [
+        ['notify', 'rerun', '#42', '#41', sts[0]],
+        ['publish-sdk', 'override', '#42', '#41', sts[1]],
+        ['deploy-prod', 'rerun', '#42', '#41', sts[2]],
+        ['smoke-beta', 'rerun', '#42', '#41', sts[3]],
+        ['migrate-beta', 'rerun', '#42', '#41', sts[4]],
+        ['deploy-beta', 'rerun', '#42', '#41', sts[5]],
+      ];
+      const cancelledRuns = (
+        rows,
+      ) => `<section class="graph newmark" style="padding:.2rem"><h3>Cancelled runs</h3><div class="table-wrap"><table><thead><tr><th>Run</th><th>Status</th><th>Still running</th><th>Commit</th><th>Started</th></tr></thead><tbody>
+  ${rows.map(([n, st, c, t, still]) => `<tr><td><a>#${n}</a></td><td><span class="st t-${TONE[st]}"><span class="dot"></span>${label(st)}</span></td><td>${still ? `<span class="st t-run"><span class="dot"></span>${still}</span>` : '<span class="muted">–</span>'}</td><td class="mono">${c}</td><td>${t}</td></tr>`).join('')}</tbody></table></div></section>`;
+
+      const rbGraph = (s) =>
+        `<section class="graph"><h3>Stages</h3>${graph(
+          {
+            'deploy-beta': {
+              status: s[5],
+              run: 45,
+              ...(s[5] !== 'pending'
+                ? { ago: 'just now', dur: s[5] === 'in-progress' ? '20s' : '1m02s' }
+                : {}),
+            },
+            'migrate-beta': { status: s[4], run: 45 },
+            'smoke-beta': { status: s[3], run: 45 },
+            'deploy-prod': {
+              status: s[2],
+              run: 45,
+              ...(s[2] === 'failed'
+                ? {
+                    reason:
+                      'helm upgrade: UPGRADE FAILED: another operation (install/upgrade/rollback) is in progress',
+                    dur: '5m00s',
+                  }
+                : s[2] === 'succeeded'
+                  ? { dur: '2m40s' }
+                  : {}),
+            },
+            'publish-sdk': { status: s[1], run: 45 },
+            notify: { status: s[0], run: 45 },
+          },
+          { controls: false },
+        )}</section>`;
+
+      const sections = [];
+      const S = (title, note, html) => sections.push({ title, note, html });
+
+      S(
+        'Pipeline page today',
+        'Unchanged. #44 is deploying beta; #43 failed at deploy-prod.',
+        shell(
+          pipelineHeader({
+            active: [1, 0],
+            lastRun: '#43',
+            lastTone: 'fail',
+            lastSub: 'failed · 50 min ago',
+            health: 'unhealthy',
+          }) + `<section class="graph">${graph(TODAY)}</section>`,
+        ),
+      );
+
+      S(
+        'Pipeline page with Roll back',
+        'New: a Roll back button beside Trigger. It opens the dialog below.',
+        shell(
+          pipelineHeader({
+            rollbackBtn: true,
+            active: [1, 0],
+            lastRun: '#43',
+            lastTone: 'fail',
+            lastSub: 'failed · 50 min ago',
+            health: 'unhealthy',
+          }) + `<section class="graph">${graph(TODAY)}</section>`,
+        ),
+      );
+
+      S(
+        'Dialog: pick a stage and a build',
+        "The stage list is the active version's stages: displayName with systemName, or only the systemName. Stage 5 has neither, so it shows as its place and its steps, and is sent by its stage id (new field in the UI's manifest). Picking a stage loads the plan's candidates. No build is picked for you, so Plan stays disabled until you pick one.",
+        `<div class="two">
+    ${dialog(`${stagePicker('', true)}`, `<button class="btn">Cancel</button><button class="btn primary" disabled>Plan</button>`, false)}
+    ${dialog(`${stagePicker('Beta (beta)')}${buildPicker(null)}`, `<button class="btn">Cancel</button><button class="btn primary" disabled>Plan</button>`, false)}
+  </div>
+  <div class="two" style="margin-top:1rem">
+    ${dialog(`${stagePicker('Beta (beta)')}<div class="field"><span>Go back to build</span><p class="muted" style="margin:0;font-size:.85rem">Loading…</p></div>`, `<button class="btn">Cancel</button><button class="btn primary" disabled>Plan</button>`, false)}
+    ${dialog(`${stagePicker('Prod (prod)')}<div class="field"><span>Go back to build</span><p class="muted" style="margin:0;font-size:.85rem">No builds on v7 to go back to.</p></div>`, `<button class="btn">Cancel</button><button class="btn primary" disabled>Plan</button>`, false)}
+  </div>`,
+      );
+
+      S(
+        'Dialog: the plan',
+        'After you pick a build, the plan loads below it (GET …/rollback/plan?untilStage=beta&build=41). Planning changes nothing. "tried #n" marks a newer attempt that started and didn\'t succeed. The button names the steps it blocks (cut.steps).',
+        dialog(
+          plan41(),
+          `<button class="btn">Cancel</button><button class="btn primary newmark">Block Beta's steps and roll back</button>`,
+        ) +
+          `<p class="side-note">The button's tooltip lists the steps: deploy-beta, migrate-beta. After it's pressed, the dialog closes and the rollback run's page opens (§9).</p>`,
+      );
+
+      S(
+        'Dialog: a refused plan',
+        "Build #39 failed at smoke-beta, so it can't put smoke, Prod or stage 5 back. Each refused step says why in plain words (the wording for every reason is in §12). A refused rollback rolls back nothing, not even deploy-beta and migrate-beta, which could go back. It only blocks Beta's steps, and the button says exactly that.",
+        dialog(
+          `${stagePicker('Beta (beta)')}${buildPicker(39)}
+    <div class="plan-h"><b>Until Beta (v7), back to #39</b><span class="muted">reverts #40, #41, #42, #43, #44</span></div>
+    ${planStages([
+      [stageText(STAGES[1]), '#44', '#39'],
+      [stageText(STAGES[2]), '#42', '#39'],
+      [stageText(STAGES[3]), '#43', '#39'],
+      [stageText(STAGES[4]), '#42', '#39'],
+    ])}
+    ${planOrder([
+      ['notify', 'rerun', '#42', '#39', null, '#39 stopped before it'],
+      ['publish-sdk', 'override', '#42', '#39', null, '#39 stopped before it'],
+      ['deploy-prod', 'rerun', '#42 (tried #43)', '#39', null, '#39 stopped before it'],
+      ['smoke-beta', 'rerun', '#42', '#39', null, '#39 failed it'],
+      ['migrate-beta', 'rerun', '#42', '#39', 'c0ffee1'],
+      ['deploy-beta', 'rerun', '#42 (tried #44)', '#39', 'c0ffee1'],
+    ])}
+    <div class="errors newmark"><p><b>Nothing can be rolled back to #39</b>: 4 steps can't go back to it.</p>
+      <p><b>smoke-beta</b>: build #39 failed this step, so there is no working smoke-beta of #39 to go back to. Pick a build that passed it.</p>
+      <p><b>deploy-prod</b>: build #39 never got to this step (it stopped at smoke-beta), so there is nothing to go back to. Pick a build that did.</p>
+      <p><b>publish-sdk</b>: build #39 never got to this step (it stopped at smoke-beta), so there is nothing to go back to. Pick a build that did.</p>
+      <p><b>notify</b>: build #39 never got to this step (it stopped at smoke-beta), so there is nothing to go back to. Pick a build that did.</p></div>
+    <p class="side-note newmark">Only blocking holds new runs at Beta (deploy-beta, migrate-beta) and changes nothing that is deployed. Lift the blocks with the lock on each step.</p>`,
+          `<button class="btn">Cancel</button><button class="btn danger newmark">Only block Beta's steps</button>`,
+        ) +
+          `<p class="side-note">If a plan shown as clean comes back from POST as <code>refused</code>, the dialog stays open and shows it like this: Beta's steps are already blocked, and the button reads Close.</p>`,
+      );
+
+      S(
+        'Dialog: nothing to do',
+        "Until smoke, back to #42: every step is already on #42 or older, so nothing runs. Executing only sets the block on smoke's step (the planner's reason text under Note).",
+        dialog(
+          `${stagePicker('smoke')}${buildPicker(42)}
+    <div class="plan-h"><b>Until smoke (v7), back to #42</b><span class="muted">reverts nothing</span></div>
+    ${planStages([
+      [stageText(STAGES[2]), '#42', 'unchanged', 'already on #42'],
+      [stageText(STAGES[3]), '#43', 'unchanged', 'already on #42'],
+      [stageText(STAGES[4]), '#42', 'unchanged', 'already on #42'],
+    ])}`,
+          `<button class="btn">Cancel</button><button class="btn primary newmark">Block smoke's step</button>`,
+        ),
+      );
+
+      S(
+        'Dialog: the two 409s',
+        "Both come from POST, with the server's text as it is. Neither blocks anything. The dialog stays open, and Plan again reloads the plan for the same stage and build.",
+        `<div class="two">
+    ${dialog(
+      `${stagePicker('Beta (beta)')}<div class="plan-h"><b>Until Beta (v7), back to #41</b></div>
+      <div class="errors" role="alert"><p>What is deployed changed since the plan (it now redeploys notify #42 → #41, publish-sdk #42 → #41, deploy-prod #42 → #41, smoke-beta #42 → #41, migrate-beta #42 → #41, deploy-beta #44 → #41); plan again.</p></div>`,
+      `<button class="btn">Cancel</button><button class="btn primary">Plan again</button>`,
+      false,
+    )}
+    ${dialog(
+      `${stagePicker('Prod (prod)')}<div class="plan-h"><b>Until Prod (v7), back to #40</b></div>
+      <div class="errors" role="alert"><p>Rollback run <a>#45</a> is running; wait for it (<code>pl wait rollback</code>) and plan again.</p></div>`,
+      `<button class="btn">Cancel</button><button class="btn primary">Plan again</button>`,
+      false,
+    )}
+  </div>`,
+      );
+
+      S(
+        'Pipeline page after the rollback started',
+        "Beta's two steps carry today's closed lock. #46 was pushed afterwards and is held at deploy-beta. Later stages aren't blocked. Nothing else marks the rollback on this page.",
+        shell(
+          pipelineHeader({
+            rollbackBtn: true,
+            active: [2, 1],
+            lastRun: '#46',
+            lastTone: 'run',
+            lastSub: 'running · 1 min ago',
+            health: 'unhealthy',
+          }) +
+            `<section class="graph">${graph({
+              source: { status: 'succeeded', run: 46, ago: '1m ago', dur: '11s' },
+              'build-image': {
+                status: 'succeeded',
+                run: 46,
+                ago: '40s ago',
+                dur: '1m41s',
+              },
+              'deploy-beta': {
+                status: 'succeeded',
+                run: 45,
+                ago: 'just now',
+                dur: '1m02s',
+                blocked: true,
+                holding: '#46',
+              },
+              'migrate-beta': {
+                status: 'succeeded',
+                run: 45,
+                ago: 'just now',
+                dur: '18s',
+                blocked: true,
+              },
+              'smoke-beta': { status: 'succeeded', run: 45, ago: '1m ago', dur: '2m01s' },
+              'deploy-prod': {
+                status: 'succeeded',
+                run: 45,
+                ago: '3m ago',
+                dur: '2m40s',
+              },
+              'publish-sdk': { status: 'succeeded', run: 45, ago: '4m ago', dur: '9s' },
+              notify: { status: 'succeeded', run: 45, ago: '4m ago', dur: '3s' },
+            })}</section>`,
+        ),
+      );
+
+      S(
+        'Rollback run #45, all its states',
+        "Today's run page, with the rollback links, a Rolls back table (from GET …/rollback) and Cancelled runs (needs a new field). Steps run one at a time, last stage first. Step retry is hidden. (a) waiting: #44 is already Cancelled, but its deploy-beta is still running, so every step of #45 is pending. (b) running. (c) succeeded.",
+        `<h3>(a) Waiting for what runs past the cut</h3>` +
+          shell(
+            runHeader({
+              n: 45,
+              status: 'Running',
+              dur: '20s',
+              links: RB_LINKS,
+              trigger: 'rollback',
+              triggerSub: 'by oliver',
+              actions: `<button class="btn danger small">Cancel run</button>`,
+            }) +
+              rollsBack(
+                RB(['pending', 'pending', 'pending', 'pending', 'pending', 'pending']),
+              ) +
+              cancelledRuns([[44, 'Cancelled', 'd41e7aa', '4 min ago', 'deploy-beta']]) +
+              rbGraph(['pending', 'pending', 'pending', 'pending', 'pending', 'pending']),
+          ) +
+          `<p class="side-note">#44 ended Cancelled the moment #45 started, yet its deploy-beta goes on; the Still running column (from each cancelled run's steps) is what #45 waits for (question 2).</p>` +
+          `<h3 style="margin-top:1.5rem">(b) Running</h3>` +
+          shell(
+            runHeader({
+              n: 45,
+              status: 'Running',
+              dur: '3m10s',
+              links: RB_LINKS,
+              trigger: 'rollback',
+              triggerSub: 'by oliver',
+              actions: `<button class="btn danger small">Cancel run</button>`,
+            }) +
+              rollsBack(
+                RB([
+                  'succeeded',
+                  'succeeded',
+                  'in-progress',
+                  'pending',
+                  'pending',
+                  'pending',
+                ]),
+              ) +
+              cancelledRuns([[44, 'Cancelled', 'd41e7aa', '7 min ago']]) +
+              rbGraph([
+                'succeeded',
+                'succeeded',
+                'in-progress',
+                'pending',
+                'pending',
+                'pending',
+              ]),
+          ) +
+          `<h3 style="margin-top:1.5rem">(c) Succeeded</h3>` +
+          shell(
+            runHeader({
+              n: 45,
+              status: 'Succeeded',
+              dur: '7m22s',
+              links: RB_LINKS,
+              trigger: 'rollback',
+              triggerSub: 'by oliver',
+              actions: `<button class="btn small newmark">Roll back again</button>`,
+            }) +
+              rollsBack(
+                RB([
+                  'succeeded',
+                  'succeeded',
+                  'succeeded',
+                  'succeeded',
+                  'succeeded',
+                  'succeeded',
+                ]),
+              ) +
+              cancelledRuns([[44, 'Cancelled', 'd41e7aa', '11 min ago']]),
+          ),
+      );
+
+      S(
+        'Run #44, cancelled by the rollback',
+        'Today\'s run page plus a link and a note. The run ends Cancelled as soon as rollback run #45 starts, but a step that was already running goes on until it finishes. (a) just after #45 started: the run says cancelled while deploy-beta still runs. (b) later. migrate-beta was only scheduled, so it was cancelled at once with the server\'s reason. The header link "cancelled by rollback run #45" needs a run-level field (proposal below).',
+        `<h3>(a) Cancelled, with deploy-beta still running</h3>` +
+          shell(
+            runHeader({
+              n: 44,
+              status: 'Cancelled',
+              dur: '4m20s',
+              links: `<span class="links muted newmark">cancelled by rollback run <a>#45</a></span>`,
+              actions: `<a class="btn small">Trigger again</a>`,
+            }) +
+              `<p class="note newmark">Cancelled by rollback run <a>#45</a>. deploy-beta was already running and is left to finish; nothing else of this run will start.</p>` +
+              `<section class="graph"><h3>Stages</h3>${graph(
+                {
+                  source: { status: 'succeeded', run: 44, dur: '12s' },
+                  'build-image': { status: 'succeeded', run: 44, dur: '1m48s' },
+                  'deploy-beta': { status: 'in-progress', run: 44, dur: '1m02s' },
+                  'migrate-beta': {
+                    status: 'cancelled',
+                    run: 44,
+                    reason: 'cancelled: rollback run #45',
+                  },
+                  'smoke-beta': { status: 'not-run' },
+                  'deploy-prod': { status: 'not-run' },
+                  'publish-sdk': { status: 'not-run' },
+                  notify: { status: 'not-run' },
+                },
+                { controls: false },
+              )}</section>`,
+          ) +
+          `<h3 style="margin-top:1.5rem">(b) After deploy-beta finished</h3>` +
+          shell(
+            runHeader({
+              n: 44,
+              status: 'Cancelled',
+              dur: '6m05s',
+              links: `<span class="links muted newmark">cancelled by rollback run <a>#45</a></span>`,
+              actions: `<a class="btn small">Trigger again</a>`,
+            }) +
+              `<section class="graph"><h3>Stages</h3>${graph(
+                {
+                  source: { status: 'succeeded', run: 44, dur: '12s' },
+                  'build-image': { status: 'succeeded', run: 44, dur: '1m48s' },
+                  'deploy-beta': { status: 'succeeded', run: 44, dur: '1m10s' },
+                  'migrate-beta': {
+                    status: 'cancelled',
+                    run: 44,
+                    reason: 'cancelled: rollback run #45',
+                  },
+                  'smoke-beta': { status: 'not-run' },
+                  'deploy-prod': { status: 'not-run' },
+                  'publish-sdk': { status: 'not-run' },
+                  notify: { status: 'not-run' },
+                },
+                { controls: false },
+              )}</section>`,
+          ) +
+          `<p class="side-note"><b>Proposal (server):</b> a run-level <code>cancelledByRollback: int32 | null</code> on <code>RunSummary</code>, set when a rollback run cancels the run. Today only the cancelled attempts carry "cancelled: rollback run #45", and a run cancelled between steps (or whose only step there was running) has no such attempt, so without the field the link and the note can't be shown reliably.</p>`,
+      );
+
+      S(
+        'A failed rollback, run again',
+        'deploy-prod failed, so #45 stopped there and Beta stays blocked. Roll back again opens the dialog with the same stage and build, and plans again. notify\'s stage now shows "already on #41" and publish-sdk leaves the order; deploy-prod shows "#42 (tried #41)" and goes back again.',
+        shell(
+          runHeader({
+            n: 45,
+            status: 'Failed',
+            dur: '8m14s',
+            links: RB_LINKS,
+            trigger: 'rollback',
+            triggerSub: 'by oliver',
+            actions: `<button class="btn small newmark">Roll back again</button>`,
+          }) +
+            rollsBack(
+              RB(['succeeded', 'succeeded', 'failed', 'pending', 'pending', 'pending']),
+            ) +
+            cancelledRuns([[44, 'Cancelled', 'd41e7aa', '12 min ago']]) +
+            rbGraph([
+              'succeeded',
+              'succeeded',
+              'failed',
+              'pending',
+              'pending',
+              'pending',
+            ]),
+        ) +
+          `<div style="margin-top:1rem">` +
+          dialog(
+            `${stagePicker('Beta (beta)')}${buildPicker(41)}
+    <div class="plan-h"><b>Until Beta (v7), back to #41</b><span class="muted">reverts #42, #43, #44</span></div>
+    ${planStages([
+      [stageText(STAGES[1]), '#44', '#41'],
+      [stageText(STAGES[2]), '#42', '#41'],
+      [stageText(STAGES[3]), '#43', '#41'],
+      [stageText(STAGES[4]), '#41', 'unchanged', 'already on #41'],
+    ])}
+    ${planOrder([
+      ['deploy-prod', 'rerun', '#42 (tried #41)', '#41', '3f2a9c1'],
+      ['smoke-beta', 'rerun', '#42', '#41', '3f2a9c1'],
+      ['migrate-beta', 'rerun', '#42', '#41', '3f2a9c1'],
+      ['deploy-beta', 'rerun', '#44', '#41', '3f2a9c1'],
+    ])}`,
+            `<button class="btn">Cancel</button><button class="btn primary">Block Beta's steps and roll back</button>`,
+          ) +
+          `</div>`,
+      );
+
+      const REASONS = [
+        [
+          'build #39 never ran it successfully (the step failed in #39)',
+          'smoke-beta: build #39 failed this step, so there is no working smoke-beta of #39 to go back to. Pick a build that passed it.',
+        ],
+        [
+          'build #39 never ran it successfully (#39 stopped before the step)',
+          'deploy-prod: build #39 never got to this step (it stopped at smoke-beta), so there is nothing to go back to. Pick a build that did.',
+        ],
+        [
+          'the run of build #39 is gone',
+          'deploy-prod: build #39 has been deleted (runs are kept for 183 days, and the newest 20 always), so there is nothing to go back to. Pick a newer build.',
+        ],
+        [
+          'build #39 ran on pipeline version 6, #43 on another; a rollback only goes back within one pipeline version (use helm rollback to cross versions)',
+          "deploy-prod: build #39 was made by pipeline version 6, and this step now runs version 7. A rollback can't cross a change to the pipeline. Pick a build made by version 7.",
+        ],
+        [
+          'the compiled pipeline version 6 of build #39 is gone',
+          "deploy-prod: the compiled pipeline build #39 ran with (version 6) has been deleted, so this step can't run as it did. Pick a newer build.",
+        ],
+        [
+          'config #12 of build #39 is gone',
+          "deploy-prod: the config build #39 ran with (config #12) has been deleted, so this step can't run as it did. Pick a newer build.",
+        ],
+        [
+          'its recorded input is missing / is not an object / is truncated or not JSON',
+          "deploy-prod: what build #39 gave this step wasn't kept whole, so it can't run the same way again. Pick another build.",
+        ],
+        [
+          "its image 'app' is a built image tarball, not a registry digest",
+          "deploy-beta: build #39 deployed its image (app) from a file that isn't kept, not from a registry, so it can't be deployed again. Pick a build whose image was pushed to a registry.",
+        ],
+        [
+          "its image 'app' has no digest",
+          "deploy-beta: build #39 recorded its image (app) without a digest, so the exact image can't be found again. Pick another build.",
+        ],
+      ];
+      S(
+        'Refusal wording, every reason',
+        'New text. Left: the step\'s <code>problem</code> as the server returns it today (the refusal adds "\'step\' can\'t go back to #39: " in front). Right: what the UI shows. The UI picks the wording from the problem and, for the first two rows, reads build #39\'s run (<code>GET …/runs/39</code>) to tell "failed this step" from "stopped before it" and to name where it stopped.',
+        `<div class="panel newmark"><div class="table-wrap"><table><thead><tr><th style="width:40%">Server today</th><th>UI text</th></tr></thead><tbody>
+          ${REASONS.map(([a, b]) => `<tr><td class="mono" style="font-size:.78rem">${a}</td><td>${b}</td></tr>`).join('')}
+        </tbody></table></div>
+        <p class="side-note"><b>Separate proposal (server):</b> the UI text above is matched from today's problem strings, which is fragile. Better: the server returns these plain texts itself, so <code>pl rollback</code> says the same and the UI shows them as they are. Or the plan gives each problem a kind (e.g. <code>problemKind: "failed" | "notReached" | "runGone" | "otherVersion" | "binaryGone" | "configGone" | "inputMissing" | "imageTarball" | "imageNoDigest"</code>, with <code>stoppedAt</code>) and the UI words it. Either is a contract change.</p></div>`,
+      );
+
+      S(
+        'An older rollback run',
+        "Run #38 rolled back a week ago; #45 is newer, so GET …/rollback returns #45. #38's page has what the run itself carries (rollback.cut and reverts): the header link and the rollback trigger. No Rolls back table, no Cancelled runs, no Roll back again, no Trigger again.",
+        shell(
+          runHeader({
+            n: 38,
+            status: 'Succeeded',
+            dur: '5m48s',
+            links: `<span class="links muted newmark">rollback until <b>Prod</b> · reverts <a>#37</a></span>`,
+            trigger: 'rollback',
+            triggerSub: 'by oliver',
+          }) +
+            `<section class="graph"><h3>Stages</h3>${graph(
+              {
+                'deploy-prod': { status: 'succeeded', run: 38, dur: '2m31s' },
+                'publish-sdk': { status: 'succeeded', run: 38, dur: '8s' },
+                notify: { status: 'succeeded', run: 38, dur: '3s' },
+              },
+              { controls: false },
+            )}</section>`,
+        ),
+      );
+
+      const only = new URLSearchParams(location.search).get('s');
+      if (only)
+        document.querySelector('.mock-top').style.display = only === '0' ? '' : 'none';
+      document.getElementById('root').innerHTML =
+        only === '0'
+          ? ''
+          : sections
+              .map((s, i) =>
+                only && !only.split(',').includes(String(i + 1))
+                  ? ''
+                  : `<section class="sec"><h2 class="sec-h">${i + 1}. ${s.title}</h2><p class="sec-n">${s.note}</p>${s.html}</section>`,
+              )
+              .join('') + '<div style="height:3rem"></div>';
+    </script>
+  </body>
+</html>

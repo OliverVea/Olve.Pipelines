@@ -68,9 +68,9 @@ export interface RollbackBuild<S extends AnyStep> {
   readonly output: OutputValue<S> | undefined;
 }
 
-/** What a rollback action gets besides the target's recorded input. */
+/** What a rollback action gets besides the step's input. */
 export interface RollbackContext<S extends AnyStep> {
-  /** The build the rollback goes back to. Its recorded input is the action's `input`. */
+  /** The build the rollback deploys again. */
   readonly target: RollbackBuild<S>;
   /**
    * The build the step last succeeded with, which is not always the newest it tried: a newer attempt that failed or was
@@ -80,9 +80,9 @@ export interface RollbackContext<S extends AnyStep> {
 }
 
 /**
- * A step's own rollback action: what a rollback past the step runs instead of rerunning the step with the target
- * build's recorded input. It gets that input, the target's and the current build's recorded outputs and the handler's
- * ctx (the step's image, secrets and config of the target build). It returns the step's output for the rollback run, or
+ * A step's own rollback action: what a rollback run runs instead of the step when its target build ran the step
+ * successfully. It gets the step's input, the target's and the current build's recorded outputs and the handler's ctx
+ * (the step's image, secrets and config). It returns the step's output for the rollback run, or
  * nothing to record the target's output. Throwing fails the rollback there (the cut stays blocked): that is how an
  * action refuses, e.g. a migration that can't run down.
  */

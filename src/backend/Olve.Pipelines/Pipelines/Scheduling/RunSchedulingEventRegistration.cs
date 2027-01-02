@@ -38,8 +38,6 @@ public class RunSchedulingHandler(
             schedulingLock.Run(() =>
             {
                 scheduler.Advance(attempt.RunId);
-                // A rollback may be waiting for this attempt to end.
-                scheduler.AdvanceRollback(attempt.PipelineId);
                 switches.TryCompleteDrain(attempt.PipelineId);
             });
         }

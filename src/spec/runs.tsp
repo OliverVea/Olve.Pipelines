@@ -54,7 +54,7 @@ model RunSummary {
   /** For a run a push trigger started: the branch head it fired for; null for any other run. */
   pushSha?: string | null;
 
-  /** For a rollback run: where it cut the pipeline and the builds it reverts; null for any other run. */
+  /** For a rollback run: where it cut the pipeline and the build it deploys again; null for any other run. */
   rollback?: RunRollback | null;
 
   /**
@@ -64,10 +64,13 @@ model RunSummary {
   pausedAt?: utcDateTime | null;
 }
 
-/** What makes a run a rollback run. `pl rollback <pipeline>` shows its deploys. */
+/**
+ * What makes a run a rollback run: build `target` deployed again from the `cut` stage on. Its steps before the cut have
+ * no attempts: it reuses the target's outputs there.
+ */
 model RunRollback {
   cut: RollbackCut;
-  reverts: int32[];
+  target: int32;
 }
 
 /** A run: its input, pinned version, links, and the pinned version's stage layout with each step's latest attempt. */
@@ -185,8 +188,9 @@ model RunStage {
 
 /**
  * A step's status in a run: the latest attempt's state, or without an attempt `held` (the step is
- * blocked and holds the run here), `pending` (not reached yet), `not-run` (the run finished without it)
- * or `excluded` (its `when` didn't match).
+ * blocked and holds the run here), `pending` (not reached yet), `not-run` (the run finished without it),
+ * `excluded` (its `when` didn't match) or `reused` (a rollback run's step before its cut: the run takes the
+ * target build's output).
  */
 enum RunStepStatus {
   ...AttemptState,
@@ -194,6 +198,7 @@ enum RunStepStatus {
   pending,
   `not-run`: "not-run",
   excluded,
+  reused,
 }
 
 /**
@@ -205,12 +210,12 @@ model RunStep {
   name: string;
   status: RunStepStatus;
 
-  /** The latest attempt's skip, failure or cancel reason, or why an `excluded` step isn't part of the run; null otherwise. */
+  /** The latest attempt's skip, failure or cancel reason, why an `excluded` step isn't part of the run, or the build a `reused` step comes from; null otherwise. */
   reason: string | null;
 
   attemptCount: int32;
 
-  /** Null while the step has no attempt (`held`, `pending`, `not-run`, `excluded`). */
+  /** Null while the step has no attempt (`held`, `pending`, `not-run`, `excluded`, `reused`). */
   latestAttempt: int32 | null;
 
   /** The latest successful attempt: what the address `#run/step` resolves to; null until one succeeds. */

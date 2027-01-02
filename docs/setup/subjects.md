@@ -22,7 +22,7 @@ relative path under `/docs/`, so `GET /docs/<target>` returns that page's raw Ma
 | [first-instance.md](first-instance.md) | Installing a first instance: Dex and its GitHub OAuth app, the allow-list, Ingress and TLS, webhooks or polling, a complete `values.yaml` |
 | [compose-deploy.md](compose-deploy.md) | The compose deployer, its API and rollback, `deployTarget()`, `steps.composeDeploy` |
 | [blocking-steps.md](blocking-steps.md) | Blocking a step, held runs |
-| [rollback.md](rollback.md) | Rolling environments back to older builds (`pl rollback`), the cut stage's blocked steps, refusals, `pl step unblock` |
+| [rollback.md](rollback.md) | Deploying an older build again from a stage on (`pl rollback`), the builds that qualify, refusals, rollback actions, `pl step unblock` and `pl run unpause` |
 | [troubleshooting.md](troubleshooting.md) | Symptoms → cause → fix |
 
 ## Subjects A–Z

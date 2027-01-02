@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Olve.Pipelines.Pipelines.Runs;
 using Olve.Pipelines.Pipelines.Stages;
 using Olve.Pipelines.Pipelines.Versions;
@@ -6,7 +7,7 @@ namespace Olve.Pipelines.Pipelines.Rollbacks;
 
 /// <summary>
 /// Where a rollback cuts a pipeline: a stage of one version, named by its id and (when it has them) its systemName and
-/// displayName, plus the steps the stage has (as resolved in the plan the rollback used: the steps it blocks). A run on another version finds the cut by the systemName, else by those
+/// displayName, plus the steps the stage has (the steps a rollback blocks). A run on another version finds the cut by the systemName, else by those
 /// step names (<see cref="RollbackCut.IndexIn"/>).
 /// </summary>
 public sealed record StageRef(
@@ -27,34 +28,25 @@ public sealed record StageRef(
 }
 
 /// <summary>
-/// What makes a run a rollback run (<see cref="Run.Rollback"/>): the cut, the steps it reruns in order and the builds it
-/// reverts. Each step reruns with the input its target build ran it with, on that build's pinned version and config
-/// snapshot.
+/// What makes a run a rollback run (<see cref="Run.Rollback"/>): build <see cref="TargetRunNumber"/> deployed again from
+/// the <see cref="Cut"/> stage on. Its steps before the cut reuse the target's outputs; from the cut on it runs like any
+/// run, except that the units in <see cref="Actions"/> run their step's rollback action.
 /// </summary>
+/// <param name="Actions">The units (steps, matrix cells) from the cut on that run their rollback action: the target ran
+/// them successfully and the step has one.</param>
+/// <param name="Paused">The builds the rollback paused when it started.</param>
+/// <param name="LegacySteps">The steps of a rollback run from before rollbacks were runs of their target; read on load
+/// only, to find the target.</param>
 public sealed record RollbackInfo(
     StageRef Cut,
-    IReadOnlyList<RollbackStep> Steps,
-    IReadOnlyList<int> Reverts)
-{
-    public bool TryGetStep(string stepName, out RollbackStep step)
-    {
-        step = Steps.FirstOrDefault(s => s.StepName == stepName)!;
-        return step is not null;
-    }
-}
-
-/// <summary>One step a rollback run reruns: <see cref="StepName"/> goes from build <see cref="CurrentRunNumber"/> back to
-/// <see cref="TargetRunNumber"/>, with the input that build ran it with (<see cref="Input"/>). Records from before
-/// <c>env</c> was removed also carry <c>env</c> and <c>targetDeploymentId</c>; they are ignored on load.</summary>
-/// <param name="Override">The step runs its own rollback action (harness <c>rollback &lt;step&gt;</c>) instead of rerunning.</param>
-/// <param name="Context">The action's <c>$rollback</c> (target and current build with their outputs); null for a rerun.</param>
-public sealed record RollbackStep(
-    Id<Stage> StageId,
-    string? StageName,
-    string StepName,
-    int CurrentRunNumber,
     Id<Run> TargetRunId,
     int TargetRunNumber,
-    string Input,
-    bool Override = false,
-    string? Context = null);
+    IReadOnlyList<string>? Actions = null,
+    IReadOnlyList<int>? Paused = null,
+    [property: JsonPropertyName("Steps")] IReadOnlyList<LegacyRollbackStep>? LegacySteps = null)
+{
+    public bool UsesAction(string unitName) => Actions?.Contains(unitName, StringComparer.Ordinal) == true;
+}
+
+/// <summary>A step of a rollback run from before rollbacks were runs of their target: only its target is read.</summary>
+public sealed record LegacyRollbackStep(Id<Run> TargetRunId, int TargetRunNumber);

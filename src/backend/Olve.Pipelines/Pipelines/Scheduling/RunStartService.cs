@@ -61,26 +61,25 @@ public class RunStartService(
         => StartCore(pipelineId, inputJson, trigger, rerunOf: null);
 
     /// <summary>
-    /// A rollback run (<see cref="Rollbacks.RollbackService.Execute"/>): pinned to the version, input and config of the
-    /// build the cut stage goes back to. It is explicit (no de-dup), starts on a disabled pipeline or during a drain (an
-    /// incident must still be fixable) and is never superseded.
+    /// A rollback run (<see cref="Rollbacks.RollbackService.Execute"/>): a new run of the target build's input on its
+    /// version, which must be the active one, with today's config. It is explicit (no de-dup) and starts on a disabled
+    /// pipeline (an incident must still be fixable).
     /// </summary>
-    public Result<Run> StartRollback(Id<Pipeline> pipelineId, Rollbacks.RollbackInfo rollback, string? startedBy) => schedulingLock.Run<Result<Run>>(() =>
-    {
-        var first = rollback.Steps.LastOrDefault();
-        if (first is null)
-            return new ResultProblem("A rollback needs at least one step.");
-        if (!runs.TryGet(first.TargetRunId, out var target))
-            return new NotFoundProblem("Run #{0} to roll back to was not found.", first.TargetRunNumber);
-        var trigger = new RunTrigger(RunTriggerKind.Manual, Name: "rollback", StartedBy: startedBy);
-        if (runs.Create(pipelineId, target.VersionId, target.Input, trigger, configSnapshot: target.ConfigSnapshot, config: target.Config, rollback: rollback)
-            .TryPickProblems(out var problems, out var run))
-            return problems;
-        logger.LogInformation("Started rollback run #{RunNumber} ('{RunId}') of pipeline '{PipelineId}' until {Stage}: {Steps}",
-            run.Number, run.Id, pipelineId, rollback.Cut.Name,
-            string.Join(", ", rollback.Steps.Select(s => $"{s.StepName} #{s.CurrentRunNumber} -> #{s.TargetRunNumber}")));
-        return run;
-    });
+    public Result<Run> StartRollback(Id<Pipeline> pipelineId, PipelineVersion version, Run target, Rollbacks.RollbackInfo rollback, string? startedBy) =>
+        schedulingLock.Run<Result<Run>>(() =>
+        {
+            if (!activations.TryGet(pipelineId, out var activation) || activation is not PipelineActivation.Active active || active.VersionId != version.Id)
+                return new ConflictProblem("Version {0} of build #{1} is not the active version.", version.Number, target.Number);
+            if (PinConfig(pipelineId, active).TryPickProblems(out var configProblems, out var pinned))
+                return configProblems;
+            var trigger = new RunTrigger(RunTriggerKind.Manual, Name: "rollback", StartedBy: startedBy);
+            if (runs.Create(pipelineId, version.Id, target.Input, trigger, configSnapshot: pinned.Snapshot, config: pinned.Config, rollback: rollback)
+                .TryPickProblems(out var problems, out var run))
+                return problems;
+            logger.LogInformation("Started rollback run #{RunNumber} ('{RunId}') of pipeline '{PipelineId}': build #{Target} from stage {Stage} on",
+                run.Number, run.Id, pipelineId, target.Number, rollback.Cut.Name);
+            return runs.TryGet(run.Id, out var current) ? current : run;
+        });
 
     /// <summary>A new run with the same input as <paramref name="runId"/>, linked via <see cref="Run.RerunOf"/>.
     /// Explicit: bypasses de-dup and supersedes nothing. <paramref name="inputJson"/> replaces the original input

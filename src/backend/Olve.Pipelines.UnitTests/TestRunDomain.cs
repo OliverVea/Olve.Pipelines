@@ -150,7 +150,6 @@ internal sealed class TestRunDomain
         services.AddSingleton<PipelinePullSecretService>();
         services.AddTransient<StepBlockService>();
         services.AddTransient<StageScheduler>();
-        services.AddTransient<Olve.Pipelines.Pipelines.Rollbacks.RollbackScheduler>();
         services.AddTransient<Olve.Pipelines.Pipelines.Rollbacks.RollbackPlanner>();
         services.AddTransient<Olve.Pipelines.Pipelines.Rollbacks.RollbackService>();
         services.AddTransient<RunStartService>();

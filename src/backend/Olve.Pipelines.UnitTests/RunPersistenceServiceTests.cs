@@ -173,8 +173,7 @@ public class RunPersistenceServiceTests
         var target = d.CreateRun(version);
         var cut = new Olve.Pipelines.Pipelines.Rollbacks.StageRef(
             Id.New<Olve.Pipelines.Pipelines.Stages.Stage>(), target.VersionId, target.VersionNumber, "beta", "Beta", ["deploy-beta"]);
-        var info = new Olve.Pipelines.Pipelines.Rollbacks.RollbackInfo(cut,
-            [new(cut.StageId, "beta", "deploy-beta", 2, target.Id, target.Number, """{"image":{"digest":"sha256:1"}}""")], [2]);
+        var info = new Olve.Pipelines.Pipelines.Rollbacks.RollbackInfo(cut, target.Id, target.Number);
         var rollback = d.CreateRun(version) with { Rollback = info };
         d.Runs.Set(rollback);
         await Assert.That(await a.Service.SavedAsync()).Succeeded();
@@ -188,11 +187,17 @@ public class RunPersistenceServiceTests
             doc["Deployments"] = System.Text.Json.Nodes.JsonNode.Parse(
                 """[{"Id":"00000000-0000-0000-0000-000000000001","Env":"beta","StepName":"deploy-beta","Outcome":"Succeeded"}]""");
             if (doc["Run"]!["Rollback"] is System.Text.Json.Nodes.JsonObject old)
-                foreach (var step in old["Steps"]!.AsArray())
-                {
-                    step!["Env"] = "beta";
-                    step["TargetDeploymentId"] = "00000000-0000-0000-0000-000000000002";
-                }
+            {
+                // A rollback run from before rollbacks were runs of their target: each step named its target.
+                foreach (var field in new[] { "TargetRunId", "TargetRunNumber", "Actions", "Paused" })
+                    old.Remove(field);
+                old["Steps"] = System.Text.Json.Nodes.JsonNode.Parse($$"""
+                    [{"StageId":"{{cut.StageId.Value.Value}}","StageName":"beta","StepName":"deploy-beta","CurrentRunNumber":2,
+                      "TargetRunId":"{{target.Id.Value.Value}}","TargetRunNumber":{{target.Number}},"Input":"{}","Env":"beta",
+                      "TargetDeploymentId":"00000000-0000-0000-0000-000000000002"}]
+                    """);
+                old["Reverts"] = new System.Text.Json.Nodes.JsonArray(2);
+            }
             store.Objects[key] = System.Text.Encoding.UTF8.GetBytes(doc.ToJsonString());
         }
 
@@ -204,7 +209,11 @@ public class RunPersistenceServiceTests
         await Assert.That(b.Readiness.IsReady).IsTrue();
         await Assert.That(b.Domain.Runs.TryGet(target.Id, out _)).IsTrue();
         await Assert.That(b.Domain.Runs.TryGet(rollback.Id, out var run)).IsTrue();
-        await Assert.That(run!.Rollback!.Steps).IsEquivalentTo(info.Steps, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(run!.Rollback!.TargetRunId).IsEqualTo(target.Id);
+        await Assert.That(run.Rollback.TargetRunNumber).IsEqualTo(target.Number);
+        await Assert.That(run.Rollback.LegacySteps).IsNull();
+        // The scheduler can't walk an old rollback run: one still Running ends Cancelled.
+        await Assert.That(run.Status).IsEqualTo(RunStatus.Cancelled);
     }
 
     [Test]
@@ -591,11 +600,7 @@ public class RunPersistenceServiceTests
         var target = d.CreateRun(version);
         var cut = new Olve.Pipelines.Pipelines.Rollbacks.StageRef(
             Id.New<Olve.Pipelines.Pipelines.Stages.Stage>(), target.VersionId, target.VersionNumber, "beta", "Beta", ["deploy-beta"]);
-        var info = new Olve.Pipelines.Pipelines.Rollbacks.RollbackInfo(cut,
-        [
-            new(cut.StageId, "beta", "smoke-beta", 2, target.Id, target.Number, """{"url":"u"}"""),
-            new(cut.StageId, "beta", "deploy-beta", 2, target.Id, target.Number, """{"image":{"digest":"sha256:1"}}"""),
-        ], [2]);
+        var info = new Olve.Pipelines.Pipelines.Rollbacks.RollbackInfo(cut, target.Id, target.Number, ["publish-beta"], [3]);
         var rollback = d.CreateRun(version) with { Rollback = info };
         d.Runs.Set(rollback);
         await a.Service.StoppingAsync(CancellationToken.None);
@@ -608,8 +613,10 @@ public class RunPersistenceServiceTests
         // Lists come back as other list types, so they are compared by their items.
         await Assert.That(run!.Rollback!.Cut.Steps).IsEquivalentTo(cut.Steps);
         await Assert.That(run.Rollback.Cut with { Steps = cut.Steps }).IsEqualTo(cut);
-        await Assert.That(run.Rollback.Steps).IsEquivalentTo(info.Steps, TUnit.Assertions.Enums.CollectionOrdering.Matching);
-        await Assert.That(run.Rollback.Reverts).IsEquivalentTo(info.Reverts);
+        await Assert.That(run.Rollback with { Cut = cut, Actions = info.Actions, Paused = info.Paused }).IsEqualTo(info);
+        await Assert.That(run.Rollback.Actions).IsEquivalentTo(["publish-beta"]);
+        await Assert.That(run.Rollback.Paused).IsEquivalentTo([3]);
+        await Assert.That(run.Status).IsEqualTo(RunStatus.Running);
     }
 
     // Catches: a pipeline-level rollback block from before a rollback blocked its cut stage's steps lifted by the upgrade
@@ -643,6 +650,8 @@ public class RunPersistenceServiceTests
 
         await Assert.That(b.Domain.BlockedSteps.TryGet(pipeline.Id, out var blocked)).IsTrue();
         await Assert.That(blocked!.BlockedSteps).IsEquivalentTo(["deploy-beta", "summary"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        // The converted block is a rollback's: a later rollback run passes it, not the operator's block on summary.
+        await Assert.That(blocked.SetByRollback!).IsEquivalentTo(["deploy-beta"]);
         await Assert.That(b.Domain.BlockedSteps.TryGet(new Id<Pipeline>(new Id(gone)), out var fallback)).IsTrue();
         await Assert.That(fallback!.BlockedSteps).IsEquivalentTo(["removed-step"]);
 

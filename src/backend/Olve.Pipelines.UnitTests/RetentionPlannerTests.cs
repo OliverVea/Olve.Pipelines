@@ -57,6 +57,20 @@ public class RetentionPlannerTests
         await Assert.That(expired.Select(r => r.Number)).IsEquivalentTo(Enumerable.Range(1, expected));
     }
 
+    // Catches: a kept rollback run losing the target whose outputs and files it reuses.
+    [Test]
+    public async Task AKeptRollbackRun_KeepsItsTarget()
+    {
+        var runs = Enumerable.Range(1, 3).Select(n => Run(P, n, 300)).ToList();
+        var cut = new Olve.Pipelines.Pipelines.Rollbacks.StageRef(
+            Id.New<Olve.Pipelines.Pipelines.Stages.Stage>(), runs[0].VersionId, 1, "beta", null, ["deploy-beta"]);
+        runs.Add(Run(P, 4, 300) with { Rollback = new Olve.Pipelines.Pipelines.Rollbacks.RollbackInfo(cut, runs[0].Id, 1) });
+
+        var (expired, _) = RetentionPlanner.SelectExpiredRuns(runs, Now, 1, TimeSpan.FromDays(183));
+
+        await Assert.That(expired.Select(r => r.Number)).IsEquivalentTo([2, 3]);
+    }
+
     [Test]
     public async Task Runs_RankIsPerPipeline_AndRunningRunsNeverExpire()
     {

@@ -520,18 +520,12 @@ describe('wait', () => {
         versionNumber: 1,
         steps: [],
       },
+      target: 5,
+      paused: [6],
+      heldAt: null,
       startedBy: null,
       createdAt: '2026-12-16T00:00:00Z',
-      steps: [
-        {
-          step: 'deploy-beta',
-          action: 'rerun',
-          current: 6,
-          target: 5,
-          status: 'Succeeded',
-        },
-      ],
-      reverts: [6],
+      finishedAt: null,
     });
     const serve = (body: unknown) =>
       fakeFetch((req) => {
@@ -544,13 +538,13 @@ describe('wait', () => {
       fetch: serve({ latest: latest('Succeeded') }).fetch,
     });
     expect(ok.code).toBe(0);
-    expect(ok.stdout).toBe('alpha#7  rolled back\n');
+    expect(ok.stdout).toBe('alpha#7  rolled back to #5\n');
     const failed = await pl(['wait', 'rollback', 'alpha'], {
       fetch: serve({ latest: latest('Failed') }).fetch,
     });
     expect(failed.code).toBe(1);
     expect(failed.stdout).toContain(
-      "alpha#7  rollback Failed; the cut stage's steps stay blocked (plan again with `pl rollback alpha --until-stage beta --build 5`)\n",
+      "alpha#7  rollback Failed; the cut stage's steps stay blocked (roll back again with `pl rollback alpha --until-stage beta --build 5`)\n",
     );
     const none = await pl(['wait', 'rollback', 'alpha'], {
       fetch: serve({ latest: null }).fetch,

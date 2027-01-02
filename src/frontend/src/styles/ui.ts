@@ -32,6 +32,7 @@ const TONES: Record<Lowercase<Status>, Tone> = {
   pending: 'idle',
   'not-run': 'idle',
   excluded: 'idle',
+  reused: 'skip',
   idle: 'idle',
   disabled: 'off',
 };

@@ -7,9 +7,12 @@ namespace Olve.Pipelines.Pipelines.Scheduling;
 /// keyed on step name (identity), so a braked step stays braked across version switches. Attached to
 /// the pipeline (absence = nothing blocked) and persisted in <c>pipeline-state.json</c>.
 /// </summary>
-public sealed record PipelineBlockedSteps(IReadOnlyList<string> BlockedSteps)
+/// <param name="SetByRollback">The blocked steps a rollback set (on its cut stage): a rollback run passes them.</param>
+public sealed record PipelineBlockedSteps(IReadOnlyList<string> BlockedSteps, IReadOnlyList<string>? SetByRollback = null)
 {
     public bool IsBlocked(string stepName) => BlockedSteps.Contains(stepName, StringComparer.Ordinal);
+
+    public bool IsSetByRollback(string stepName) => SetByRollback?.Contains(stepName, StringComparer.Ordinal) == true;
 }
 
 /// <summary>

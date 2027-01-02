@@ -75,6 +75,7 @@ public class RunViewService(
         var byStep = attempts.ListByRun(run.Id).GroupBy(a => a.StepName).ToDictionary(g => g.Key, g => g.OrderBy(a => a.Number).ToList());
         var blocked = blocks.ListBlocked(run.PipelineId).ToHashSet(StringComparer.Ordinal);
         int? heldStage = run.HeldAt is { } held && plan.TryGetStep(held, out var hs, out _) ? hs.Index : null;
+        var reusedBefore = run.Rollback is { } rollback ? Rollbacks.RollbackCut.IndexIn(plan, rollback.Cut) : -1;
 
         return plan.Stages.Select(stage => new RunStageView(
             stage.Index,
@@ -87,7 +88,9 @@ public class RunViewService(
                 var isBlocked = blocked.Contains(step.Name);
                 var excluded = stage.EvaluateWhen(input);
                 var units = stage.Units.Where(u => ReferenceEquals(u.Step, step))
-                    .Select(u => Unit(run, u, byStep.TryGetValue(u.Name, out var l) ? l : [], excluded, isBlocked, heldStage == stage.Index))
+                    .Select(u => stage.Index < reusedBefore && excluded is null
+                        ? new UnitState(u, Contract.RunStepStatus.Reused, $"reused from #{run.Rollback!.TargetRunNumber}", [], null)
+                        : Unit(run, u, byStep.TryGetValue(u.Name, out var l) ? l : [], excluded, isBlocked, heldStage == stage.Index))
                     .ToList();
                 if (step.Matrix is null)
                     return units[0].View(step.Name, StepVersion(version, step.Name), isBlocked) with

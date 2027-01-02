@@ -58,18 +58,7 @@ public class AttemptLaunchService(RunService runs, AttemptService attempts, Pipe
             return new NotFoundProblem("Run '{0}' of attempt '{1}' not found.", attempt.RunId, attemptId);
         if (!versions.TryGet(run.VersionId, out var version))
             return new NotFoundProblem("Version {0} of run #{1} not found.", run.VersionNumber, run.Number);
-        // A rollback run's attempt runs the target build's step: its plan (select cases) and config snapshot.
-        var configRun = run;
-        RollbackStep? overridden = null;
-        if (run.Rollback is { } rollback && rollback.TryGetStep(attempt.StepName, out var rollbackStep))
-        {
-            if (rollbackStep.Override)
-                overridden = rollbackStep;
-            if (!runs.TryGet(rollbackStep.TargetRunId, out var target))
-                return new NotFoundProblem("Run #{0}, which rollback run #{1} goes back to, is gone.", rollbackStep.TargetRunNumber, run.Number);
-            configRun = target;
-        }
-        if (plans.ForRun(configRun).TryPickProblems(out var problems, out var plan))
+        if (plans.ForRun(run).TryPickProblems(out var problems, out var plan))
             return problems;
         if (!plan.TryGetUnit(attempt.StepName, out var stage, out var unit))
             return new ResultProblem("Version {0} has no step '{1}'.", run.VersionNumber, attempt.StepName);
@@ -87,26 +76,65 @@ public class AttemptLaunchService(RunService runs, AttemptService attempts, Pipe
             ["OLVE_VERSION_STAMP"] = run.VersionStamp,
         };
 
-        var delivered = ConfigDelivery.WithConfig(input, step, configRun.Config);
-        if (overridden is not null)
-            delivered = WithRollbackContext(delivered, overridden.Context);
+        var delivered = ConfigDelivery.WithConfig(input, step, run.Config);
+        var action = run.Rollback is { } rollback && rollback.UsesAction(attempt.StepName);
+        if (action)
+        {
+            if (RollbackContext(run, run.Rollback!, attempt.StepName).TryPickProblems(out var contextProblems, out var context))
+                return contextProblems;
+            delivered = WithRollbackContext(delivered, context);
+        }
         return new AttemptLaunchSpec(
             attempt, run, version, step, delivered, attempt.InputHash,
             AttemptFileRefs.Extract(delivered), environment, version.BinaryKey, StorageLayout.AttemptPrefix(attempt))
-        { Cases = stage.Cases, Plan = plan, Cell = unit.Cell, RollbackAction = overridden is not null };
+        { Cases = stage.Cases, Plan = plan, Cell = unit.Cell, RollbackAction = action };
     }
 
     /// <summary>The key of a rollback action's context in its <c>input.json</c>, beside <c>$config</c>.</summary>
     public const string RollbackKey = "$rollback";
 
     /// <summary>
-    /// A rollback action's <c>input.json</c>: the recorded input plus <c>$rollback</c> (the target and current builds with
-    /// their recorded outputs). The attempt's own input stays the recorded one, so its deployment record matches a rerun's.
+    /// A rollback action's <c>input.json</c>: the input plus <c>$rollback</c> (the target and current builds with their
+    /// recorded outputs). The attempt's own input stays without it.
     /// </summary>
-    private static string WithRollbackContext(string inputJson, string? context)
+    private static string WithRollbackContext(string inputJson, JsonObject context)
     {
         var node = JsonNode.Parse(inputJson) as JsonObject ?? new JsonObject();
-        node[RollbackKey] = context is null ? new JsonObject() : JsonNode.Parse(context);
+        node[RollbackKey] = context;
         return node.ToJsonString();
     }
+
+    /// <summary>
+    /// <c>{target: {run, version, output}, current: {run, version, output} | null}</c>: the target build's output of the
+    /// unit, and the newest other success of it (a rollback run's counts as its target build); current is null when
+    /// there is none.
+    /// </summary>
+    private Result<JsonObject> RollbackContext(Run run, RollbackInfo rollback, string unit)
+    {
+        if (!runs.TryGet(rollback.TargetRunId, out var target))
+            return new NotFoundProblem("Run #{0}, which rollback run #{1} deploys, is gone.", rollback.TargetRunNumber, run.Number);
+        attempts.TryGetLatestSucceeded(target.Id, unit, out var targetAttempt);
+
+        var current = runs.ListByPipeline(run.PipelineId)
+            .Where(r => r.Id != run.Id)
+            .SelectMany(r => attempts.ListForStep(r.Id, unit))
+            .Where(a => a.Status is AttemptStatus.Succeeded && a.FinishedAt() is not null)
+            .MaxBy(a => a.FinishedAt());
+        Run? currentBuild = null;
+        if (current is not null && runs.TryGet(current.RunId, out var currentRun))
+            currentBuild = currentRun.Rollback is { } r && runs.TryGet(r.TargetRunId, out var back) ? back : currentRun;
+
+        return new JsonObject
+        {
+            ["target"] = Build(target, targetAttempt),
+            ["current"] = currentBuild is null ? null : Build(currentBuild, current),
+        };
+    }
+
+    private static JsonObject Build(Run build, Attempt? attempt) => new()
+    {
+        ["run"] = build.Number,
+        ["version"] = build.VersionStamp,
+        ["output"] = attempt?.Output?.Json is { Length: > 0 } json ? JsonNode.Parse(json) : null,
+    };
 }

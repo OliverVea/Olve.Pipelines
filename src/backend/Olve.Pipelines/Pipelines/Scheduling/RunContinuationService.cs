@@ -44,7 +44,7 @@ public class RunContinuationService(
         if (!runs.TryGet(runId, out var run))
             return new NotFoundProblem("Run '{0}' not found.", runId);
         if (run.Rollback is not null)
-            return new ConflictProblem("Run #{0} is a rollback run; run the rollback again with `pl rollback <pipeline> --until-stage <stage> --build <build>`.", run.Number);
+            return new ConflictProblem("Run #{0} is a rollback run; roll back again with `pl rollback <pipeline> --until-stage <stage> --build <build>`.", run.Number);
         if (availability.EnsureEnabled(run.PipelineId).TryPickProblems(out var disabled))
             return disabled;
         if (RequireActiveVersion(run) is { } versionProblem)
@@ -62,8 +62,7 @@ public class RunContinuationService(
             return new NotFoundProblem("Run #{0} has no step '{1}'.", run.Number, stepName);
 
         var step = units[0].Step;
-        // A rollback run ignores step blocks (it is refused above anyway: a rollback run is never resumed).
-        if (run.Rollback is null && blocks.IsBlocked(run.PipelineId, step.Name))
+        if (blocks.Holds(run, step.Name))
             return new ConflictProblem("Step '{0}' is blocked; unblock it first.", step.Name);
 
         foreach (var name in units.Select(u => u.Name))
@@ -82,7 +81,7 @@ public class RunContinuationService(
         if (!StageScheduler.TryParseInput(run.Input, out var input))
             return new ResultProblem("Run #{0} has malformed input.", run.Number);
 
-        switch (StageScheduler.Decide(stage, step, new RunPool(run.Id, input, plan, attempts)))
+        switch (StageScheduler.Decide(stage, step, RunPool.For(run, input, plan, attempts)))
         {
             case StepDecision.Excluded excluded:
                 return new ConflictProblem("Step '{0}' is not part of run #{1} ({2}).", stepName, run.Number, excluded.Reason);
@@ -116,7 +115,7 @@ public class RunContinuationService(
         if (!runs.TryGet(runId, out var run))
             return new NotFoundProblem("Run '{0}' not found.", runId);
         if (run.Rollback is not null)
-            return new ConflictProblem("Run #{0} is a rollback run; run the rollback again with `pl rollback <pipeline> --until-stage <stage> --build <build>`.", run.Number);
+            return new ConflictProblem("Run #{0} is a rollback run; roll back again with `pl rollback <pipeline> --until-stage <stage> --build <build>`.", run.Number);
         if (run.Status is RunStatus.Superseded)
             return new ConflictProblem("Run #{0} was superseded by a newer run and cannot be continued.", run.Number);
         if (availability.EnsureEnabled(run.PipelineId).TryPickProblems(out var disabled))

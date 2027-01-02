@@ -108,8 +108,8 @@ pl step cancel <pipeline>#<run>/<step>                 # the run ends Cancelled 
 pl step history <pipeline>/<step> [--limit <n>] [--offset <n>] [--all]   # newest first by run, then attempt; 50 a page
 
 # rolling back (see rollback.md): <stage> is a stage's systemName
-pl rollback <pipeline> --until-stage <stage>          # lists the builds to roll back to; changes nothing
-pl rollback <pipeline> --until-stage <stage> --build <run> [--yes|--dry-run]   # prints the plan, asks, then blocks the stage's steps (it prints each `pl step unblock` to lift them) and takes every step from it on that runs a newer build back to <run>, rerunning it with that build's input
+pl rollback <pipeline> --until-stage <stage> [--limit n|--all]   # the builds that can be deployed from the stage on; changes nothing
+pl rollback <pipeline> --until-stage <stage> --build <run> [--yes|--dry-run]   # shows what it runs, asks, then blocks the stage, pauses the builds past it and deploys <run> again from the stage on (it prints each `pl step unblock` and `pl run unpause`)
 pl rollback <pipeline>                                 # the newest rollback run
 
 # blocking steps (an operator hold; use sparingly)

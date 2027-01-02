@@ -460,9 +460,9 @@ The service never executes TypeScript itself.
   step; unblocking resumes held runs. A block is an operator hold, operational state rather than
   config, so it survives version switches and reconcile. It is not an approval mechanism; *gate*
   means a step in the pipeline that decides whether a run goes on (tests, approval, visual review).
-  A rollback (`pl rollback --until-stage`) blocks every step of its cut stage, as resolved in the
-  plan it used, with this same block; a rollback run ignores step blocks, and nothing else marks a
-  cut (no pipeline-level rollback block).
+  A rollback (`pl rollback --until-stage`) blocks every step of its cut stage with this same block,
+  marked as set by a rollback; a rollback run passes those and is held by any other
+  ([rollback.md](rollback.md)).
 - **Disabled pipelines** (`PipelineAvailabilityService`) start no new runs: run starts, run reruns,
   step reruns and continues are refused, and automatic trigger events are skipped before their
   `map-trigger` Job and recorded, answered like an ignored event so the push and poll cursors move on
@@ -479,13 +479,11 @@ reattaches to its Jobs by name.
 
 ### 5.4.1 What each stage runs
 
-There are no environments or deployment records (a step's `env` was removed in 2026-12). What a step
-runs now is read from run history (`Rollbacks.StepHistory`): the build of its newest successful
-attempt by finish time, a rollback run's attempt counting as the build it went back to, and a newer
-attempt that started its Job (past any preflight) and did not succeed marks the step unsettled.
-Every stage and step is treated alike; nothing knows which steps deploy. An attempt keeps
-its input and output, which is enough to run the same build again without rebuilding while its run is
-kept. Stored manifests may still carry `env`; the parser accepts and ignores it.
+There are no environments or deployment records. Every stage and step is treated alike; nothing
+knows which steps deploy. An attempt keeps its input and output, which is enough for a rollback to
+run a build again from a stage on without rebuilding while its run is kept
+([rollback.md](rollback.md)). Stored manifests may still carry `env`; the parser accepts and
+ignores it.
 
 **Stages** have an identity (`Pipelines.Stages.Stage`): an `Id<Stage>` derived from the version and
 the stage's place in the manifest (`stages[4].cases.ssh[0]`), so it is fixed when the version is
@@ -615,8 +613,7 @@ stores. Settings and defaults are in [runs-and-operations.md](../setup/runs-and-
   only with an Olve.Pipelines role and a pipeline of this instance.
 - The run whose `publish-cli` files `/download` serves is pinned (`CliReleaseQuery`), and so is the
   run of each environment's current deployment.
-- A run that holds a deployment is a rollback target: it is judged by the wider of its pipeline's
-  policy and the instance's, so a pipeline's `retention` can widen that window but never narrow it.
+- A retained rollback run keeps its target: it reuses the target's outputs and files.
 - **Per pipeline**, `pipeline({ retention: { keepLatestRuns, minRunAgeDays, buildGraceDays } })`
   overrides the three thresholds; `RetentionPolicies` reads the manifest of the version new runs
   start on. The policy lives in the definition rather than in runtime config so that it travels
@@ -725,8 +722,8 @@ Every non-2xx answer but 401/403 (empty) has one body, `ApiProblem`:
 - **Output caching** (a step's key derived from its input, a hit reusing the earlier attempt) is
   designed in [caching.md](caching.md), not built; promotion over environments is not built either
   (see the [roadmap](roadmap.md)). Manual rollback
-  (`pl rollback --until-stage`) is built ([rollback.md](../setup/rollback.md)); automatic rollback
-  from checks, per-step rollback actions and rollback across pipeline versions are not.
+  (`pl rollback --until-stage`) and steps' rollback actions are built ([rollback.md](rollback.md));
+  automatic rollback from checks and rollback across pipeline versions are not.
 - No warning when a continue or rerun would roll an environment back to an older build.
 - Describe determinism is not enforced: a describe that reads the environment, time or network makes
   versions flap.

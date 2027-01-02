@@ -61,7 +61,7 @@ async function toggleBlock(ctx: CommandContext, block: boolean): Promise<void> {
   );
   printBlocked(
     ctx,
-    blocked.map((b) => b.step),
+    blocked.map((b) => b.id),
   );
 }
 
@@ -438,7 +438,7 @@ export const stepCommands: Command[] = [
       ctx.out.emit(slice, () => {
         printBlocked(
           ctx,
-          slice.items.map((b) => b.step),
+          slice.items.map((b) => b.id),
         );
         const footer = pageFooter(slice, 'blocked step(s)');
         if (footer) ctx.out.line(footer);

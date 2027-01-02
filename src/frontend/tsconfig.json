@@ -28,6 +28,6 @@
       "@olve/client": ["../client/src/index.ts"]
     }
   },
-  "include": ["src", "mocks"],
+  "include": ["src"],
   "exclude": ["node_modules", "../clients"]
 }

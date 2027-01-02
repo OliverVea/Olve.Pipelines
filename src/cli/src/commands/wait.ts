@@ -24,7 +24,15 @@ import { call } from '../api';
 import { CliError, UsageError } from '../errors';
 import { short } from '../format';
 import type { Command, CommandContext, Option } from '../registry';
-import { done, held, needsInput, pending, waitFor, type WaitCheck } from '../wait';
+import {
+  done,
+  held,
+  needsInput,
+  pending,
+  waitFor,
+  withValue,
+  type WaitCheck,
+} from '../wait';
 import { queueState, stepCounts } from './ci';
 import { describePending } from './pipeline';
 
@@ -225,7 +233,10 @@ function waitQueue(
     const entry = [...queue.entries, ...queue.finished].find((e) => e.pull === pull);
     if (!entry) return done(`${pr}  not in the queue`, false);
     if (entry.state === 'merged' || entry.state === 'removed')
-      return done(`${pr}  ${queueState(entry)}`, entry.state === 'merged');
+      return withValue(
+        done(`${pr}  ${queueState(entry)}`, entry.state === 'merged'),
+        entry,
+      );
     return pending(`${pr}: ${queueState(entry)}`);
   });
 }
@@ -264,11 +275,14 @@ export const waitCommands: Command[] = [
       const follow = !ctx.args.flag('no-follow');
       await waitFor(ctx, id, new Set(['run', 'attempt']), async () => {
         const run = await getRunFollowing(ctx, id, address.pipeline, cursor, follow);
-        return address.step !== undefined
-          ? stepState(address.pipeline, run, address.step, address.attempt, until)
-          : until === 'finished'
-            ? runFinished(address.pipeline, run)
-            : runState(address.pipeline, run, until);
+        return withValue(
+          address.step !== undefined
+            ? stepState(address.pipeline, run, address.step, address.attempt, until)
+            : until === 'finished'
+              ? runFinished(address.pipeline, run)
+              : runState(address.pipeline, run, until),
+          run,
+        );
       });
     },
   },
@@ -298,8 +312,10 @@ export const waitCommands: Command[] = [
       let found: { value: number } | undefined;
       const follow = !ctx.args.flag('no-follow');
       await waitFor(ctx, id, new Set(['run', 'attempt', 'binding']), async () => {
-        if (found)
-          return runFinished(label, await getRunFollowing(ctx, id, label, found, follow));
+        if (found) {
+          const run = await getRunFollowing(ctx, id, label, found, follow);
+          return withValue(runFinished(label, run), run);
+        }
         const pushed = await call(
           runsList({
             client: ctx.api,
@@ -335,14 +351,14 @@ export const waitCommands: Command[] = [
             continue;
           }
           if (until === 'started')
-            return done(formatAddress(label, summary.number), true);
+            return withValue(done(formatAddress(label, summary.number), true), run);
           found = { value: summary.number };
           ctx.stderr(
             `${clock()}  ${formatAddress(label, summary.number)} is the run of ${sha}`,
           );
           if (follow && run.status === 'Superseded')
             run = await getRunFollowing(ctx, id, label, found, follow);
-          return runFinished(label, run);
+          return withValue(runFinished(label, run), run);
         }
         let binding;
         try {
@@ -356,9 +372,9 @@ export const waitCommands: Command[] = [
           binding.result === 'Error' &&
           binding.reconcileSha?.toLowerCase().startsWith(sha)
         )
-          return done(
-            `reconcile of ${sha} failed: ${binding.problems.join('; ')}`,
-            false,
+          return withValue(
+            done(`reconcile of ${sha} failed: ${binding.problems.join('; ')}`, false),
+            binding,
           );
         return pending(
           binding.reconcileInProgress
@@ -393,7 +409,10 @@ export const waitCommands: Command[] = [
       let locked: number | undefined;
       let following: { number: number; running: boolean } | undefined;
       await waitFor(ctx, id, new Set(['pull', 'ci-run', 'ci-attempt']), async () => {
-        if (locked !== undefined) return ciRunFinished(label, await getRun(locked));
+        if (locked !== undefined) {
+          const run = await getRun(locked);
+          return withValue(ciRunFinished(label, run), run);
+        }
         const answer = await ciPullsGet({
           client: ctx.api,
           path: { pipelineId: id, pull: number },
@@ -426,7 +445,7 @@ export const waitCommands: Command[] = [
                 `${pr}: waiting for a CI run of ${short(pull.headSha)} (${formatCiAddress(label, run.number)} tested ${short(tested)})`,
               );
         if (!follow) locked = run.number;
-        return ciRunFinished(label, run);
+        return withValue(ciRunFinished(label, run), run);
       });
     },
   },
@@ -478,16 +497,22 @@ export const waitCommands: Command[] = [
         const is = (s: string | null | undefined) =>
           !!s && s.toLowerCase().startsWith(sha);
         if (is(b.lastReconciledSha) && b.result === 'Success')
-          return done(
-            b.pending && !b.pending.held && b.pending.version === b.reconciledVersion
-              ? `${label}: ${short(b.lastReconciledSha)} applied; ${describePending(b.pending)}`
-              : `${label}: ${short(b.lastReconciledSha)} applied (v${b.reconciledVersion})`,
-            true,
+          return withValue(
+            done(
+              b.pending && !b.pending.held && b.pending.version === b.reconciledVersion
+                ? `${label}: ${short(b.lastReconciledSha)} applied; ${describePending(b.pending)}`
+                : `${label}: ${short(b.lastReconciledSha)} applied (v${b.reconciledVersion})`,
+              true,
+            ),
+            b,
           );
         if (is(b.reconcileSha) && b.result === 'Error' && !b.reconcileInProgress)
-          return done(
-            `${label}: reconcile of ${short(b.reconcileSha)} failed: ${b.problems.join('; ')}`,
-            false,
+          return withValue(
+            done(
+              `${label}: reconcile of ${short(b.reconcileSha)} failed: ${b.problems.join('; ')}`,
+              false,
+            ),
+            b,
           );
         return pending(
           b.reconcileInProgress

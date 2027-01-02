@@ -277,6 +277,16 @@ describe('bootstrap and teardown', () => {
     expect(cluster.calls).toHaveLength(0);
   });
 
+  test.each(['bootstrap', 'teardown'])('%s has no --json output', async (command) => {
+    const cluster = fakeCluster();
+    const result = await pl([command, '-n', 'try', '--json'], { run: cluster.run });
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain(
+      `pl ${command} prints progress only and has no --json output.`,
+    );
+    expect(cluster.calls).toHaveLength(0);
+  });
+
   test('bootstrap creates the namespace and credentials, installs the chart and waits for both rollouts', async () => {
     const cluster = fakeCluster((spec) =>
       spec.args[0] === 'get' &&

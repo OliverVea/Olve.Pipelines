@@ -100,6 +100,11 @@ describe('wait', () => {
     const stopped = await pl(['wait', 'run', 'alpha#14', '--no-follow'], { fetch });
     expect(stopped.code).toBe(1);
     expect(stopped.stdout).toBe('alpha#14  Superseded\n');
+    const json = await pl(['wait', 'run', 'alpha#14', '--no-follow', '--json'], {
+      fetch,
+    });
+    expect(json.code).toBe(1);
+    expect(JSON.parse(json.stdout)).toMatchObject({ number: 14, status: 'Superseded' });
   });
 
   test('a step waiting for a person ends the wait with exit 3; a step wait reports its status', async () => {

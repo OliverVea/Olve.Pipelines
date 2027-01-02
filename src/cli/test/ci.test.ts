@@ -346,6 +346,8 @@ describe('ci commands', () => {
     expect(files.stdout).toBe('alpha#ci7/test@2\n(no files)\n');
     const logs = await pl(['ci', 'logs', 'alpha#ci7/test'], { fetch });
     expect(logs.stdout).toBe('ok\n');
+    const json = await pl(['ci', 'logs', 'alpha#ci7/test', '--json'], { fetch });
+    expect(JSON.parse(json.stdout)).toHaveProperty('text');
   });
 
   test('logs --follow streams until the attempt ends, reconnecting without repeating, without the result envelope', async () => {

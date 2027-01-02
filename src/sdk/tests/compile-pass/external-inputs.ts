@@ -1,4 +1,4 @@
-import { external, implement, model, pipeline, step, z, type Infer } from "@olivervea/pipelines";
+import { callback, external, implement, model, pipeline, step, z, type Infer } from "@olivervea/pipelines";
 import { M } from "../fixtures";
 import type { Equal, Expect } from "../type-assert";
 
@@ -7,7 +7,7 @@ const pick = step({
   name: "pick",
   description: "",
   image: "alpine",
-  input: { req: M.DeployRequest, choice: external(Choice, { title: "Where to?" }) },
+  input: { req: M.DeployRequest, choice: external(Choice, { from: [callback()], title: "Where to?" }) },
 });
 
 // The handler gets the answered value typed by its model, like any input.
@@ -31,7 +31,7 @@ const review = step({
   image: "alpine",
   input: {
     review: Review,
-    verdict: external(Choice, { title: "Accepted?", link: { input: "review", path: "url", label: "Review" } }),
+    verdict: external(Choice, { from: [callback()], title: "Accepted?", link: { input: "review", path: "url", label: "Review" } }),
   },
 });
 implement(review, ({ review: r, verdict }) => {

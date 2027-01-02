@@ -257,7 +257,7 @@ describe('run', () => {
     { args: ['run', 'nope'], err: "unknown step 'nope'" },
     {
       args: ['map-trigger', 'nope'],
-      err: "unknown trigger 'nope' (known: push, poll, release)",
+      err: "unknown trigger 'nope' (known: push)",
     },
     {
       args: ['map-trigger', 'nope'],
@@ -333,30 +333,6 @@ describe('run', () => {
           'input.artifact.commit.sha: Invalid input: expected string, received number',
           'input.artifact.image: Invalid input: expected object, received undefined',
           'input.artifact.chart: Invalid input: expected object, received undefined',
-        ),
-      },
-      {
-        // the old flat shape: handlers get exactly the FailureContext model
-        step: 'aoe-triage',
-        input: {
-          failure: {
-            pipeline: 'p',
-            run: 1,
-            step: 'deploy-prod',
-            attempt: 1,
-            reason: 'boom',
-            logUrl: 'u',
-          },
-        },
-        code: 65,
-        kind: 'input',
-        message: mismatch(
-          'aoe-triage',
-          'input.failure.pipeline: Invalid input: expected object, received string',
-          'input.failure.run: Invalid input: expected object, received number',
-          'input.failure.version: Invalid input: expected object, received undefined',
-          'input.failure.input: Invalid input: expected nonoptional, received undefined',
-          'input.failure.failedSteps: Invalid input: expected array, received undefined',
         ),
       },
       {
@@ -662,34 +638,6 @@ describe('run', () => {
     const r = await run(['run', 'checkout'], { nope: 1 }, {}, dir);
     expect(r.envelope.status).toBe('failed');
   });
-  test('failure handler steps can be run', async () => {
-    const failure = {
-      pipeline: { id: 'p', name: 'Olve.Pipelines' },
-      run: {
-        id: 'r',
-        number: 1,
-        address: 'p#1',
-        versionStamp: '2026.10.21.1',
-        trigger: 'push',
-        url: 'u/runs/1',
-      },
-      version: { number: 3, commit: null },
-      input: { sha: 'abc' },
-      reason: "step 'deploy-prod' failed: boom",
-      failedSteps: [
-        {
-          step: 'deploy-prod',
-          attempt: 1,
-          address: 'p#1/deploy-prod@1',
-          reason: 'boom',
-          logUrl: 'u/logs',
-        },
-      ],
-    };
-    const r = await run(['run', 'aoe-triage'], { failure });
-    expect(r.code).toBe(0);
-    expect(r.io.err.join('\n')).toMatch(/would open an agent session run=p#1/);
-  });
 });
 
 describe('preflight', () => {
@@ -873,8 +821,8 @@ describe('result upload (OLVE_RESULT_URL)', () => {
   test('map-trigger uploads its result: output.json only', async () => {
     const srv = server([200]);
     const r = await run(
-      ['map-trigger', 'poll'],
-      { value: SHA },
+      ['map-trigger', 'push'],
+      { ref: 'refs/heads/main', after: SHA, repository: { full_name: 'o/r' } },
       { OLVE_RESULT_URL: srv.url },
     );
     expect(r.code).toBe(0);
@@ -1033,66 +981,14 @@ describe('map-trigger', () => {
     });
     expect(dev.envelope.output.deployTo).toBe('beta');
   });
-  test('poll: event is {value}', async () => {
-    const r = await run(['map-trigger', 'poll'], { value: SHA });
-    expect(r.envelope).toEqual({
-      status: 'succeeded',
-      output: {
-        repo: 'OliverVea/Olve.Pipelines',
-        sha: SHA,
-        deployTo: 'prod',
-        publishCli: true,
-      },
-    });
-  });
-  test('webhook: event is {headers, body}; null ignores the delivery (skipped, exit 0)', async () => {
-    const release = await run(['map-trigger', 'release'], {
-      headers: { 'x-github-event': 'release' },
-      body: { release: { target_commitish: SHA } },
-    });
-    expect(release.envelope).toEqual({
-      status: 'succeeded',
-      output: {
-        repo: 'OliverVea/Olve.Pipelines',
-        sha: SHA,
-        deployTo: 'prod',
-        publishCli: true,
-      },
-    });
-    const ping = await run(['map-trigger', 'release'], {
-      headers: { 'x-github-event': 'ping' },
-      body: {},
-    });
-    expect(ping.code).toBe(0);
-    expect(ping.envelope).toEqual({
-      status: 'skipped',
-      reason: "trigger 'release' ignored the delivery",
-    });
-  });
-  const pollEvent = `poll trigger 'poll': the event must be {"value": "<string>"}`;
   const pushEvent = 'push trigger: the event must be the webhook payload object';
-  const webhookEvent = `webhook trigger 'release': the event must be {"headers": {...}, "body": ...}`;
   test.each(
     [
-      ...[JSON.stringify('x'), null, { value: 1 }, { other: 1 }].map((event) => ({
-        trigger: 'poll',
-        event,
-        message: pollEvent,
-      })),
       ...[JSON.stringify('x'), null, []].map((event) => ({
         trigger: 'push',
         event,
         message: pushEvent,
       })),
-      ...[
-        JSON.stringify('x'),
-        null,
-        [],
-        { headers: {} },
-        { body: {} },
-        { body: {}, headers: null },
-        { body: {}, headers: [] },
-      ].map((event) => ({ trigger: 'release', event, message: webhookEvent })),
     ].map((r) => ({
       ...r,
       name: typeof r.event === 'string' ? r.event : JSON.stringify(r.event),
@@ -1115,11 +1011,6 @@ describe('map-trigger', () => {
       },
     });
   });
-  const onPoll = (map: (v: string) => unknown) =>
-    bare().onPoll(
-      { url: 'https://example.com', valuePath: 'v', intervalSeconds: 60 },
-      map as never,
-    );
   const onPush = (map: (e: unknown) => unknown) => bare().onPush(map as never);
   const fails = (kind: string, message: string) => ({
     status: 'failed',
@@ -1128,19 +1019,19 @@ describe('map-trigger', () => {
   test.each([
     {
       name: 'Error',
-      p: onPoll(() => {
+      p: onPush(() => {
         throw new Error('boom');
       }),
       code: 1,
-      envelope: fails('handler', "trigger 'poll' mapper threw: boom"),
+      envelope: fails('handler', "trigger 'push' mapper threw: boom"),
     },
     {
       name: 'string',
-      p: onPoll(() => {
+      p: onPush(() => {
         throw 'str';
       }),
       code: 1,
-      envelope: fails('handler', "trigger 'poll' mapper threw: str"),
+      envelope: fails('handler', "trigger 'push' mapper threw: str"),
     },
     {
       name: 'undefined',
@@ -1149,15 +1040,6 @@ describe('map-trigger', () => {
       }),
       code: 1,
       envelope: fails('handler', "trigger 'push' mapper threw: undefined"),
-    },
-    {
-      name: 'poll null',
-      p: onPoll(() => null),
-      code: 66,
-      envelope: fails(
-        'output',
-        "trigger 'poll': mapped input does not match In:\n  input: Invalid input: expected object, received null",
-      ),
     },
     {
       name: 'push null',
@@ -1170,20 +1052,15 @@ describe('map-trigger', () => {
     },
     {
       name: 'invalid',
-      p: onPoll(() => ({})),
+      p: onPush(() => ({})),
       code: 66,
       envelope: fails(
         'output',
-        "trigger 'poll': mapped input does not match In:\n  input.x: Invalid input: expected string, received undefined",
+        "trigger 'push': mapped input does not match In:\n  input.x: Invalid input: expected string, received undefined",
       ),
     },
   ])('mapper outcome: $name', async ({ p, code, envelope }) => {
-    const trigger = pipelineData(p).triggers[0]!.name;
-    const r = await runWith(
-      p,
-      ['map-trigger', trigger],
-      trigger === 'poll' ? { value: 'v' } : {},
-    );
+    const r = await runWith(p, ['map-trigger', 'push'], {});
     expect(r.code).toBe(code);
     expect(r.envelope).toEqual(envelope);
   });

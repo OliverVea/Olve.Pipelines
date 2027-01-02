@@ -44,11 +44,8 @@ type ImageModel<R extends boolean> = R extends true
 export type HelmDeployOverSshInput<
   Im extends Record<string, string> = DefaultImages,
   R extends boolean = false,
-  Rf extends Record<string, string> = {},
 > = Simplify<
-  { readonly source: typeof Source } & { readonly [K in keyof Im]: ImageModel<R> } & {
-    readonly [K in keyof Rf]: typeof PushedImage;
-  }
+  { readonly source: typeof Source } & { readonly [K in keyof Im]: ImageModel<R> }
 >;
 
 export interface HelmDeployOverSshDef<
@@ -56,7 +53,6 @@ export interface HelmDeployOverSshDef<
   K extends string,
   Im extends Record<string, string> = DefaultImages,
   R extends boolean = false,
-  Rf extends Record<string, string> = {},
 > {
   name: LiteralName<N>;
   /** What the step does, shown in the UI. Required; may be empty. */
@@ -97,13 +93,6 @@ export interface HelmDeployOverSshDef<
     (boolean extends R
       ? '❌ fromRegistry must be a literal true or false (use `as const` on a shared config object)'
       : unknown);
-  /**
-   * Registry images the chart only references (not run by the release's own pods, e.g. an image the
-   * app starts Jobs with): step input key → values prefix. Each input is a `PushedImage`; the step sets
-   * `<prefix>.repository`, `<prefix>.tag` and `<prefix>.digest` and does not pull it on the host. Works
-   * next to tarball `images`.
-   */
-  imageRefs?: Rf & { readonly source?: never };
   /** Rollouts to wait for, in order: `deploy/<name>` for a bare name. Default: the release name, or none without images or with helm's wait. */
   deployments?: readonly string[];
   /** Per rollout (`kubectl rollout status --timeout`), or for helm's own wait. Default 120. */
@@ -118,8 +107,6 @@ export interface HelmDeployOverSshDef<
   helmWait?: boolean;
   /** `helm upgrade --atomic`: wait like `helmWait`, and roll back when the upgrade fails. Default false. */
   atomic?: boolean;
-  /** Public URL of what the release serves; the step links to it after a successful deploy. */
-  link?: Configurable<string>;
   /** After the rollouts, GET this URL until it returns 2xx (`httpHealthCheck`: 5 × 5 s unless given), or fail the step. */
   healthUrl?:
     | Configurable<string>
@@ -385,10 +372,9 @@ export function helmDeployOverSsh<
   const K extends string,
   const Im extends Record<string, string> = DefaultImages,
   const R extends boolean = false,
-  const Rf extends Record<string, string> = {},
 >(
-  def: HelmDeployOverSshDef<N, K, Im, R, Rf>,
-): Implementation<Step<N, HelmDeployOverSshInput<Im, R, Rf>, typeof HelmRelease, K>>;
+  def: HelmDeployOverSshDef<N, K, Im, R>,
+): Implementation<Step<N, HelmDeployOverSshInput<Im, R>, typeof HelmRelease, K>>;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function helmDeployOverSsh(def: any): any {
   return 'target' in def ? helmDeployOverSshTarget(def) : helmDeployOverSshLiteral(def);
@@ -396,7 +382,7 @@ export function helmDeployOverSsh(def: any): any {
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function helmDeployOverSshLiteral(
-  def: HelmDeployOverSshDef<string, string, any, boolean, any>,
+  def: HelmDeployOverSshDef<string, string, any, boolean>,
 ): Implementation {
   const images: Record<string, string> = def.images ?? { image: 'image' };
   const imageEntries = Object.entries(images);
@@ -410,15 +396,6 @@ function helmDeployOverSshLiteral(
     throw new Error(`helmDeployOverSsh '${def.name}': 'source' can't be an image input`);
   if (def.deployments?.length === 0)
     throw new Error(`helmDeployOverSsh '${def.name}': deployments must not be empty`);
-  const imageRefs: Record<string, string> = def.imageRefs ?? {};
-  const refEntries = Object.entries(imageRefs);
-  if ('source' in imageRefs)
-    throw new Error(`helmDeployOverSsh '${def.name}': 'source' can't be an image input`);
-  for (const [key] of refEntries)
-    if (key in images)
-      throw new Error(
-        `helmDeployOverSsh '${def.name}': '${key}' is both in images and imageRefs`,
-      );
   if (def.hostKey === undefined)
     throw new Error(
       `helmDeployOverSsh '${def.name}': hostKey is required (the host's public key, from ssh-keyscan; false skips verifying the host)`,
@@ -428,7 +405,6 @@ function helmDeployOverSshLiteral(
   const input = {
     source: Source,
     ...Object.fromEntries(imageEntries.map(([key]) => [key, imageModel])),
-    ...Object.fromEntries(refEntries.map(([key]) => [key, PushedImage])),
   };
   const isDefaultImages = imageEntries.length === 1 && images.image === 'image';
   const configurable = {
@@ -439,7 +415,6 @@ function helmDeployOverSshLiteral(
     values: def.values ?? [],
     set: def.set ?? {},
     healthUrl: def.healthUrl,
-    link: def.link,
   };
 
   const contract = step({
@@ -462,7 +437,6 @@ function helmDeployOverSshLiteral(
       set: configurable.set,
       ...(isDefaultImages ? {} : { images: { ...images } }),
       ...(fromRegistry ? { fromRegistry: true } : {}),
-      ...(refEntries.length > 0 ? { imageRefs: { ...imageRefs } } : {}),
       ...(def.deployments ? { deployments: [...def.deployments] } : {}),
       ...(def.rolloutTimeoutSeconds !== undefined
         ? { rolloutTimeoutSeconds: def.rolloutTimeoutSeconds }
@@ -470,7 +444,6 @@ function helmDeployOverSshLiteral(
       ...(def.dependencies ? { dependencies: true } : {}),
       ...(def.atomic ? { atomic: true } : def.helmWait ? { helmWait: true } : {}),
       ...(def.healthUrl !== undefined ? { healthUrl: def.healthUrl } : {}),
-      ...(def.link !== undefined ? { link: def.link } : {}),
     },
   });
   return implement(contract, async (stepInput, ctx: Ctx) => {
@@ -485,7 +458,6 @@ function helmDeployOverSshLiteral(
       namespace: string;
       values: string[];
       set: Record<string, string>;
-      link?: string;
       healthUrl?:
         | string
         | ({ url: string } & Pick<HttpHealthCheckOptions, 'attempts' | 'delaySeconds'>);
@@ -507,12 +479,6 @@ function helmDeployOverSshLiteral(
         pullPolicy: fromRegistry ? 'IfNotPresent' : 'Never',
       });
     }
-    const refs: HelmImageRefFlags[] = refEntries.map(([key, prefix]) => ({
-      prefix,
-      repository: input[key]!.repository,
-      tag: input[key]!.tag,
-      digest: input[key]!.digest,
-    }));
     await deployOverSsh(ctx, {
       host: d.host,
       key: ctx.secrets[def.sshKey.name]!,
@@ -521,7 +487,7 @@ function helmDeployOverSshLiteral(
       release: d.release,
       namespace: d.namespace,
       hostImages,
-      flags: { values: d.values, set: d.set, images: flags, imageRefs: refs },
+      flags: { values: d.values, set: d.set, images: flags },
       deployments: def.deployments ?? (imageEntries.length && !wait ? [d.release] : []),
       rolloutTimeoutSeconds: rolloutTimeout,
       ...(def.dependencies ? { dependencies: chartDependencies(chartDir) } : {}),
@@ -533,7 +499,6 @@ function helmDeployOverSshLiteral(
         attempts: health.attempts,
         delaySeconds: health.delaySeconds,
       });
-    if (d.link) ctx.link(d.link);
     return {
       release: d.release,
       namespace: d.namespace,

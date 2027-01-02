@@ -207,7 +207,7 @@ export const StepDescriptor = z
       .literal(true)
       .optional()
       .describe(
-        "The step defines its own rollback action (the harness's 'rollback <step>' mode): a rollback past the step runs it, with the target build's recorded input plus '$rollback' (the target's and the current build's recorded outputs), instead of rerunning the step. Never on a failure handler. Omitted = a rollback reruns the step with the target's recorded input. An instance older than this field rejects it at reconcile.",
+        "The step defines its own rollback action (the harness's 'rollback <step>' mode): a rollback past the step runs it, with the target build's recorded input plus '$rollback' (the target's and the current build's recorded outputs), instead of rerunning the step. Omitted = a rollback reruns the step with the target's recorded input. An instance older than this field rejects it at reconcile.",
       ),
     externalInputs: z
       .record(
@@ -221,7 +221,6 @@ export const StepDescriptor = z
           from: z
             .array(
               z.discriminatedUnion('kind', [
-                z.strictObject({ kind: z.literal('person') }),
                 z.strictObject({ kind: z.literal('callback') }),
                 z.strictObject({
                   kind: z.literal('poll'),
@@ -334,47 +333,8 @@ export const Stage: z.ZodType<Stage> = z
   .meta({ id: 'Stage' });
 
 export const Trigger = z
-  .discriminatedUnion('kind', [
-    z
-      .strictObject({ kind: z.literal('push'), name: z.literal('push') })
-      .describe('GitHub push. Event = the webhook payload.'),
-    z
-      .strictObject({
-        kind: z.literal('poll'),
-        name: z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/),
-        url: z.string(),
-        headers: z
-          .record(z.string(), z.string())
-          .describe("Values may contain '$SECRET:NAME' (NAME ∈ secrets)."),
-        secrets: z.array(secretName),
-        valuePath: z
-          .string()
-          .describe(
-            'Dot path into the JSON response; a change triggers map-trigger with {"value": <string>}.',
-          ),
-        intervalSeconds: z.number().int().positive(),
-      })
-      .describe('Background poller.'),
-    z
-      .strictObject({
-        kind: z.literal('webhook'),
-        name: z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/),
-        verify: z.discriminatedUnion('scheme', [
-          z.strictObject({
-            scheme: z.literal('hmac-sha256'),
-            secret: secretName,
-            header: z.string().min(1),
-            prefix: z
-              .string()
-              .describe("Text before the hex digest in the header, e.g. 'sha256='."),
-          }),
-          z.strictObject({ scheme: z.literal('bearer'), secret: secretName }),
-        ]),
-      })
-      .describe(
-        'Inbound HTTP delivery to /api/hooks/<pipeline id>/<name>. Event = {headers, body}; a null mapping ignores it.',
-      ),
-  ])
+  .strictObject({ kind: z.literal('push'), name: z.literal('push') })
+  .describe('GitHub push. Event = the webhook payload.')
   .meta({ id: 'Trigger' });
 
 export const Manifest = z
@@ -461,17 +421,9 @@ export const Manifest = z
       .describe(
         'Checks run on pull requests (omitted when none). Steps are matched by name: a step in both the pipeline and CI is the same step.',
       ),
-    failureHandlers: z.array(
-      z.strictObject({
-        step: StepDescriptor.describe(
-          "The handler step. Not part of any stage; its inputs are all FailureContext ({ref: 'failure'}).",
-        ),
-        steps: z
-          .array(stepName)
-          .nullable()
-          .describe('Steps whose failure triggers the handler (null = any step).'),
-      }),
-    ),
+    failureHandlers: z
+      .tuple([])
+      .describe('Always empty; servers that still read it require the key.'),
   })
   .meta({ id: 'Manifest', title: 'Olve.Pipelines v2 manifest' });
 

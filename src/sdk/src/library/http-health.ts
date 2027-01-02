@@ -10,8 +10,6 @@ export interface HttpHealthCheckOptions {
   attempts?: number;
   /** Delay between attempts, in seconds (v1: 5). */
   delaySeconds?: number;
-  /** Request headers (e.g. an Authorization header built from a secret). */
-  headers?: Record<string, string>;
 }
 
 /** Defaults match v1's deploy-beta.sh: 5 attempts, 5 s apart. */
@@ -29,8 +27,6 @@ export async function httpHealthCheck(
   const attempts = opts.attempts ?? HTTP_HEALTH_DEFAULTS.attempts;
   const delaySeconds = opts.delaySeconds ?? HTTP_HEALTH_DEFAULTS.delaySeconds;
   ctx.log('checking health', { url: url.split('?')[0]!, attempts });
-  await ctx.retry({ attempts, delaySeconds }, () =>
-    ctx.http.expectOk(url, opts.headers ? { headers: opts.headers } : undefined),
-  );
+  await ctx.retry({ attempts, delaySeconds }, () => ctx.http.expectOk(url));
   ctx.log('health OK', { url: url.split('?')[0]! });
 }

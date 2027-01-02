@@ -16,7 +16,6 @@ export {
 export { secret, type Secret, type DeclaredSecrets } from './core/secrets.ts';
 export {
   cells,
-  keepRunning,
   cascadeFailure,
   type Axes,
   type Cell,
@@ -39,18 +38,10 @@ export {
   type DiscriminatorOf,
   type VariantOf,
 } from './core/config.ts';
-export {
-  hmacSha256,
-  githubSignature,
-  bearer,
-  type WebhookVerify,
-  type WebhookEvent,
-} from './core/webhooks.ts';
 export { resolveConfigRefs, isLiteral, type Resolved } from './core/config-refs.ts';
 export {
   callback,
   external,
-  person,
   poll,
   type External,
   type ExternalLink,
@@ -128,7 +119,6 @@ export {
   BuiltImage,
   PushedImage,
   HelmRelease,
-  FailureContext,
   Snapshot,
   MirroredCommit,
   PagesDeployment,
@@ -161,8 +151,6 @@ export {
 } from './library/index.ts';
 export {
   Site,
-  siteIngress,
-  type SiteIngress,
   type StaticSite,
   type StaticSiteDef,
   type SitePreview,

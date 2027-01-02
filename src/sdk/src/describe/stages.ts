@@ -45,7 +45,7 @@ function describeStage(
         return undefined;
       }
       ctx.registerStep(ss.step, 'stage', cases);
-      return describeStep(ctx, ss, avail, false, cases);
+      return describeStep(ctx, ss, avail, cases);
     })
     .filter((d): d is StepDescriptorT => d !== undefined);
   // Outputs become available only after the barrier (same-stage siblings can't see each other).

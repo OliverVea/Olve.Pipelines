@@ -1,4 +1,4 @@
-import { external, implement, model, step, z } from "@olivervea/pipelines";
+import { callback, external, implement, model, step, z } from "@olivervea/pipelines";
 
 const Review = model("Review", z.object({ url: z.string() }));
 const Verdict = model("Verdict", z.object({ accepted: z.boolean() }));
@@ -11,7 +11,7 @@ const waits = step({
   name: "waits",
   description: "",
   image: "alpine",
-  input: { review: Review, verdict: external(Verdict, { title: "Accepted?" }) },
+  input: { review: Review, verdict: external(Verdict, { from: [callback()], title: "Accepted?" }) },
 });
 implement(waits, () => {}, {
   preflight: (input) => {

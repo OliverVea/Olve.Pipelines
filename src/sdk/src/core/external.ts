@@ -2,7 +2,6 @@ import { isModel, type AnyModel } from './models.ts';
 
 /** Who or what may supply an external input's value. */
 export type ExternalSource =
-  | { readonly kind: 'person' }
   | { readonly kind: 'callback' }
   | {
       readonly kind: 'poll';
@@ -10,11 +9,6 @@ export type ExternalSource =
       readonly valuePath: string;
       readonly intervalSeconds: number;
     };
-
-/** A signed-in user answers, in the UI or with `pl input`. */
-export function person(): ExternalSource {
-  return Object.freeze({ kind: 'person' as const });
-}
 
 /**
  * Another system answers by POSTing to this run's callback URL for the input, which an earlier step hands it
@@ -73,8 +67,8 @@ export interface ExternalOptions<L extends string = string> {
   /** What is asked, shown to whoever answers. */
   title: string;
   description?: string;
-  /** Who may answer (default: a person). */
-  from?: readonly ExternalSource[];
+  /** Who may answer. */
+  from: readonly ExternalSource[];
   /** The link shown while the step waits, e.g. `{ input: "review", path: "url" }`. */
   link?: ExternalLink<L>;
 }
@@ -88,7 +82,7 @@ export function external<M extends AnyModel, const L extends string = never>(
     model,
     title: options.title,
     description: options.description ?? '',
-    from: Object.freeze([...(options.from ?? [person()])]),
+    from: Object.freeze([...options.from]),
     ...(options.link !== undefined ? { link: Object.freeze({ ...options.link }) } : {}),
   });
 }

@@ -5,7 +5,7 @@ export const TestInput = model("TestInput", z.object({
   sha: z.string().regex(/^[0-9a-f]{7,40}$/),
   /**
    * "skip-last" leaves out the conditional last stage (exercises `when` skips); "fail" makes `echo`
-   * throw, failing the run (exercises onFailure).
+   * throw, failing the run.
    */
   mode: z.enum(["normal", "skip-last", "fail"]).default("normal"),
   /** Which of the fake deploy steps run (nested `when`s). */

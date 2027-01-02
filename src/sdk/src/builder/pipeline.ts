@@ -4,11 +4,9 @@ import type { Secret } from '../core/secrets.ts';
 import type { AnyStep, CellOf, OutputValue, Step } from '../core/steps.ts';
 import type { Cells, CellOutput } from '../core/matrix.ts';
 import { isStep } from '../core/steps.ts';
-import type { WebhookEvent, WebhookVerify } from '../core/webhooks.ts';
 import type { IsUnion, OrError, Simplify } from '../core/types.ts';
 import type { Optional } from '../core/models.ts';
 import type { External } from '../core/external.ts';
-import type { FailureContext } from '../library/models.ts';
 import type { MapperResult, Ref } from './refs.ts';
 import {
   isConfigRef,
@@ -239,20 +237,12 @@ export interface PushEvent {
   readonly repository: { readonly full_name: string };
 }
 
-type CheckHeader<V, Allowed extends string> = V extends `$SECRET:${infer X}`
-  ? X extends Allowed
-    ? V
-    : `❌ secret '${X}' is not declared in this poll trigger's secrets`
-  : V;
-
 /** Rejects extra fields in a trigger mapping (arrow-function returns get no excess-property check). */
 type Exact<R, T> = R & {
   [
     K in Exclude<keyof R, keyof T>
   ]: `❌ '${K & string}' is not a field of the pipeline input`;
 };
-
-type StepNames<A extends AvailMap> = Exclude<keyof A, 'input'> & string;
 
 // ─── Runtime records (read by describe/harness) ──────────────────────────────────────────────
 
@@ -284,33 +274,10 @@ export type StageNode =
       readonly cases: Readonly<Record<string, readonly StageNode[]>>;
     };
 
-export type TriggerNode =
-  | {
-      readonly kind: 'push';
-      readonly name: string;
-      readonly map: (event: unknown) => unknown;
-    }
-  | {
-      readonly kind: 'poll';
-      readonly name: string;
-      readonly url: string;
-      readonly headers: Readonly<Record<string, string>>;
-      readonly secrets: readonly Secret[];
-      readonly valuePath: string;
-      readonly intervalSeconds: number;
-      readonly map: (value: string) => unknown;
-    }
-  | {
-      readonly kind: 'webhook';
-      readonly name: string;
-      readonly verify: WebhookVerify;
-      readonly map: (event: WebhookEvent) => unknown;
-    };
-
-export interface FailureHandlerNode {
-  readonly step: AnyStep;
-  /** null = every step. */
-  readonly steps: readonly AnyStep[] | null;
+export interface TriggerNode {
+  readonly kind: 'push';
+  readonly name: string;
+  readonly map: (event: unknown) => unknown;
 }
 
 /** Per-pipeline retention; each field overrides the instance's `Retention:*` setting of the same meaning. */
@@ -337,7 +304,6 @@ export interface PipelineData {
   readonly imagePull: Readonly<Record<string, ImagePullCredential>> | undefined;
   readonly nodes: StageNode[];
   readonly triggers: TriggerNode[];
-  readonly failureHandlers: FailureHandlerNode[];
   /** Structural problems found while building (reported by describe). */
   readonly problems: string[];
   /** Set on the value `checks()` returns: a pipeline's CI, not a pipeline. */
@@ -400,7 +366,6 @@ export class Pipeline<In extends AnyModel, A extends AvailMap> {
     def: PipelineDef<In>,
     shared?: {
       triggers: TriggerNode[];
-      failureHandlers: FailureHandlerNode[];
       problems: string[];
     },
   ) {
@@ -412,7 +377,6 @@ export class Pipeline<In extends AnyModel, A extends AvailMap> {
       imagePull: def.imagePull,
       nodes: [],
       triggers: shared?.triggers ?? [],
-      failureHandlers: shared?.failureHandlers ?? [],
       problems: shared?.problems ?? [],
     };
   }
@@ -435,56 +399,6 @@ export class Pipeline<In extends AnyModel, A extends AvailMap> {
       kind: 'push',
       name: 'push',
       map: map as (event: unknown) => unknown,
-    });
-    return this.next();
-  }
-
-  /**
-   * Poll a URL; when the JSON value at `valuePath` changes, map it to the pipeline input.
-   * Header values may reference the poll's own declared secrets as `$SECRET:NAME`.
-   */
-  onPoll<
-    R extends InferInput<In>,
-    const Sec extends readonly Secret[] = [],
-    const H extends Record<string, string> = {},
-  >(
-    cfg: {
-      /** Trigger id, unique per pipeline (default "poll"). Used by `map-trigger <name>`. */
-      name?: string;
-      url: string;
-      secrets?: Sec;
-      headers?: { [K in keyof H]: CheckHeader<H[K], Sec[number]['name']> };
-      valuePath: string;
-      intervalSeconds: number;
-    },
-    map: (value: string) => Exact<R, InferInput<In>>,
-  ): this {
-    this[PIPELINE].triggers.push({
-      kind: 'poll',
-      name: cfg.name ?? 'poll',
-      url: cfg.url,
-      headers: { ...((cfg.headers ?? {}) as Record<string, string>) },
-      secrets: [...(cfg.secrets ?? [])],
-      valuePath: cfg.valuePath,
-      intervalSeconds: cfg.intervalSeconds,
-      map: map as (value: string) => unknown,
-    });
-    return this.next();
-  }
-
-  /**
-   * Start a run from a delivery to `/api/hooks/<pipeline id>/<name>`, authenticated by `verify`. Map it to the
-   * pipeline input (`z.input` view), or return `null` to ignore it. Runs as code in a `map-trigger` Job per delivery.
-   */
-  onWebhook<R extends InferInput<In>>(
-    cfg: { name: string; verify: WebhookVerify },
-    map: (event: WebhookEvent) => Exact<R, InferInput<In>> | null,
-  ): this {
-    this[PIPELINE].triggers.push({
-      kind: 'webhook',
-      name: cfg.name,
-      verify: cfg.verify,
-      map: map as (event: WebhookEvent) => unknown,
     });
     return this.next();
   }
@@ -596,22 +510,6 @@ export class Pipeline<In extends AnyModel, A extends AvailMap> {
       recorded[value] = inner[PIPELINE].nodes;
     }
     data.nodes.push({ kind: 'select', on, cases: recorded });
-    return this.next();
-  }
-
-  /** Run `handler` (a step whose inputs are all FailureContext) when one of `steps` (default: any) fails. Untracked, best-effort. */
-  onFailure<S extends AnyStep>(
-    handler: S &
-      ([Exclude<S['input'][keyof S['input']], typeof FailureContext>] extends [never]
-        ? unknown
-        : "❌ a failure handler's inputs must all be FailureContext"),
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    opts?: { steps?: readonly Step<StepNames<A>, any, any, any, any>[] },
-  ): this {
-    this[PIPELINE].failureHandlers.push({
-      step: handler as AnyStep,
-      steps: opts?.steps ? [...(opts.steps as readonly AnyStep[])] : null,
-    });
     return this.next();
   }
 }

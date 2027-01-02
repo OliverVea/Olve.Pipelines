@@ -64,7 +64,7 @@ class ChecksPipeline extends Pipeline<typeof CiInput, AvailMap> {
     const data = pipelineData(this);
     const stage = new Pipeline(
       { name: '', input: CiInput },
-      { triggers: [], failureHandlers: [], problems: data.problems },
+      { triggers: [], problems: data.problems },
     );
     (stage.stage as (...e: readonly unknown[]) => unknown)(...entries);
     const node = pipelineData(stage).nodes[0];

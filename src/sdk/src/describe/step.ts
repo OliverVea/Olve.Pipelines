@@ -14,19 +14,13 @@ import { isImageFrom, type AnyStep } from '../core/steps.ts';
 import { isImplementation } from '../core/handlers.ts';
 import { recordConfigRefs } from '../core/config-refs.ts';
 import type { MapperFunction, StageStepNode } from '../builder/pipeline.ts';
-import { FailureContext } from '../library/models.ts';
 import { canonicalize } from '../util/canonical.ts';
 import { analyzeMapperSource } from './mapper-source.ts';
 import { MapperError, recordMapper, type Mapping } from './record.ts';
 import type { StepDescriptorT } from './manifest-schema.ts';
 import { recordedConfigRefs, secretRefsOf, subSchemas } from './config-schema.ts';
 import { resolveField, schemaViews } from './schemas.ts';
-import {
-  FAILURE_ROOT,
-  type Avail,
-  type CaseOf,
-  type DescribeContext,
-} from './context.ts';
+import type { Avail, CaseOf, DescribeContext } from './context.ts';
 
 type InputTypes = StepDescriptorT['inputTypes'];
 type MatrixT = NonNullable<StepDescriptorT['matrix']>;
@@ -37,21 +31,19 @@ export function describeStep(
   ctx: DescribeContext,
   node: StageStepNode,
   avail: Map<string, Avail>,
-  failureHandler: boolean,
   cases: readonly CaseOf[] = [],
 ): StepDescriptorT {
   const problems = ctx.problems;
   const s = node.step;
   const at = `step '${s.name}'`;
   const allEntries = Object.entries(s.input as Record<string, unknown>);
-  const externalInputs = describeExternalInputs(ctx, at, allEntries, failureHandler);
+  const externalInputs = describeExternalInputs(ctx, at, allEntries);
   const entries = allEntries.filter(([, e]) => !isExternal(e));
   const inputTypes = describeInputTypes(ctx, at, entries);
-  const image = describeImage(ctx, s, allEntries, failureHandler);
+  const image = describeImage(ctx, s, allEntries);
 
   let input: Record<string, Mapping>;
-  if (failureHandler) input = failureHandlerInput(ctx, at, entries, node);
-  else if (node.mapper) input = mapStep(ctx, at, s, node.mapper, avail);
+  if (node.mapper) input = mapStep(ctx, at, s, node.mapper, avail);
   else input = matchInputsByModel(ctx, at, entries, avail);
 
   for (const key of Object.keys(s.input as Record<string, unknown>))
@@ -68,8 +60,6 @@ export function describeStep(
   const carried = isImplementation(s);
   const preflight = carried && typeof s.preflight === 'function';
   const rollback = carried && typeof s.rollback === 'function';
-  if (rollback && failureHandler)
-    problems.push(`${at}: a failure handler cannot define a rollback action`);
   const { settings, settingsProblem } = recordSettings(s, carried);
   const refs = settings ? recordedConfigRefs(settings) : [];
   checkConfigSecrets(ctx, at, configNames, refs, secretNames);
@@ -89,8 +79,6 @@ export function describeStep(
     problems.push(`${at}: timeoutSeconds must be a positive integer`);
   if (s.retries !== undefined && !(Number.isInteger(s.retries) && s.retries >= 0))
     problems.push(`${at}: retries must be a non-negative integer`);
-  if (s.matrix !== undefined && failureHandler)
-    problems.push(`${at}: a failure handler cannot be a matrix step`);
   const matrix = s.matrix !== undefined ? describeMatrix(ctx, at, s.matrix) : undefined;
 
   const out: StepDescriptorT = {
@@ -113,7 +101,7 @@ export function describeStep(
     ...(s.reuse === false ? { reuse: false as const } : {}),
     ...(Object.keys(externalInputs).length ? { externalInputs } : {}),
     ...(preflight ? { preflight: true as const } : {}),
-    ...(rollback && !failureHandler ? { rollback: true as const } : {}),
+    ...(rollback ? { rollback: true as const } : {}),
   };
   if (preflight && Object.keys(externalInputs).length === 0)
     problems.push(`${at}: a preflight needs at least one external input`);
@@ -130,7 +118,6 @@ function describeImage(
   ctx: DescribeContext,
   s: AnyStep,
   allEntries: InputEntries,
-  failureHandler: boolean,
 ): { image: string } | { imageFrom: string } {
   const at = `step '${s.name}'`;
   if (!isImageFrom(s.image)) {
@@ -140,11 +127,7 @@ function describeImage(
   }
   const key = s.image.input;
   const entry = allEntries.find(([k]) => k === key)?.[1];
-  if (failureHandler)
-    ctx.problems.push(
-      `failure handler '${s.name}': imageFrom is not allowed on a failure handler`,
-    );
-  else if (isExternal(entry))
+  if (isExternal(entry))
     ctx.problems.push(
       `${at}: imageFrom '${key}' is an external input; the image must be known when the Job is created`,
     );
@@ -174,17 +157,12 @@ function describeExternalInputs(
   ctx: DescribeContext,
   at: string,
   allEntries: InputEntries,
-  failureHandler: boolean,
 ): ExternalInputs {
   const problems = ctx.problems;
   const externalInputs: ExternalInputs = {};
   const regular = new Set(allEntries.filter(([, e]) => !isExternal(e)).map(([k]) => k));
   for (const [key, e] of allEntries) {
     if (!isExternal(e)) continue;
-    if (failureHandler)
-      problems.push(
-        `${at}: failure handlers run unattended and cannot wait for input ('${key}')`,
-      );
     if (typeof e.title !== 'string' || e.title.trim() === '')
       problems.push(`${at} external input '${key}': title must not be empty`);
     if (e.from.length === 0)
@@ -287,24 +265,6 @@ function describeInputTypes(
       );
   }
   return inputTypes;
-}
-
-function failureHandlerInput(
-  ctx: DescribeContext,
-  at: string,
-  entries: InputEntries,
-  node: StageStepNode,
-): Record<string, Mapping> {
-  const input: Record<string, Mapping> = {};
-  for (const [key, e] of entries) {
-    if (e !== FailureContext && !(isModel(e) && e.name === FailureContext.name))
-      ctx.problems.push(
-        `${at}: a failure handler's inputs must all be FailureContext (input '${key}' is not)`,
-      );
-    input[key] = { ref: FAILURE_ROOT };
-  }
-  if (node.mapper) ctx.problems.push(`${at}: failure handlers take no mapper`);
-  return input;
 }
 
 function matchInputsByModel(
@@ -611,7 +571,7 @@ function describeMatrix(
   });
   const kind = (m.failure as { kind?: unknown } | undefined)?.kind;
   if (kind !== 'keepRunning' && kind !== 'cascadeFailure')
-    problems.push(`${at}: matrix failure must be keepRunning() or cascadeFailure()`);
+    problems.push(`${at}: matrix failure must be cascadeFailure() or unset`);
   if (
     m.maxParallel !== undefined &&
     !(Number.isInteger(m.maxParallel) && m.maxParallel >= 1)

@@ -40,14 +40,20 @@ const pick = stubStep({
   image: 'alpine',
   input: {
     art: Art,
-    choice: external(Choice, { title: 'Where to?', description: 'Pick a target.' }),
+    choice: external(Choice, {
+      from: [callback()],
+      title: 'Where to?',
+      description: 'Pick a target.',
+    }),
   },
 });
 const reviewStep = step({
   name: 'review',
   description: '',
   image: 'alpine',
-  input: { verdict: external(Verdict, { title: 'Screenshots accepted?' }) },
+  input: {
+    verdict: external(Verdict, { from: [callback()], title: 'Screenshots accepted?' }),
+  },
 });
 const review = implement(reviewStep, ({ verdict }) => {
   if (!verdict.accepted) throw new Error(verdict.comment ?? 'rejected');
@@ -72,7 +78,7 @@ describe('external inputs in the manifest', () => {
         model: 'Choice',
         title: 'Where to?',
         description: 'Pick a target.',
-        from: [{ kind: 'person' }],
+        from: [{ kind: 'callback' }],
       },
     });
     expect(reviewed!.externalInputs).toEqual({
@@ -80,7 +86,7 @@ describe('external inputs in the manifest', () => {
         model: 'Verdict',
         title: 'Screenshots accepted?',
         description: '',
-        from: [{ kind: 'person' }],
+        from: [{ kind: 'callback' }],
       },
     });
     expect(Object.keys(m.models)).toContain('Choice');
@@ -95,10 +101,15 @@ describe('external inputs in the manifest', () => {
       input: {
         review: Review,
         verdict: external(Verdict, {
+          from: [callback()],
           title: 'Accepted?',
           link: { input: 'review', path: 'url', label: 'Review in VR' },
         }),
-        plain: external(Choice, { title: 'Where?', link: { input: 'review' } }),
+        plain: external(Choice, {
+          from: [callback()],
+          title: 'Where?',
+          link: { input: 'review' },
+        }),
       },
     });
     const submit = stubStep({
@@ -129,28 +140,6 @@ describe('external inputs in the manifest', () => {
     );
     expect(stepsOf(m)[1]!.externalInputs?.choice?.model).toBe('Choice');
   });
-
-  test("a failure handler can't wait for input", () => {
-    const Ctx = model('FailureContext', z.object({ reason: z.string() }));
-    const handler = stubStep({
-      name: 'on-fail',
-      description: '',
-      image: 'alpine',
-      input: { ctx: Ctx, ok: external(Verdict, { title: '?' }) },
-    });
-    let problems: string[] = [];
-    try {
-      describeIt(
-        pipeline({ name: 't', input: Req })
-          .stage(build)
-          .onFailure(handler as never),
-      );
-    } catch (e) {
-      if (e instanceof DescribeError) problems = [...e.problems];
-      else throw e;
-    }
-    expect(problems.some((p) => /cannot wait for input/.test(p))).toBe(true);
-  });
 });
 
 describe('a preflight', () => {
@@ -159,7 +148,10 @@ describe('a preflight', () => {
       name: 'submit',
       description: '',
       image: 'alpine',
-      input: { art: Art, verdict: external(Verdict, { title: 'Accepted?' }) },
+      input: {
+        art: Art,
+        verdict: external(Verdict, { from: [callback()], title: 'Accepted?' }),
+      },
     }),
     () => {},
     { preflight: () => {} },

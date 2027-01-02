@@ -511,8 +511,15 @@ describe('compiled binary', () => {
     );
     // a .env / bunfig.toml in the cwd is not autoloaded by the compiled binary
     writeFileSync(join(io, '.env'), 'EXAMPLE_SKIP_BETA=1\n');
-    writeFileSync(join(io, 'input.json'), JSON.stringify({ value: SHA }));
-    const m = Bun.spawnSync([a.binary, 'map-trigger', 'poll'], { env, cwd: io });
+    writeFileSync(
+      join(io, 'input.json'),
+      JSON.stringify({
+        ref: 'refs/heads/main',
+        after: SHA,
+        repository: { full_name: 'o/r' },
+      }),
+    );
+    const m = Bun.spawnSync([a.binary, 'map-trigger', 'push'], { env, cwd: io });
     expect(m.exitCode).toBe(0);
     expect(
       JSON.parse(readFileSync(join(io, 'work/output.json'), 'utf8')).output.sha,

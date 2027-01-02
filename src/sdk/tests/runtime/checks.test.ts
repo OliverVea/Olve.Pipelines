@@ -4,11 +4,11 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  callback,
   checks,
   external,
   implement,
   model,
-  person,
   pipeline,
   secret,
   step,
@@ -173,7 +173,7 @@ describe('the ci section', () => {
               input: {
                 ok: external(model('Ok', z.object({ ok: z.boolean() })), {
                   title: 'Approve',
-                  from: [person()],
+                  from: [callback()],
                 }),
               },
             }),

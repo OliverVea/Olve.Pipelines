@@ -14,10 +14,6 @@ export type CellOfAxes<Ax extends Axes> = Simplify<{
 export type FailureStrategy =
   { readonly kind: 'keepRunning' } | { readonly kind: 'cascadeFailure' };
 
-/** Every cell runs to the end (the default). */
-export function keepRunning(): FailureStrategy {
-  return Object.freeze({ kind: 'keepRunning' as const });
-}
 /** The first failed cell cancels the cells still running or waiting. */
 export function cascadeFailure(): FailureStrategy {
   return Object.freeze({ kind: 'cascadeFailure' as const });
@@ -28,7 +24,7 @@ export interface MatrixDef<Ax extends Axes> {
   axes: Ax;
   /** Each entry names axes with one of their values; a cell matching all of them is left out. */
   exclude?: readonly NoInfer<Partial<CellOfAxes<Ax>>>[];
-  /** Default `keepRunning()`. */
+  /** Unset, every cell runs to the end. */
   failure?: FailureStrategy;
   /** At most this many of the step's cells running at once in a run. */
   maxParallel?: number;
@@ -58,7 +54,7 @@ export function makeMatrix(def: MatrixDef<Axes>): Matrix {
       ),
     ),
     exclude: Object.freeze((def.exclude ?? []).map((e) => Object.freeze({ ...e }))),
-    failure: def.failure ?? keepRunning(),
+    failure: def.failure ?? Object.freeze({ kind: 'keepRunning' as const }),
     ...(def.maxParallel !== undefined ? { maxParallel: def.maxParallel } : {}),
   }) as Matrix;
 }

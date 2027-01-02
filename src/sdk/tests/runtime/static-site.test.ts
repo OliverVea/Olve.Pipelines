@@ -19,7 +19,6 @@ import {
   pipeline,
   secret,
   Site,
-  siteIngress,
   step,
   steps,
   z,
@@ -67,11 +66,11 @@ const ci = (o: Partial<{ kind: 'pull' | 'queue' | 'close'; pull: number }> = {})
   pull: o.pull ?? 12,
 });
 
-const site = (o: { wasm?: boolean; spa?: boolean; dir?: string } = {}) =>
+const site = (o: { wasm?: boolean } = {}) =>
   steps.staticSite({ name: 'web', repository: 'registry.example.com/web', ...o });
 
 describe('steps.staticSite: the Caddyfile', () => {
-  const caddyfile = (tryFiles: string, scriptSrc: string) => `{
+  const caddyfile = (scriptSrc: string) => `{
 	admin off
 	persist_config off
 	auto_https off
@@ -84,7 +83,7 @@ describe('steps.staticSite: the Caddyfile', () => {
 
 :8080 {
 	root * /srv
-${tryFiles}	file_server {
+	file_server {
 		precompressed br gzip
 	}
 	header {
@@ -97,14 +96,11 @@ ${tryFiles}	file_server {
 	}
 }
 `;
-  const spaLine = '\ttry_files {path} {path}/ /index.html\n';
   test.each([
-    [false, false, '', "'self'"],
-    [true, false, '', "'self' 'wasm-unsafe-eval'"],
-    [false, true, spaLine, "'self'"],
-    [true, true, spaLine, "'self' 'wasm-unsafe-eval'"],
-  ])('wasm %p, spa %p', (wasm, spa, tryFiles, scriptSrc) => {
-    expect(siteCaddyfile({ wasm, spa })).toBe(caddyfile(tryFiles, scriptSrc));
+    [false, "'self'"],
+    [true, "'self' 'wasm-unsafe-eval'"],
+  ])('wasm %p', (wasm, scriptSrc) => {
+    expect(siteCaddyfile({ wasm })).toBe(caddyfile(scriptSrc));
   });
 });
 
@@ -152,7 +148,7 @@ describe('steps.staticSite: the image', () => {
     expect(recordConfigRefs(s.image.settings)).toEqual({
       repository: 'registry.example.com/web',
       push: true,
-      site: { wasm: true, spa: false },
+      site: { wasm: true },
     });
     const k = fakeKaniko({
       'index.html': '<h1>hi</h1>',
@@ -169,7 +165,7 @@ describe('steps.staticSite: the image', () => {
     const context = k.calls[1]![2]!.replace(/\/\.$/, '');
     expect(relative(join(r.dir, 'tmp'), context)).toMatch(/^site-[^/]+$/);
     expect(listing(context)).toEqual({
-      Caddyfile: siteCaddyfile({ wasm: true, spa: false }),
+      Caddyfile: siteCaddyfile({ wasm: true }),
       Dockerfile: siteDockerfile(),
       'wwwroot/_framework/app.wasm': 'wasm',
       'wwwroot/index.html': '<h1>hi</h1>',
@@ -211,40 +207,12 @@ ENTRYPOINT ["/caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "c
     expect(CADDY_IMAGE).toMatch(/^caddy:[0-9.]+@sha256:[0-9a-f]{64}$/);
   });
 
-  test('dir: the site is a subdirectory of the root (a source tree)', async () => {
-    const k = fakeKaniko({ 'site/index.html': 'page', 'README.md': 'not served' });
-    const r = await testHandler(
-      site({ dir: './site/' }).image,
-      { site: { root } },
-      { ctx: k.ctx },
-    );
-    expect(r.status).toBe('succeeded');
-    expect(listing(k.calls[1]![2]!.replace(/\/\.$/, ''))).toMatchObject({
-      'wwwroot/index.html': 'page',
-    });
-    expect(Object.keys(listing(k.calls[1]![2]!.replace(/\/\.$/, '')))).not.toContain(
-      'wwwroot/README.md',
-    );
-  });
-
   test.each([
     [
       'no index.html',
       {},
       { 'app.js': '' },
       "step 'web-image' failed: the site has no index.html",
-    ],
-    [
-      'no index.html in dir',
-      { dir: 'site' },
-      { 'site/app.js': '' },
-      "step 'web-image' failed: the site has no index.html (in 'site')",
-    ],
-    [
-      'a missing dir',
-      { dir: 'public' },
-      { 'index.html': '' },
-      "step 'web-image' failed: 'public' is not a directory of the site root",
     ],
   ])('%s fails the step before kaniko', async (_, o, layout, message) => {
     const k = fakeKaniko(layout);
@@ -289,68 +257,45 @@ describe('steps.staticSite: deploys', () => {
     set: {},
   } as const;
 
-  test.each([
-    ['without an ingress', undefined, undefined],
-    [
-      'with an ingress',
-      {
-        host: 'web.example.com',
-        tlsSecret: 'web-tls',
-        annotations: { 'example.com/a': 'b' },
+  test('ssh target: the bundled chart is copied and upgraded with the image by digest', async () => {
+    const deploy = site().deploy({
+      name: 'deploy-web',
+      target,
+      sshKey: KEY,
+      healthPath: '/',
+    });
+    expect(deploy).toMatchObject({ kind: 'helmDeployOverSsh', secrets: [KEY] });
+    expect(Object.keys(deploy.input)).toEqual(['image']);
+    const f = fakes();
+    const r = await testHandler(
+      deploy,
+      { image },
+      { ctx: f.ctx, secrets: { SSH_PRIVATE_KEY: 'k' } },
+    );
+    expect(r).toMatchObject({
+      status: 'succeeded',
+      output: {
+        release: 'web',
+        namespace: 'apps',
+        image: `${image.repository}:${image.tag}@${DIGEST}`,
       },
-      ' -f olve-values-0.json',
-    ],
-  ])(
-    'ssh target %s: the bundled chart is copied and upgraded with the image by digest',
-    async (_, ingress, valuesFlag) => {
-      const deploy = site().deploy({
-        name: 'deploy-web',
-        target,
-        sshKey: KEY,
-        ingress,
-        healthPath: '/',
-      });
-      expect(deploy).toMatchObject({ kind: 'helmDeployOverSsh', secrets: [KEY] });
-      expect(Object.keys(deploy.input)).toEqual(['image']);
-      const f = fakes();
-      const r = await testHandler(
-        deploy,
-        { image },
-        { ctx: f.ctx, secrets: { SSH_PRIVATE_KEY: 'k' } },
-      );
-      expect(r).toMatchObject({
-        status: 'succeeded',
-        output: {
-          release: 'web',
-          namespace: 'apps',
-          image: `${image.repository}:${image.tag}@${DIGEST}`,
-        },
-      });
-      const files = readdirSync(f.chart(), { recursive: true, encoding: 'utf8' })
-        .filter((p) => statSync(join(f.chart(), p)).isFile())
-        .sort();
-      expect(files).toEqual(
-        [...Object.keys(SITE_CHART), ...(ingress ? ['olve-values-0.json'] : [])].sort(),
-      );
-      if (ingress)
-        expect(
-          JSON.parse(readFileSync(join(f.chart(), 'olve-values-0.json'), 'utf8')),
-        ).toEqual({
-          ingress,
-        });
-      const chart = '/tmp/web-helm-apps';
-      expect(remote(f.calls)).toEqual([
-        `sudo nerdctl --address /run/k3s/containerd/containerd.sock --namespace k8s.io pull -q ${image.repository}@${DIGEST}`,
-        `rm -rf ${chart}`,
-        `${helmClearPendingUpgradeCommand('web', 'apps')} && ` +
-          `cd ${chart} && helm upgrade --install web . -n apps${valuesFlag ?? ''} ` +
-          `--set image.repository=${image.repository} --set image.tag=${image.tag} --set image.pullPolicy=IfNotPresent ` +
-          `--set-string image.digest=${DIGEST} && cd / && rm -rf ${chart}`,
-        'kubectl -n apps rollout status deploy/web --timeout=120s',
-      ]);
-      expect(f.calls.at(-1)).toBe('GET http://web.apps.svc.cluster.local/');
-    },
-  );
+    });
+    const files = readdirSync(f.chart(), { recursive: true, encoding: 'utf8' })
+      .filter((p) => statSync(join(f.chart(), p)).isFile())
+      .sort();
+    expect(files).toEqual(Object.keys(SITE_CHART).sort());
+    const chart = '/tmp/web-helm-apps';
+    expect(remote(f.calls)).toEqual([
+      `sudo nerdctl --address /run/k3s/containerd/containerd.sock --namespace k8s.io pull -q ${image.repository}@${DIGEST}`,
+      `rm -rf ${chart}`,
+      `${helmClearPendingUpgradeCommand('web', 'apps')} && ` +
+        `cd ${chart} && helm upgrade --install web . -n apps ` +
+        `--set image.repository=${image.repository} --set image.tag=${image.tag} --set image.pullPolicy=IfNotPresent ` +
+        `--set-string image.digest=${DIGEST} && cd / && rm -rf ${chart}`,
+      'kubectl -n apps rollout status deploy/web --timeout=120s',
+    ]);
+    expect(f.calls.at(-1)).toBe('GET http://web.apps.svc.cluster.local/');
+  });
 
   test('inCluster target: helm --wait in the step pod, from the bundled chart', async () => {
     const deploy = site().deploy({
@@ -420,7 +365,7 @@ describe('steps.staticSite: deploys', () => {
       'web',
       'Where the site is deployed.',
       z.object({
-        beta: helmTarget({ release: 'web' }, { ingress: siteIngress().optional() }),
+        beta: helmTarget({ release: 'web' }),
       }),
     );
     const s = site();
@@ -440,7 +385,6 @@ describe('steps.staticSite: deploys', () => {
       name: 'deploy-web-beta',
       target: WEB.beta as never,
       sshKey: KEY,
-      ingress: WEB.beta.ingress as never,
     });
     const r = await testHandler(
       ssh,
@@ -670,16 +614,6 @@ describe('steps.staticSite: previews', () => {
 describe('steps.staticSite: definitions', () => {
   test.each<[string, () => unknown, string]>([
     [
-      'a dir outside the root',
-      () => site({ dir: '../x' }),
-      "staticSite 'web': dir '../x' must be a relative path inside the site root",
-    ],
-    [
-      'an absolute dir',
-      () => site({ dir: '/srv' }),
-      "staticSite 'web': dir '/srv' must be a relative path inside the site root",
-    ],
-    [
       'a push without a registry host',
       () => steps.staticSite({ name: 'web', repository: 'web' }),
       "imageBuild 'web-image': push needs a repository with a registry host, got 'web'",
@@ -727,7 +661,7 @@ describe('steps.staticSite in the manifest', () => {
       'Where pull requests are previewed.',
       z.object({ namespace: z.string(), domain: z.string() }),
     );
-    const s = site({ spa: true });
+    const s = site();
     const { deploy, remove } = s.preview({
       kubeconfig: KUBECONFIG,
       namespace: PREVIEW.namespace,
@@ -737,7 +671,7 @@ describe('steps.staticSite in the manifest', () => {
       'web',
       'Where the site is deployed.',
       z.object({
-        beta: helmTarget({ release: 'web' }, { ingress: siteIngress().optional() }),
+        beta: helmTarget({ release: 'web' }),
       }),
     );
     const cd = pipeline({
@@ -748,18 +682,9 @@ describe('steps.staticSite in the manifest', () => {
       .stage(s.image)
       .select(WEB.beta, {
         ssh: (q, beta) =>
-          q.stage(
-            s.deploy({
-              name: 'deploy-web-beta',
-              target: beta,
-              sshKey: KEY,
-              ingress: beta.ingress,
-            }),
-          ),
+          q.stage(s.deploy({ name: 'deploy-web-beta', target: beta, sshKey: KEY })),
         inCluster: (q, beta) =>
-          q.stage(
-            s.deploy({ name: 'deploy-web-beta', target: beta, ingress: beta.ingress }),
-          ),
+          q.stage(s.deploy({ name: 'deploy-web-beta', target: beta })),
       });
     const c = checks({ secrets: [KUBECONFIG] })
       .stage(buildWeb)
@@ -775,22 +700,10 @@ describe('steps.staticSite in the manifest', () => {
     ]);
     const deployOf = (kind: string) => m.stages[2].cases[kind][0].steps[0];
     expect(
-      ['ssh', 'inCluster'].map((k) => [
-        deployOf(k).kind,
-        deployOf(k).input,
-        deployOf(k).config.inlineValues,
-      ]),
+      ['ssh', 'inCluster'].map((k) => [deployOf(k).kind, deployOf(k).input]),
     ).toEqual([
-      [
-        'helmDeployOverSsh',
-        { image: { ref: 'web-image' } },
-        [{ ingress: { $config: 'web.beta.ingress', $case: 'web.beta.kind=ssh' } }],
-      ],
-      [
-        'helmDeployInCluster',
-        { image: { ref: 'web-image' } },
-        [{ ingress: { $config: 'web.beta.ingress', $case: 'web.beta.kind=inCluster' } }],
-      ],
+      ['helmDeployOverSsh', { image: { ref: 'web-image' } }],
+      ['helmDeployInCluster', { image: { ref: 'web-image' } }],
     ]);
     expect(named(m.ci.stages[1].stages.flatMap((st: any) => st.steps))).toEqual([
       ['web-image', { site: { ref: 'build-web' } }],
@@ -817,10 +730,7 @@ describe('steps.staticSite: Cloudflare Pages', () => {
     'Where the site is published.',
     z.object({ accountId: z.string(), project: z.string(), link: z.string().optional() }),
   );
-  const pagesStep = ({
-    branch,
-    ...o
-  }: { wasm?: boolean; spa?: boolean; branch?: string } = {}) =>
+  const pagesStep = ({ branch, ...o }: { wasm?: boolean; branch?: string } = {}) =>
     site(o).pages({
       name: 'publish-web',
       accountId: PAGES.accountId,
@@ -870,7 +780,7 @@ describe('steps.staticSite: Cloudflare Pages', () => {
   };
   const run = (
     f: ReturnType<typeof fakes>,
-    o: { wasm?: boolean; spa?: boolean; branch?: string } = {},
+    o: { wasm?: boolean; branch?: string } = {},
     pages: Record<string, string> = { accountId: 'acct-1', project: 'web' },
   ) =>
     testHandler(
@@ -886,7 +796,7 @@ describe('steps.staticSite: Cloudflare Pages', () => {
 
   test('the headers are the same on Caddy and on Pages', () => {
     for (const wasm of [false, true]) {
-      const caddy = siteCaddyfile({ wasm, spa: false });
+      const caddy = siteCaddyfile({ wasm });
       const pages = pagesHeaders({ wasm });
       for (const [name, value] of siteHeaders({ wasm })) {
         expect(caddy).toContain(`${name} ${value.includes(' ') ? `"${value}"` : value}`);
@@ -911,7 +821,7 @@ describe('steps.staticSite: Cloudflare Pages', () => {
       project: { $config: 'pages.project' },
       apiToken: 'CLOUDFLARE_API_TOKEN',
       link: { $config: 'pages.link' },
-      site: { wasm: true, spa: false },
+      site: { wasm: true },
     });
     const f = fakes(
       {
@@ -1000,12 +910,12 @@ describe('steps.staticSite: Cloudflare Pages', () => {
     expect(() => s.image).toThrow("staticSite 'web': image needs repository");
   });
 
-  test('a missing project is created with main as production; a single-page app gets no 404 page', async () => {
+  test('a missing project is created with main as production', async () => {
     const f = fakes({ 'index.html': 'page' }, [
       { status: 404, body: { success: false } },
       project,
     ]);
-    const r = await run(f, { spa: true });
+    const r = await run(f);
     expect(r).toMatchObject({
       status: 'succeeded',
       links: [{ url: 'https://web-3x7.pages.dev' }],
@@ -1014,7 +924,6 @@ describe('steps.staticSite: Cloudflare Pages', () => {
       `GET ${API}/web`,
       `POST ${API} {"name":"web","production_branch":"main"}`,
     ]);
-    expect(Object.keys(f.uploaded())).toEqual(['_headers', 'index.html']);
   });
 
   test.each([

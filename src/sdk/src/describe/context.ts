@@ -8,9 +8,7 @@ import { secretRefsOf } from './config-schema.ts';
 import type { ManifestT, ModelSchemasT } from './manifest-schema.ts';
 import { schemaViews, type JsonSchema } from './schemas.ts';
 
-/** Root name used in failure-handler mappings (the service supplies FailureContext under it). */
-export const FAILURE_ROOT = 'failure';
-const RESERVED = new Set([...RESERVED_STEP_NAMES, FAILURE_ROOT]);
+const RESERVED = new Set(RESERVED_STEP_NAMES);
 
 /** What a step can read at a point of the pipeline: its output model, whether it may have been skipped, and whether it is a matrix step. */
 export interface Avail {

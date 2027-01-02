@@ -24,7 +24,7 @@ export interface ComposeTargetValue {
 }
 
 /** What the deployer answers to `POST /v1/deploy`. */
-export interface ComposeDeployResult {
+interface ComposeDeployResult {
   status: 'deployed' | 'rolled-back' | 'failed';
   service: string;
   image: string;

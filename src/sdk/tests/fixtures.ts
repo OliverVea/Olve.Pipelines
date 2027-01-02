@@ -2,7 +2,6 @@
 import { implement, pipeline, step, Source, secret, z } from '@olivervea/pipelines';
 import * as M from '../examples/self-deploy/models';
 export * from '../examples/self-deploy/secrets';
-export * from '../examples/self-deploy/steps/aoe-triage';
 export * from '../examples/self-deploy/steps/build';
 export * from '../examples/self-deploy/steps/checkout';
 export * from '../examples/self-deploy/steps/deploy-beta';

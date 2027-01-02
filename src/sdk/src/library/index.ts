@@ -12,7 +12,6 @@ export {
   BuiltImage,
   PushedImage,
   HelmRelease,
-  FailureContext,
   Snapshot,
   MirroredCommit,
   PagesDeployment,
@@ -27,11 +26,7 @@ export type {
   RegistryAuthConfig,
 } from './image-build.ts';
 export type { HelmDeployOverSshDef } from './helm-deploy-ssh.ts';
-export {
-  type ComposeDeployDef,
-  type ComposeTargetValue,
-  type ComposeDeployResult,
-} from './compose-deploy.ts';
+export { type ComposeDeployDef, type ComposeTargetValue } from './compose-deploy.ts';
 export {
   helmTarget,
   deployTarget,
@@ -47,8 +42,6 @@ export { sshSession, type HostKey, type SshSession } from './ssh.ts';
 export { serviceUrl, checkSpa } from './checks.ts';
 export { httpHealthCheck, type HttpHealthCheckOptions } from './http-health.ts';
 export {
-  siteIngress,
-  type SiteIngress,
   type StaticSite,
   type StaticSiteDef,
   type SitePreview,

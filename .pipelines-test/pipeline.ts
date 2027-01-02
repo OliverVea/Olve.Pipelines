@@ -9,7 +9,7 @@
 //                            └─ when(target = prod): deploy-prod
 //                               └─ when(smoke, mode = normal): smoke
 //   select(notify.channel): none | log: notify-log | webhook: notify-webhook
-//   onFailure: log-failure (mode = fail makes echo throw)
+//   mode = fail makes echo throw, failing the run
 // Four images (alpine, debian, busybox) exercise the bundled loader; hello → count passes a file ref.
 // target=prod runs are for the rollback race tests: deploy-prod is slow (60 s, 20 s to stop when cancelled) and
 // smoke times out on purpose. The deployer's beta-test runs target=beta, which reaches neither.
@@ -23,7 +23,6 @@ import { deployProd } from "./steps/deploy-prod";
 import { echo } from "./steps/echo";
 import { hello } from "./steps/hello";
 import { last } from "./steps/last";
-import { logFailure } from "./steps/log-failure";
 import { notifyLog } from "./steps/notify-log";
 import { notifyWebhook } from "./steps/notify-webhook";
 import { polled } from "./steps/polled";
@@ -50,5 +49,4 @@ export default pipeline({
     none: p => p,
     log: p => p.stage({ systemName: "notify" }, [notifyLog, from => ({ request: from.input })]),
     webhook: p => p.stage({ systemName: "notify" }, [notifyWebhook, from => ({ request: from.input })]),
-  })
-  .onFailure(logFailure);
+  });

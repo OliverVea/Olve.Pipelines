@@ -54,7 +54,7 @@ function origin(d: Run): string {
 export function note(r: RunSummary): string {
   const notes: string[] = [];
   if (r.heldAt) notes.push(`held at ${r.heldAt}`);
-  if (r.pausedAt && r.status === 'Running') notes.push('paused');
+  if (r.pausedAt) notes.push('paused');
   if (r.supersededByNumber) notes.push(`superseded by #${r.supersededByNumber}`);
   if (r.rerunOfNumber) notes.push(`rerun of #${r.rerunOfNumber}`);
   return notes.join('; ');

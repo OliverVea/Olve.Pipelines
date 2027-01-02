@@ -46,7 +46,7 @@ public class RunViewService(
         run.ConfigSnapshot,
         run.Trigger.Origin?.PushSha,
         run.Rollback,
-        run.Status is RunStatus.Running ? run.Pause?.At : null);
+        run.Pause?.At);
 
     public Result<RunDetail> Get(Id<Pipeline> pipelineId, int number)
     {

@@ -429,7 +429,7 @@ public class RollbackTests
         await Assert.That((beta.Current, beta.Attempted, beta.Target)).IsEqualTo((c.Number, (int?)null, (int?)b.Number));
     }
 
-    // Catches: the picker listing several builds of one commit (owner decided 2026-12-16: one per commit, the newest).
+    // Catches: the candidate list listing several builds of one commit (owner decided 2026-12-16: one per commit, the newest).
     [Test]
     public async Task Candidates_AreOnePerCommit_TheNewest()
     {

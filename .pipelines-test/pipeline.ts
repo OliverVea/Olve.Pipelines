@@ -11,6 +11,8 @@
 //   select(notify.channel): none | log: notify-log | webhook: notify-webhook
 //   onFailure: log-failure (mode = fail makes echo throw)
 // Four images (alpine, debian, busybox) exercise the bundled loader; hello → count passes a file ref.
+// target=prod runs are for the rollback race tests: deploy-prod is slow (60 s, 20 s to stop when cancelled) and
+// smoke times out on purpose. The deployer's beta-test runs target=beta, which reaches neither.
 import { pipeline } from "@olivervea/pipelines";
 import * as M from "./models";
 import { NOTIFY } from "./shared";

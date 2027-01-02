@@ -32,7 +32,7 @@ import {
   resolveStep,
 } from '../address';
 import { call, downloadStepFile, streamError } from '../api';
-import { CliError, describe } from '../errors';
+import { CliError, UsageError, describe } from '../errors';
 import {
   duration,
   indented,
@@ -539,6 +539,8 @@ export const ciCommands: Command[] = [
     options: { follow: { help: 'Stream the log until the attempt finishes' } },
     async run(ctx) {
       const addr = await resolveStep(ctx.api, ctx.args.operand(0)!, false, 'ci');
+      if (ctx.json && ctx.args.flag('follow'))
+        throw new UsageError('--json does not apply to --follow.');
       if (ctx.args.flag('follow')) return followLog(ctx, addr);
       const log = await call(
         ciRunStepsLogs({
@@ -551,8 +553,10 @@ export const ciCommands: Command[] = [
           query: { attempt: addr.address.attempt },
         }),
       );
-      const text = withoutEnvelope(log.text);
-      ctx.out.write(text.length === 0 || text.endsWith('\n') ? text : text + '\n');
+      ctx.out.emit(log, () => {
+        const text = withoutEnvelope(log.text);
+        ctx.out.write(text.length === 0 || text.endsWith('\n') ? text : text + '\n');
+      });
     },
   },
   {

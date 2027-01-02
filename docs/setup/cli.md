@@ -191,7 +191,9 @@ It re-checks on the pipeline's live events, and every minute in case the stream 
 out the server restarting or answering a 5xx. It exits 0 on success and 1 on failure, 3 when a step
 waits for a person's input (answer it with `pl input answer`, or decline it), 4 when the run is held
 at a blocked step (a person has to unblock it; wait again afterwards) and 124 when `--timeout`
-(`90s`, `30m`, `2h`) passes. Without `--timeout` it waits as long as it takes.
+(`90s`, `30m`, `2h`) passes. Without `--timeout` it waits as long as it takes. With `--json` it
+prints what it ended on instead of the line: the run (also for a step), the CI run, the queue
+entry or the binding status; `pl wait rollback` prints its line either way.
 
 - **A run** (`pl wait run <pipeline>#<run>`): `Succeeded` exits 0, `Failed` or `Cancelled` 1.
   `--until started` returns once the run exists, `--until held` once it is held at a blocked step

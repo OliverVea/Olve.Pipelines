@@ -101,6 +101,13 @@ describe('step', () => {
     const result = await pl(['step', 'logs', 'alpha#15/build'], { fetch });
     expect(result.code).toBe(0);
     expect(result.stdout).toBe('boom\n');
+    const json = await pl(['step', 'logs', 'alpha#15/build', '--json'], { fetch });
+    expect(JSON.parse(json.stdout)).toMatchObject({ attempt: 2, status: 'failed' });
+    const follow = await pl(['step', 'logs', 'alpha#15/build', '--json', '-f'], {
+      fetch,
+    });
+    expect(follow.code).toBe(2);
+    expect(follow.stderr).toContain('--json does not apply to --follow.');
   });
 
   test.each([

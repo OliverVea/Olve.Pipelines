@@ -4,9 +4,9 @@ import type { CommandContext } from './registry';
 
 export type WaitCheck =
   | { kind: 'pending'; progress: string }
-  | { kind: 'done'; output: string; success: boolean }
-  | { kind: 'needsInput'; output: string }
-  | { kind: 'held'; output: string };
+  | { kind: 'done'; output: string; success: boolean; value?: unknown }
+  | { kind: 'needsInput'; output: string; value?: unknown }
+  | { kind: 'held'; output: string; value?: unknown };
 
 export const pending = (progress: string): WaitCheck => ({ kind: 'pending', progress });
 export const done = (output: string, success: boolean): WaitCheck => ({
@@ -16,6 +16,10 @@ export const done = (output: string, success: boolean): WaitCheck => ({
 });
 export const needsInput = (output: string): WaitCheck => ({ kind: 'needsInput', output });
 export const held = (output: string): WaitCheck => ({ kind: 'held', output });
+
+/** The object `--json` prints for an outcome (the run, the step, the entry) in place of its line. */
+export const withValue = (state: WaitCheck, value: unknown): WaitCheck =>
+  state.kind === 'pending' ? state : { ...state, value };
 
 /** Tunables, exported so tests can shorten the pauses. */
 export const waitSettings = {
@@ -48,7 +52,8 @@ const clock = () => {
 /**
  * Runs `check` until it is done: again on each of the pipeline's `wakeOn` events (and `resync`),
  * every {@link waitSettings.fallbackMs} regardless, and after a backoff when it failed with a
- * retryable problem. Progress goes to stderr when it changes; the outcome's line to stdout, with
+ * retryable problem. Progress goes to stderr when it changes; the outcome's line to stdout (with
+ * `--json` its value, when it has one), with
  * the exit code on the context (1 for a failed outcome, 3 when a person must answer, 4 when the
  * run is held, 124 on `--timeout`). Ctrl+C ends it with a cancelled error.
  */
@@ -96,17 +101,20 @@ export async function waitFor(
         waitMs = waitSettings.backoffMs(++failures);
         state = pending(`server unavailable (${error.problems[0]}); retrying`);
       }
+      if (state.kind !== 'pending') {
+        const outcome = state;
+        if (ctx.out.json && outcome.value !== undefined)
+          ctx.out.emit(outcome.value, () => {});
+        else ctx.out.line(outcome.output);
+      }
       switch (state.kind) {
         case 'done':
-          ctx.out.line(state.output);
           if (!state.success) ctx.exitCode = ExitCode.Failure;
           return;
         case 'needsInput':
-          ctx.out.line(state.output);
           ctx.exitCode = ExitCode.NeedsInput;
           return;
         case 'held':
-          ctx.out.line(state.output);
           ctx.exitCode = ExitCode.Held;
           return;
         case 'pending':

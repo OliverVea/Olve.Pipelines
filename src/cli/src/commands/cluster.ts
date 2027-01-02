@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { CliError } from '../errors';
+import { CliError, UsageError } from '../errors';
 import { diagnostic, succeeded, type ProcessResult } from '../process';
 import type { Command, CommandContext } from '../registry';
 
@@ -190,6 +190,11 @@ async function rollout(
   ]);
 }
 
+function rejectJson(ctx: CommandContext, command: string): void {
+  if (ctx.json)
+    throw new UsageError(`pl ${command} prints progress only and has no --json output.`);
+}
+
 export const clusterCommands: Command[] = [
   {
     noun: 'bootstrap',
@@ -229,6 +234,7 @@ export const clusterCommands: Command[] = [
       'allow-prod': { help: `Allow the prod namespace '${PROD_NAMESPACE}'` },
     },
     async run(ctx) {
+      rejectJson(ctx, 'bootstrap');
       const ns = targetNamespace(ctx, 'bootstrap into');
       const release = ctx.args.optionOr('release', DEFAULT_RELEASE);
       const bucket = ctx.args.optionOr('bucket', DEFAULT_BUCKET);
@@ -296,6 +302,7 @@ export const clusterCommands: Command[] = [
       'allow-prod': { help: `Allow the prod namespace '${PROD_NAMESPACE}'` },
     },
     async run(ctx) {
+      rejectJson(ctx, 'teardown');
       const ns = targetNamespace(ctx, 'tear down');
       const release = ctx.args.optionOr('release', DEFAULT_RELEASE);
       const purge = ctx.args.flag('purge-data');

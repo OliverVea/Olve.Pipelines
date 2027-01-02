@@ -16,7 +16,7 @@ import {
 } from '@olve/api';
 import { formatAddress, parseStepRef, resolvePipeline, resolveStep } from '../address';
 import { call, downloadStepFile } from '../api';
-import { CliError, describe } from '../errors';
+import { CliError, UsageError, describe } from '../errors';
 import { duration, indented, time, withoutEnvelope } from '../format';
 import { table } from '../output';
 import { pagingOptions, pageFooter, readEvery, readPaged } from '../paging';
@@ -200,6 +200,8 @@ export const stepCommands: Command[] = [
         number: addr.address.run,
         step: addr.address.step,
       };
+      if (ctx.json && ctx.args.flag('follow'))
+        throw new UsageError('--json does not apply to --follow.');
       if (!ctx.args.flag('follow')) {
         const log = await call(
           runStepsLogs({
@@ -208,8 +210,10 @@ export const stepCommands: Command[] = [
             query: { attempt: addr.address.attempt },
           }),
         );
-        const text = withoutEnvelope(log.text);
-        ctx.out.write(text.length === 0 || text.endsWith('\n') ? text : text + '\n');
+        ctx.out.emit(log, () => {
+          const text = withoutEnvelope(log.text);
+          ctx.out.write(text.length === 0 || text.endsWith('\n') ? text : text + '\n');
+        });
         return;
       }
       const seconds = Number(ctx.args.optionOr('interval', '2'));

@@ -95,10 +95,7 @@ export function parseList(values: readonly string[]): string[] | undefined {
   return list.length ? list : undefined;
 }
 
-const fieldPairs = (ctx: CommandContext) => [
-  ...ctx.args.options('field'),
-  ...ctx.args.options('input'),
-];
+const fieldPairs = (ctx: CommandContext) => [...ctx.args.options('field')];
 
 type Schema = Record<string, Json>;
 
@@ -229,7 +226,6 @@ const fieldOption: Option = {
   help: 'Set one pipeline-input field, typed by the input model',
   repeatable: true,
 };
-const inputOption: Option = { value: 'k=v', help: 'Same as --field', repeatable: true };
 const configFromOption: Option = {
   value: 'pipeline',
   help: "Use that pipeline's effective config",
@@ -462,7 +458,6 @@ export const devCommands: Command[] = [
       dir: dirOption,
       from: fromOption,
       field: fieldOption,
-      input: inputOption,
       'input-file': { value: 'file', help: 'Use this file as input.json, verbatim' },
       cell: {
         value: 'axis=value,...',
@@ -518,7 +513,6 @@ export const devCommands: Command[] = [
       dir: dirOption,
       from: fromOption,
       field: fieldOption,
-      input: inputOption,
       config: {
         value: 'file.json',
         help: 'The config every step gets; it picks each select case',

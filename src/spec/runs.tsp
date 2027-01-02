@@ -62,6 +62,15 @@ model RunSummary {
    * A run that fails, is cancelled or succeeds keeps its pause (a rerun resumes it still paused) until it is unpaused or superseded.
    */
   pausedAt?: utcDateTime | null;
+
+  /** Who paused the run; null when it isn't paused or no user was recorded. */
+  pausedBy?: string | null;
+
+  /** The index (`RunStage.index`) of the stage the run paused in; the run starts no stage after it. Null when it isn't paused. */
+  pausedStage?: int32 | null;
+
+  /** The rollback run that paused this run; null when it isn't paused or a person paused it. */
+  pausedByRollback?: int32 | null;
 }
 
 /**

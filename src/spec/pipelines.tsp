@@ -82,6 +82,9 @@ model PipelineHealth {
   /** Running runs held at a blocked step. */
   heldRuns: RunSummary[];
 
+  /** Running runs that are paused, newest first. */
+  pausedRuns: RunSummary[];
+
   /** A version waiting for its config or secrets (or the active one, held), with the reasons; null when none waits. */
   pending?: PendingVersionInfo | null;
 

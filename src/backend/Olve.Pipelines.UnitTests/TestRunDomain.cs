@@ -37,7 +37,6 @@ internal sealed class TestRunDomain
         BlockedSteps = new AttachmentStore<Pipeline, PipelineBlockedSteps>(Pipelines);
         PendingStarts = new AttachmentStore<Pipeline, PendingRunStart>(Pipelines);
         EntityVersions = new AttachmentStore<Pipeline, EntityVersionMap>(Pipelines);
-        PollTriggers = new AttachmentStore<Pipeline, PollTriggerStates>(Pipelines);
         ConfigSnapshotStore = new EntityStore<ConfigSnapshot>([]);
         PendingVersions = new AttachmentStore<Pipeline, PendingVersion>(Pipelines);
         SecretExpiries = new AttachmentStore<Pipeline, PipelineSecretExpiries>(Pipelines);
@@ -74,7 +73,6 @@ internal sealed class TestRunDomain
     public AttachmentStore<Pipeline, PipelineBlockedSteps> BlockedSteps { get; }
     public AttachmentStore<Pipeline, PendingRunStart> PendingStarts { get; }
     public AttachmentStore<Pipeline, EntityVersionMap> EntityVersions { get; }
-    public AttachmentStore<Pipeline, PollTriggerStates> PollTriggers { get; }
     public RunSchedulingLock SchedulingLock { get; } = new();
     public RunPlanCache Plans { get; }
     public EntityStore<Olve.Pipelines.Pipelines.Ci.CiBuild> CiBuilds { get; }

@@ -230,8 +230,6 @@ public class ChangeBroadcasterTests
         pending.Remove(pipeline.Id);
         var queued = provider.GetRequiredService<AttachmentStore<Pipeline, PendingRunStart>>();
         queued.Set(pipeline.Id, new PendingRunStart("{}", new RunTrigger(RunTriggerKind.Manual), DateTimeOffset.UtcNow));
-        provider.GetRequiredService<AttachmentStore<Pipeline, PollTriggerStates>>().Set(pipeline.Id,
-            new PollTriggerStates(new Dictionary<string, PollTriggerState> { ["poll"] = new("https://x", "v1", DateTimeOffset.UtcNow) }));
         provider.GetRequiredService<PipelineSecretEvents>().OnChanged.Invoke(pipeline.Id);
         await Assert.That(provider.GetRequiredService<PipelineVersionService>().Delete(version.Id)).Succeeded();
 
@@ -240,7 +238,6 @@ public class ChangeBroadcasterTests
         await Assert.That(items).Contains(i => i.StartsWith("pending ") && i.Contains($"\"version\":{version.Number}"));
         await Assert.That(items).Contains(i => i.StartsWith("pending ") && i.Contains("\"version\":null"));
         await Assert.That(items).Contains(i => i.StartsWith("queued ") && i.Contains("\"queued\":true"));
-        await Assert.That(items).Contains(i => i.StartsWith("poll "));
         await Assert.That(items).Contains(i => i.StartsWith("secrets "));
         await Assert.That(items).Contains(i => i.StartsWith("version ") && i.Contains("\"change\":\"deleted\""));
     }

@@ -23,7 +23,7 @@ public sealed record ManifestValidationReport(IReadOnlyList<ManifestIssue> Error
 public static partial class ManifestValidator
 {
     public static readonly IReadOnlySet<string> ReservedStepNames =
-        new HashSet<string>(StringComparer.Ordinal) { ManifestRoots.Input, ManifestRoots.Failure };
+        new HashSet<string>(StringComparer.Ordinal) { ManifestRoots.Input };
 
     [GeneratedRegex("^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")]
     private static partial Regex StepNameRegex();
@@ -46,11 +46,8 @@ public static partial class ManifestValidator
     [GeneratedRegex("^sha256:[0-9a-f]{64}$")]
     private static partial Regex HashRegex();
 
-    [GeneratedRegex(@"^(?:input|failure|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\.[^.]+)*$")]
+    [GeneratedRegex(@"^(?:input|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\.[^.]+)*$")]
     private static partial Regex RefRegex();
-
-    [GeneratedRegex(@"\$SECRET:([A-Za-z0-9_]+)")]
-    private static partial Regex SecretReferenceRegex();
 
     public static bool IsValidStepName(string name) => StepNameRegex().IsWholeMatch(name);
 
@@ -104,7 +101,6 @@ public static partial class ManifestValidator
             WalkStages(m.Stages, "stages", avail);
             CheckStageNames(m.Stages, "stages");
 
-            CheckFailureHandlers();
             CheckUnusedOutputs();
             CheckCi();
             CheckUnusedModels();
@@ -197,31 +193,7 @@ public static partial class ManifestValidator
                             $"webhook '{h.Name}' verifies with secret '{h.Verify.Secret}', which is not in the pipeline's secrets");
                     if (h.Verify is HmacSha256TriggerVerify { Header.Length: 0 })
                         Error(ManifestIssueCodes.InvalidValue, $"{path}.verify.header", $"webhook '{h.Name}': the signature header must not be empty");
-                    continue;
                 }
-                if (t is not PollTrigger p) continue;
-                if (!StepNameRegex().IsWholeMatch(p.Name))
-                    Error(ManifestIssueCodes.TriggerNameInvalid, $"{path}.name", $"poll trigger name '{p.Name}' must be lower-case kebab (1-63 chars)");
-                if (p.IntervalSeconds <= 0)
-                    Error(ManifestIssueCodes.TriggerIntervalInvalid, $"{path}.intervalSeconds", $"poll '{p.Name}': intervalSeconds must be a positive integer");
-                var declared = new HashSet<string>(StringComparer.Ordinal);
-                for (var j = 0; j < p.Secrets.Count; j++)
-                {
-                    var s = p.Secrets[j];
-                    declared.Add(s);
-                    if (!SecretNameRegex().IsWholeMatch(s))
-                        Error(ManifestIssueCodes.SecretNameInvalid, $"{path}.secrets[{j}]", $"secret name '{s}' must match {SecretNameRegex()}");
-                    if (!_secrets.Contains(s))
-                        Error(ManifestIssueCodes.PollSecretUndeclared, $"{path}.secrets[{j}]", $"poll '{p.Name}' uses secret '{s}', which is not in the pipeline's secrets");
-                }
-                foreach (var (header, value) in p.Headers)
-                    foreach (Match match in SecretReferenceRegex().Matches(value))
-                    {
-                        var secret = match.Groups[1].Value;
-                        if (!declared.Contains(secret))
-                            Error(ManifestIssueCodes.PollHeaderSecretUndeclared, $"{path}.headers.{header}",
-                                $"poll '{p.Name}': header '{header}' references secret '{secret}', which is not in the poll's secrets");
-                    }
             }
         }
 
@@ -284,7 +256,7 @@ public static partial class ManifestValidator
                             var step = ss.Steps[j];
                             var stepPath = $"{stagePath}.steps[{j}]";
                             RegisterStageStep(step, stepPath, cases);
-                            CheckStep(step, stepPath, avail, failureHandler: false, cases);
+                            CheckStep(step, stepPath, avail, cases);
                             if (!_scopeSteps.TryGetValue(step.Name, out var seen)) _scopeSteps[step.Name] = seen = [];
                             seen.Add((stepPath, step));
                         }
@@ -419,7 +391,7 @@ public static partial class ManifestValidator
             }
         }
 
-        private void CheckImage(StepDescriptor s, string path, bool failureHandler)
+        private void CheckImage(StepDescriptor s, string path)
         {
             var n = s.Name;
             if (s.Image is not null && string.IsNullOrWhiteSpace(s.Image)) Error(ManifestIssueCodes.StepImageEmpty, $"{path}.image", $"step '{n}': image must not be empty", n);
@@ -429,11 +401,6 @@ public static partial class ManifestValidator
                 return;
             }
             var at = $"{path}.imageFrom";
-            if (failureHandler)
-            {
-                Error(ManifestIssueCodes.StepImageFromHandler, at, $"failure handler '{n}': imageFrom is not allowed on a failure handler", n);
-                return;
-            }
             if (s.Image is not null) Error(ManifestIssueCodes.StepImageBoth, path, $"step '{n}': give image or imageFrom, not both", n);
             if (s.ExternalInputs.ContainsKey(key))
                 Error(ManifestIssueCodes.StepImageFromExternal, at, $"step '{n}': imageFrom '{key}' is an external input; the image must be known when the Job is created", n);
@@ -458,21 +425,18 @@ public static partial class ManifestValidator
         }
 
         // ── one step ──
-        private void CheckStep(StepDescriptor s, string path, IReadOnlyDictionary<string, Avail> avail, bool failureHandler, IReadOnlyList<CaseOf>? cases = null)
+        private void CheckStep(StepDescriptor s, string path, IReadOnlyDictionary<string, Avail> avail, IReadOnlyList<CaseOf>? cases = null)
         {
             var n = s.Name;
             if (string.IsNullOrWhiteSpace(s.Kind)) Error(ManifestIssueCodes.StepKindEmpty, $"{path}.kind", $"step '{n}': kind must not be empty", n);
-            CheckImage(s, path, failureHandler);
+            CheckImage(s, path);
             if (s.HandlerHash is null ? m.CodeHash is null : !HashRegex().IsWholeMatch(s.HandlerHash))
                 Error(ManifestIssueCodes.StepHashInvalid, $"{path}.handlerHash", s.HandlerHash is null ? $"step '{n}': no handlerHash, and the manifest has no codeHash" : $"step '{n}': handlerHash '{s.HandlerHash}' is not a sha256:<64 hex> hash", n);
             if (s.TimeoutSeconds is <= 0) Error(ManifestIssueCodes.StepTimeoutInvalid, $"{path}.timeoutSeconds", $"step '{n}': timeoutSeconds must be a positive integer", n);
             if (s.Retries is < 0) Error(ManifestIssueCodes.StepRetriesInvalid, $"{path}.retries", $"step '{n}': retries must be a non-negative integer", n);
             if (s.Matrix is { } matrix)
             {
-                if (failureHandler)
-                    Error(ManifestIssueCodes.MatrixInFailureHandler, $"{path}.matrix", $"failure handler '{n}': a failure handler can't be a matrix step", n);
-                else
-                    CheckMatrix(n, $"{path}.matrix", matrix);
+                CheckMatrix(n, $"{path}.matrix", matrix);
                 if (s.ExternalInputs.Count > 0)
                     Error(ManifestIssueCodes.MatrixInvalid, $"{path}.externalInputs", $"step '{n}': a matrix step can't wait for external inputs", n);
             }
@@ -526,8 +490,6 @@ public static partial class ManifestValidator
                     Error(ManifestIssueCodes.ExternalInputTitleEmpty, $"{xp}.title", $"{at}: title must not be empty", n);
                 if (external.From.Count == 0)
                     Error(ManifestIssueCodes.ExternalInputNoSource, $"{xp}.from", $"{at}: from must list at least one source", n);
-                if (failureHandler)
-                    Error(ManifestIssueCodes.ExternalInputInFailureHandler, xp, $"{at}: failure handlers run unattended and cannot wait for input", n);
                 if (external.From.GroupBy(f => f.Kind).Any(g => g.Count() > 1))
                     Error(ManifestIssueCodes.ExternalInputSource, $"{xp}.from", $"{at}: each source kind may be listed once", n);
                 if (external.From.Any(f => f is ExternalSource.Callback) && !key.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-'))
@@ -560,15 +522,6 @@ public static partial class ManifestValidator
                 if (!s.Input.TryGetValue(key, out var mapping)) continue;
                 var mp = $"{path}.input.{key}";
                 var at = $"step '{n}' input '{key}'";
-                if (failureHandler)
-                {
-                    var ok = type is ModelInputType { Model: ManifestRoots.FailureContextModel, Cells: false }
-                             && mapping is RefMapping { Ref: ManifestRoots.Failure };
-                    if (!ok)
-                        Error(ManifestIssueCodes.FailureHandlerInputInvalid, mp,
-                            $"{at}: a failure handler's inputs must all be {ManifestRoots.FailureContextModel} mapped from {{\"ref\": \"failure\"}}", n);
-                    continue;
-                }
                 switch (type)
                 {
                     case ModelInputType model:
@@ -632,12 +585,6 @@ public static partial class ManifestValidator
         private bool TryRoot(string at, string path, string step, RefMapping r, IReadOnlyDictionary<string, Avail> avail, bool optionalTarget, out Avail a, bool cells = false)
         {
             _consumedRoots.Add(r.Root);
-            if (r.Root == ManifestRoots.Failure)
-            {
-                Error(ManifestIssueCodes.RefFailureOutsideHandler, path, $"{at}: '{ManifestRoots.Failure}' is only available to failure handlers", step);
-                a = default;
-                return false;
-            }
             if (!avail.TryGetValue(r.Root, out a))
             {
                 var hint = optionalTarget ? " (optional() means maybe-skipped; there must still be an earlier producer)" : "";
@@ -820,7 +767,6 @@ public static partial class ManifestValidator
 
         private static bool IsRef(JsonElement schema) => schema.ValueKind == JsonValueKind.Object && schema.TryGetProperty("$ref", out _);
 
-        // ── failure handlers ──
         // ── config ──
         private void CheckConfig()
         {
@@ -891,39 +837,6 @@ public static partial class ManifestValidator
                 }
         }
 
-        private void CheckFailureHandlers()
-        {
-            var handlers = new Dictionary<string, (string Path, string Canonical)>(StringComparer.Ordinal);
-            for (var i = 0; i < m.FailureHandlers.Count; i++)
-            {
-                var fh = m.FailureHandlers[i];
-                var path = $"failureHandlers[{i}]";
-                var stepPath = $"{path}.step";
-                var name = fh.Step.Name;
-                var canonical = CanonicalJson.Serialize(ManifestWriter.ToElement(fh.Step));
-                if (handlers.TryGetValue(name, out var seen))
-                {
-                    // The same handler may be attached several times; it must be the same step.
-                    if (seen.Canonical != canonical)
-                        Error(ManifestIssueCodes.FailureHandlerConflict, $"{stepPath}.name",
-                            $"failure handler '{name}' differs from the one at {seen.Path} (one definition per step name)", name);
-                }
-                else
-                {
-                    handlers[name] = (stepPath, canonical);
-                    CheckStepName(name, stepPath);
-                    if (_stageSteps.TryGetValue(name, out var other))
-                        Error(ManifestIssueCodes.StepNameDuplicate, $"{stepPath}.name", $"duplicate step name '{name}' (also at {other})", name);
-                    CheckStep(fh.Step, stepPath, new Dictionary<string, Avail>(), failureHandler: true);
-                }
-                if (fh.Steps is null) continue;
-                for (var j = 0; j < fh.Steps.Count; j++)
-                    if (!_stageSteps.ContainsKey(fh.Steps[j]))
-                        Error(ManifestIssueCodes.FailureHandlerStepUnknown, $"{path}.steps[{j}]",
-                            $"failure handler '{name}': '{fh.Steps[j]}' is not a step of this pipeline", name);
-            }
-        }
-
         /// <summary>What a mapping reads that differs between pull requests of the same tree, or null.</summary>
         private string? ReadsPerPull(Mapping mapping) => mapping switch
         {
@@ -944,8 +857,6 @@ public static partial class ManifestValidator
 
             // Steps are found by name, so a step in both the pipeline and CI must be the same step (its input mappings aside).
             var pipelineSteps = _scopeSteps;
-            foreach (var fh in m.FailureHandlers)
-                if (!pipelineSteps.ContainsKey(fh.Step.Name)) pipelineSteps[fh.Step.Name] = [("failureHandlers", fh.Step)];
 
             _ci = true;
             _input = ci.Input;
@@ -988,7 +899,7 @@ public static partial class ManifestValidator
                 var step = stage.Steps[j];
                 var path = $"ci.onClose.steps[{j}]";
                 RegisterStageStep(step, path, []);
-                CheckStep(step, path, avail, failureHandler: false);
+                CheckStep(step, path, avail);
                 if (!_scopeSteps.TryGetValue(step.Name, out var seen)) _scopeSteps[step.Name] = seen = [];
                 seen.Add((path, step));
             }

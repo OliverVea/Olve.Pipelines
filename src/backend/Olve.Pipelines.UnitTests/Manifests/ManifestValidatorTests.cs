@@ -65,11 +65,11 @@ public class ManifestValidatorTests
         {
             Step(r, "deploy-beta")["secrets"] = new JsonArray("NOPE");
             Step(r, "checkout")["input"]!["sha"] = Ref("input.shaa");
-            r["triggers"]![1]!["intervalSeconds"] = 0;
+            r["triggers"]!.AsArray().Add(new JsonObject { ["kind"] = "push", ["name"] = "push" });
         }));
 
         await Assert.That(report.Errors.Select(e => e.Code))
-            .IsEquivalentTo([C.SecretUndeclared, C.RefPathUnknown, C.TriggerIntervalInvalid]);
+            .IsEquivalentTo([C.SecretUndeclared, C.RefPathUnknown, C.TriggerPushDuplicate]);
         await Assert.That(report.ToResult().TryPickProblems(out var problems)).IsTrue();
         await Assert.That(problems!.Count()).IsEqualTo(3);
     }
@@ -203,19 +203,6 @@ public class ManifestValidatorTests
         var errors = ManifestValidator.Validate(NodeMapped(source, Pair(new JsonObject { ["type"] = "number" }))).Errors;
 
         await Assert.That(errors.Count).IsEqualTo(2);
-    }
-
-    [Test]
-    public async Task SameFailureHandler_AttachedTwice_IsAccepted()
-    {
-        var report = ManifestValidator.Validate(Mutate(r =>
-        {
-            var copy = r["failureHandlers"]![0]!.DeepClone();
-            copy["steps"] = null;
-            r["failureHandlers"]!.AsArray().Add(copy);
-        }));
-
-        await Assert.That(report.Errors).IsEmpty();
     }
 
     [Test]

@@ -157,12 +157,8 @@ public static class ManifestVersioning
         return CanonicalJson.Hash(content);
     }
 
-    /// <summary>Stage steps in manifest order (depth-first through when blocks), then failure handler steps.</summary>
-    public static IEnumerable<StepDescriptor> AllSteps(Manifest manifest)
-    {
-        foreach (var s in StageSteps(manifest.Stages)) yield return s;
-        foreach (var fh in manifest.FailureHandlers) yield return fh.Step;
-    }
+    /// <summary>Stage steps in manifest order (depth-first through when blocks).</summary>
+    public static IEnumerable<StepDescriptor> AllSteps(Manifest manifest) => StageSteps(manifest.Stages);
 
     private static IEnumerable<StepDescriptor> StageSteps(IReadOnlyList<ManifestStage> stages)
     {

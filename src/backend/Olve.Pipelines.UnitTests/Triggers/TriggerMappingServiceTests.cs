@@ -39,8 +39,9 @@ public class TriggerMappingServiceTests
         return new Harness(service, k8s, storage, s);
     }
 
-    private static Task<Olve.Results.Result<RunStartOutcome?>> Map(Harness h, string trigger = "poll") =>
-        h.Service.MapAndStartAsync(h.S.Pipeline.Id, trigger, RunTriggerKind.Poll, """{"value":"v1"}""", CancellationToken.None);
+    private static Task<Olve.Results.Result<RunStartOutcome?>> Map(Harness h, string trigger = "push") =>
+        h.Service.MapAndStartAsync(h.S.Pipeline.Id, trigger, RunTriggerKind.Push,
+            """{"ref":"refs/heads/main","after":"v1","repository":{"full_name":"o/r"}}""", CancellationToken.None);
 
     // Catches: a disabled pipeline replaying its skipped triggers on enable (the caller's cursor moves only on success),
     // or launching a map-trigger Job for every event while disabled.
@@ -55,7 +56,7 @@ public class TriggerMappingServiceTests
         await Assert.That(h.K8s.CreateJobCalls).IsEqualTo(0);
         await Assert.That(h.S.D.RunService.ListByPipeline(h.S.Pipeline.Id)).IsEmpty();
         var skipped = h.S.D.AvailabilityService.Current(h.S.Pipeline.Id)!.Skipped.Single();
-        await Assert.That((skipped.Kind, skipped.Trigger, skipped.Detail)).IsEqualTo((SkippedTriggerKinds.Poll, "poll", "v1"));
+        await Assert.That((skipped.Kind, skipped.Trigger, skipped.Detail)).IsEqualTo((SkippedTriggerKinds.Push, "push", "v1"));
     }
 
     [Test]
@@ -66,10 +67,10 @@ public class TriggerMappingServiceTests
         var outcome = TestRunDomain.Pick(await Map(h));
 
         var run = ((RunStartOutcome.Started)outcome!).Run;
-        await Assert.That(run.Trigger.Kind).IsEqualTo(RunTriggerKind.Poll);
-        await Assert.That(run.Trigger.Name).IsEqualTo("poll");
-        await Assert.That(run.Trigger.Origin!.Event).IsEqualTo("""{"value":"v1"}""");
-        await Assert.That(h.K8s.LastJob!.Spec.Template.Spec.Containers.Single().Command!.TakeLast(2)).IsEquivalentTo(new[] { "map-trigger", "poll" });
+        await Assert.That(run.Trigger.Kind).IsEqualTo(RunTriggerKind.Push);
+        await Assert.That(run.Trigger.Name).IsEqualTo("push");
+        await Assert.That(run.Trigger.Origin!.Event).IsEqualTo("""{"ref":"refs/heads/main","after":"v1","repository":{"full_name":"o/r"}}""");
+        await Assert.That(h.K8s.LastJob!.Spec.Template.Spec.Containers.Single().Command!.TakeLast(2)).IsEquivalentTo(new[] { "map-trigger", "push" });
         await Assert.That(h.Storage.Objects.Keys.Where(k => k.StartsWith("triggers/"))).IsEmpty();
         await Assert.That(h.K8s.DeletedSecrets).Count().IsEqualTo(1);
     }
@@ -92,7 +93,7 @@ public class TriggerMappingServiceTests
 
         await Assert.That(polls).IsEqualTo(5);
         await Assert.That(h.K8s.DeletedJobs).Count().IsEqualTo(1);
-        await result.Problems.IsSingle<ResultProblem>($"The map-trigger Job '{h.K8s.DeletedJobs[0]}' for trigger 'poll' did not finish (TimedOut).");
+        await result.Problems.IsSingle<ResultProblem>($"The map-trigger Job '{h.K8s.DeletedJobs[0]}' for trigger 'push' did not finish (TimedOut).");
     }
 
     [Test]
@@ -111,7 +112,7 @@ public class TriggerMappingServiceTests
 
         var result = await Map(h);
 
-        await result.Problems.AreExactly("Trigger 'poll' produced invalid input.", "input.sha: expected string, got number");
+        await result.Problems.AreExactly("Trigger 'push' produced invalid input.", "input.sha: expected string, got number");
         await Assert.That(h.S.D.Runs.List()).IsEmpty();
     }
 
@@ -123,7 +124,7 @@ public class TriggerMappingServiceTests
 
         var result = await Map(h);
 
-        await result.Problems.IsSingle<ResultProblem>("Trigger 'poll' mapping failed: boom");
+        await result.Problems.IsSingle<ResultProblem>("Trigger 'push' mapping failed: boom");
     }
 
     [Test]
@@ -133,117 +134,5 @@ public class TriggerMappingServiceTests
 
         await (await Map(h, trigger: "nope")).Problems.IsSingle<ResultProblem>($"Version 1 of pipeline '{h.S.Pipeline.Id}' declares no trigger 'nope'.");
         await Assert.That(h.K8s.CreateJobCalls).IsEqualTo(0);
-    }
-
-    private const string PollUrl = "https://api.example/head";
-
-    private static readonly PollTrigger Poll = new("poll", PollUrl, new Dictionary<string, string>(), [], "sha", 60);
-
-    private sealed class ConfigGate : IConfigLock
-    {
-        public bool Current { get; set; } = true;
-        public int Calls { get; private set; }
-
-        public async Task<bool> RunIfConfigCurrentAsync(Id<Pipeline> pipelineId, Func<Task> action, CancellationToken ct, bool force = false)
-        {
-            Calls++;
-            if (Current)
-                await action();
-            return Current;
-        }
-    }
-
-    private static Func<string, Task> PollValues(Harness h, IConfigLock? gate = null)
-    {
-        var services = new ServiceCollection();
-        services.AddSingleton(h.Service);
-        if (gate is not null)
-            services.AddSingleton(gate);
-        var provider = services.BuildServiceProvider();
-        var poll = new PollTriggerService(h.S.D.Pipelines, h.S.D.PollTriggers, provider, h.S.D.Time, NullLogger<PollTriggerService>.Instance);
-        return value => poll.ApplyValueAsync(provider, h.S.Pipeline, Poll, value, CancellationToken.None);
-    }
-
-    private static string? LastValue(Harness h) =>
-        h.S.D.PollTriggers.TryGet(h.S.Pipeline.Id, out var states) ? states.Triggers["poll"].LastValue : null;
-
-    private static string Mapped() => $$"""{"status":"succeeded","output":{{SchedulerScenario.Input()}}}""";
-
-    [Test]
-    public async Task FirstPolledValue_SeedsWithoutARun()
-    {
-        var h = Build(Mapped());
-
-        await PollValues(h)("v0");
-
-        await Assert.That(LastValue(h)).IsEqualTo("v0");
-        await Assert.That(h.K8s.CreateJobCalls).IsEqualTo(0);
-    }
-
-    [Test]
-    [Arguments(true)]
-    [Arguments(false)]
-    public async Task ChangedPolledValue_MapsThatValue_AndStartsAPollRun(bool configGate)
-    {
-        var h = Build(Mapped());
-        var poll = PollValues(h, configGate ? new ConfigGate() : null);
-        await poll("v0");
-        var events = new List<string>();
-        h.Storage.OnPut = key => { if (key.StartsWith("triggers/")) events.Add(h.Storage.Objects[key]); };
-
-        await poll("v1");
-
-        await Assert.That(events).IsEquivalentTo(new[] { """{"value":"v1"}""" });
-        await Assert.That(h.S.D.Runs.List().Single().Trigger.Kind).IsEqualTo(RunTriggerKind.Poll);
-        await Assert.That(LastValue(h)).IsEqualTo("v1");
-    }
-
-    // The gate can start a reconcile, so a value that hasn't changed must not reach it.
-    [Test]
-    public async Task UnchangedPolledValue_DoesNotReachTheConfigGate()
-    {
-        var h = Build(Mapped());
-        var gate = new ConfigGate();
-        var poll = PollValues(h, gate);
-        await poll("v0");
-        var calls = gate.Calls;
-
-        await poll("v0");
-
-        await Assert.That(gate.Calls).IsEqualTo(calls);
-        await Assert.That(h.K8s.CreateJobCalls).IsEqualTo(0);
-    }
-
-    // Catches: a change seen while its config commit is unapplied, recorded and so never run.
-    [Test]
-    public async Task ChangeSeenBeforeItsConfigIsApplied_RunsOnALaterPoll()
-    {
-        var h = Build(Mapped());
-        var gate = new ConfigGate();
-        var poll = PollValues(h, gate);
-        await poll("v0");
-
-        gate.Current = false;
-        await poll("v1");
-        await Assert.That(LastValue(h)).IsEqualTo("v0");
-        await Assert.That(h.K8s.CreateJobCalls).IsEqualTo(0);
-
-        gate.Current = true;
-        await poll("v1");
-        await Assert.That(LastValue(h)).IsEqualTo("v1");
-        await Assert.That(h.S.D.Runs.List()).Count().IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task ChangedValueWhoseMappingFails_IsNotRecorded()
-    {
-        var h = Build("""{"status":"succeeded","output":{"sha":42}}""");
-        var poll = PollValues(h);
-        await poll("v0");
-
-        await poll("v1");
-
-        await Assert.That(LastValue(h)).IsEqualTo("v0");
-        await Assert.That(h.S.D.Runs.List()).IsEmpty();
     }
 }

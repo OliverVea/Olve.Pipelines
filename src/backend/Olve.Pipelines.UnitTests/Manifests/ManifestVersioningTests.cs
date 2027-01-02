@@ -8,7 +8,7 @@ namespace Olve.Pipelines.UnitTests.Manifests;
 public class ManifestVersioningTests
 {
     private static readonly string[] AllStepNames =
-        ["checkout", "build", "test", "deploy-beta", "deploy-prod", "publish-cli", "summary", "aoe-triage"];
+        ["checkout", "build", "test", "deploy-beta", "deploy-prod", "publish-cli", "summary"];
 
     private static Dictionary<string, int> StepVersions(ManifestVersions v) => v.Current.Steps.ToDictionary(kv => kv.Key, kv => kv.Value.Version);
 
@@ -40,7 +40,7 @@ public class ManifestVersioningTests
 
         await Assert.That(v.Current.Steps.Keys).IsEquivalentTo(AllStepNames);
         await Assert.That(v.Current.Steps.Values.All(e => e.Version == 1)).IsTrue();
-        await Assert.That(v.Current.Models.Count).IsEqualTo(8);
+        await Assert.That(v.Current.Models.Count).IsEqualTo(7);
         await Assert.That(v.Current.Models.Values.All(e => e.Version == 1)).IsTrue();
         await Assert.That(v.ChangedSteps).IsEquivalentTo(AllStepNames);
         await Assert.That(v.ManifestHash).IsEqualTo(ManifestVersioning.ManifestHash(Parse()));

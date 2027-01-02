@@ -47,7 +47,6 @@ public record PipelineStateSnapshot(
     LegacyBlockedStepsEntry[]? Gates = null,
     PendingRunStartEntry[]? PendingStarts = null,
     EntityVersionHistoryEntry[]? EntityVersions = null,
-    PollTriggerStatesEntry[]? PollTriggers = null,
     PipelineBlockedStepsEntry[]? BlockedSteps = null,
     PendingVersionEntry[]? PendingVersions = null,
     PipelineSecretExpiriesEntry[]? SecretExpiries = null,
@@ -83,7 +82,6 @@ public record ConfigSnapshotMetadata(
     public ConfigSnapshot WithYaml(string yaml) => new(Id, PipelineId, Number, yaml, Author, CreatedAt, RestoredFrom);
 }
 
-public record PollTriggerStatesEntry(Id<Pipeline> PipelineId, PollTriggerStates States);
 
 /// <summary>A pipeline's full model/step version history (<see cref="ManifestVersions.History"/>), fed to the next reconcile.</summary>
 public record EntityVersionHistoryEntry(Id<Pipeline> PipelineId, EntityVersionMap History);

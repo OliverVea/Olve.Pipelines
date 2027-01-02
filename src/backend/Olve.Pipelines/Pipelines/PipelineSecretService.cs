@@ -20,11 +20,10 @@ public static class PipelineSecrets
 }
 
 /// <param name="Description">From the manifest's secret declarations (null when not declared there).</param>
-/// <param name="DeclaredBy">Steps, failure handlers (<c>onFailure:&lt;step&gt;</c>), poll triggers (<c>trigger:&lt;name&gt;</c>),
-/// image pull credentials (<c>imagePull:&lt;host&gt;</c>) and the binding (<c>binding</c>, its GitHub credentials key) of the active version that use it; empty = set but unused.</param>
+/// <param name="DeclaredBy">Steps, image pull credentials (<c>imagePull:&lt;host&gt;</c>) and the binding (<c>binding</c>, its GitHub credentials key) of the active version that use it; empty = set but unused.</param>
 /// <param name="IsSet">Null when K8s could not be read.</param>
 /// <param name="Needed">Whether the pipeline as the current config runs it uses the secret: a secret the config can reference
-/// (<c>{ secret: NAME }</c>) is needed only where the config references it; any other one where a step, handler, trigger or the
+/// (<c>{ secret: NAME }</c>) is needed only where the config references it; any other one where a step, a pull credential or the
 /// binding declares it. Null when the config can't be evaluated.</param>
 /// <summary>Which of a pipeline's secrets have a value (K8s I/O, read before the activation gate runs).</summary>
 public interface IPipelineSecretNames
@@ -218,12 +217,6 @@ public class PipelineSecretService(
             foreach (var step in plan.Stages.SelectMany(s => s.Steps))
                 foreach (var secret in step.Secrets)
                     Add(secret, step.Name, descriptions.GetValueOrDefault(secret));
-            foreach (var handler in manifest.FailureHandlers)
-                foreach (var secret in handler.Step.Secrets)
-                    Add(secret, $"onFailure:{handler.Step.Name}", descriptions.GetValueOrDefault(secret));
-            foreach (var trigger in manifest.Triggers.OfType<Manifests.PollTrigger>())
-                foreach (var secret in trigger.Secrets)
-                    Add(secret, $"trigger:{trigger.Name}", descriptions.GetValueOrDefault(secret));
             foreach (var (host, credential) in manifest.ImagePull ?? new Dictionary<string, Manifests.ImagePullCredential>())
                 foreach (var secret in credential.Secrets)
                     Add(secret, $"imagePull:{host}", descriptions.GetValueOrDefault(secret));

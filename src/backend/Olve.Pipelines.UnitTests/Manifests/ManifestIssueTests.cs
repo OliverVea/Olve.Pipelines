@@ -37,10 +37,10 @@ public class ManifestIssueTests
         ["retention field not an integer"] = Row(C.WrongType, "retention.minRunAgeDays", "expected an integer", () => Edit(r => r["retention"] = new JsonObject { ["minRunAgeDays"] = 1.5 })),
         ["name not a string"] = Row(C.WrongType, "name", "expected a string, got a number", () => Edit(r => r["name"] = 5)),
         ["api version"] = Row(C.UnsupportedApiVersion, "apiVersion", "apiVersion '3.0' is not supported (expected '2.0')", () => Edit(r => r["apiVersion"] = "3.0")),
-        ["unknown trigger kind"] = Row(C.InvalidValue, "triggers[0].kind", "unknown trigger kind 'cron' (expected 'push', 'poll' or 'webhook')", () => Edit(r => r["triggers"]![0]!["kind"] = "cron")),
+        ["unknown trigger kind"] = Row(C.InvalidValue, "triggers[0].kind", "unknown trigger kind 'cron' (expected 'push' or 'webhook')", () => Edit(r => r["triggers"]![0]!["kind"] = "cron")),
         ["push trigger renamed"] = Row(C.InvalidValue, "triggers[0].name", "a push trigger's name must be 'push'", () => Edit(r => r["triggers"]![0]!["name"] = "github")),
-        ["poll without url"] = Row(C.MissingProperty, "triggers[1].url", "missing required property 'url'", () => Edit(r => r["triggers"]![1]!.AsObject().Remove("url"))),
-        ["fractional interval"] = Row(C.WrongType, "triggers[1].intervalSeconds", "expected an integer", () => Edit(r => r["triggers"]![1]!["intervalSeconds"] = 1.5)),
+        ["verify without secret"] = Row(C.MissingProperty, "triggers[1].verify.secret", "missing required property 'secret'", () => Edit(r => r["triggers"]!.AsArray().Add(new JsonObject { ["kind"] = "webhook", ["name"] = "hook", ["verify"] = new JsonObject { ["scheme"] = "bearer" } }))),
+        ["fractional timeout"] = Row(C.WrongType, "stages[1].steps[0].timeoutSeconds", "expected an integer", () => Edit(r => Step(r, "build")["timeoutSeconds"] = 1.5)),
         ["empty stage"] = Row(C.StageEmpty, "stages[0].steps", "a stage needs at least one step", () => Edit(r => r["stages"]![0]!["steps"] = new JsonArray())),
         ["stage of unknown shape"] = Row(C.MissingProperty, "stages[5]", "a stage is {steps}, {when, stages} or {select, discriminator, cases}", () => Edit(r => r["stages"]!.AsArray().Add(new JsonObject { ["parallel"] = 1 }))),
         ["when without stages"] = Row(C.MissingProperty, "stages[3].stages", "missing required property 'stages'", () => Edit(r => r["stages"]![3]!.AsObject().Remove("stages"))),
@@ -50,8 +50,7 @@ public class ManifestIssueTests
         ["input type of unknown shape"] = Row(C.MissingProperty, "stages[1].steps[0].inputTypes.source", "an input type is either {model, optional} or {schema}", () => Edit(r => Step(r, "build")["inputTypes"]!["source"] = new JsonObject { ["type"] = "Source" })),
         ["output not a string"] = Row(C.WrongType, "stages[1].steps[0].output", "output must be a model name or null", () => Edit(r => Step(r, "build")["output"] = 1)),
         ["model schema not an object"] = Row(C.WrongType, "models.Source.output", "expected a JSON Schema object, got a boolean", () => Edit(r => r["models"]!["Source"]!["output"] = true)),
-        ["failure handler steps not array"] = Row(C.WrongType, "failureHandlers[0].steps", "expected an array, got a string", () => Edit(r => r["failureHandlers"]![0]!["steps"] = "deploy-prod")),
-        ["number out of range"] = Row(C.InvalidValue, "triggers[1].intervalSeconds", "number is out of range", () => Text.Replace("\"intervalSeconds\": 300", "\"intervalSeconds\": 1e400")),
+        ["number out of range"] = Row(C.InvalidValue, "stages[1].steps[0].timeoutSeconds", "number is out of range", () => Text.Replace("\"timeoutSeconds\": 1800", "\"timeoutSeconds\": 1e400")),
 
         // availability
         ["same-stage sibling"] = Row(C.RefUnavailable, "stages[1].steps[1].input.source", "step 'test' input 'source': 'build' is not available at this stage (it runs in the same or a later stage)", r =>
@@ -75,7 +74,6 @@ public class ManifestIssueTests
             Step(r, "deploy-beta")["output"] = null;
         }
         ),
-        ["failure root outside handler"] = Row(C.RefFailureOutsideHandler, "stages[0].steps[0].input.sha", "step 'checkout' input 'sha': 'failure' is only available to failure handlers", r => Step(r, "checkout")["input"]!["sha"] = Ref("failure.step")),
         ["ref syntax"] = Row(C.RefSyntaxInvalid, "stages[0].steps[0].input.sha", "step 'checkout' input 'sha': 'input..sha' is not a valid ref ('<root>' or '<root>.<field>…')", r => Step(r, "checkout")["input"]!["sha"] = Ref("input..sha")),
 
         // external inputs
@@ -172,7 +170,6 @@ public class ManifestIssueTests
         // names
         ["duplicate step name"] = Row(C.StepNameDuplicate, "stages[1].steps[1].name", "duplicate step name 'build' (also at stages[1].steps[0])", r => Step(r, "test")["name"] = "build"),
         ["reserved step name input"] = Row(C.StepNameReserved, "stages[4].steps[0].name", "'input' is reserved and cannot be a step name", r => Step(r, "summary")["name"] = "input"),
-        ["reserved step name failure"] = Row(C.StepNameReserved, "failureHandlers[0].step.name", "'failure' is reserved and cannot be a step name", r => Step(r, "aoe-triage")["name"] = "failure"),
         ["step name not kebab"] = Row(C.StepNameInvalid, "stages[4].steps[0].name", "step name 'Summary_Step' must be lower-case kebab, 1-63 chars (^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$)", r => Step(r, "summary")["name"] = "Summary_Step"),
         ["step name too long"] = Row(C.StepNameInvalid, "stages[4].steps[0].name", "step name 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' must be lower-case kebab, 1-63 chars (^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$)", r => Step(r, "summary")["name"] = new string('a', 64)),
         ["step name twice in one select case"] = Row(C.StepNameDuplicate, "stages[1].cases.ssh[0].steps[1].name", "duplicate step name 'count' (also at stages[1].cases.ssh[0].steps[0])", () => Selected(r =>
@@ -182,7 +179,6 @@ public class ManifestIssueTests
         })),
         ["step name across two selects"] = Row(C.StepNameDuplicate, "stages[2].cases.ssh[0].steps[0].name", "duplicate step name 'count' (also at stages[1].cases.ssh[0].steps[0])", () => Selected(r => r["stages"]!.AsArray().Insert(2, r["stages"]![1]!.DeepClone()))),
         ["step name in different cases of two selects"] = Row(C.StepNameDuplicate, "stages[2].cases.inCluster[0].steps[0].name", "duplicate step name 'count' (also at stages[1].cases.ssh[0].steps[0])", () => Selected(r => r["stages"]!.AsArray().Insert(2, r["stages"]![1]!.DeepClone()))),
-        ["handler named like a stage step"] = Row(C.StepNameDuplicate, "failureHandlers[0].step.name", "duplicate step name 'build' (also at stages[1].steps[0])", r => Step(r, "aoe-triage")["name"] = "build"),
         ["model name invalid"] = Row(C.ModelNameInvalid, "models.bad-name", "model name 'bad-name' must match ^[A-Za-z][A-Za-z0-9_]*$", r => r["models"]!["bad-name"] = new JsonObject { ["output"] = new JsonObject() }),
         ["pipeline name empty"] = Row(C.PipelineNameEmpty, "name", "the pipeline name must not be empty", r => r["name"] = " "),
         ["negative retention"] = Row(C.RetentionInvalid, "retention.keepLatestRuns", "retention.keepLatestRuns must be a non-negative integer", r => r["retention"] = new JsonObject { ["keepLatestRuns"] = -1 }),
@@ -233,13 +229,6 @@ public class ManifestIssueTests
             Step(r, "checkout")["imageFrom"] = "sha";
         }
         ),
-        ["imageFrom on a failure handler"] = Row(C.StepImageFromHandler, "failureHandlers[0].step.imageFrom", "failure handler 'aoe-triage': imageFrom is not allowed on a failure handler", r =>
-        {
-            var handler = r["failureHandlers"]![0]!["step"]!.AsObject();
-            handler.Remove("image");
-            handler["imageFrom"] = "failure";
-        }
-        ),
         ["imagePull host with a scheme"] = Row(C.ImagePullHostInvalid, "imagePull[https://registry.ovea.pro]", "imagePull: 'https://registry.ovea.pro' is not a registry host (host or host:port, lower case)", r => ImagePull(r, "https://registry.ovea.pro")),
         ["imagePull host in upper case"] = Row(C.ImagePullHostInvalid, "imagePull[GHCR.io]", "imagePull: 'GHCR.io' is not a registry host (host or host:port, lower case)", r => ImagePull(r, "GHCR.io")),
         ["imagePull password undeclared"] = Row(C.ImagePullSecretUndeclared, "imagePull[registry.ovea.pro].password.secret", "imagePull 'registry.ovea.pro' uses secret 'NOPE', which is not in the pipeline's secrets", r => ImagePull(r, password: "NOPE")),
@@ -272,37 +261,14 @@ public class ManifestIssueTests
         ["step secret twice"] = Row(C.SecretDuplicateInStep, "stages[2].steps[0].secrets[1]", "step 'deploy-beta' lists secret 'SSH_PRIVATE_KEY' twice", r => Step(r, "deploy-beta")["secrets"] = new JsonArray("SSH_PRIVATE_KEY", "SSH_PRIVATE_KEY")),
         ["secret name invalid"] = Row(C.SecretNameInvalid, "secrets[2].name", "secret name 'lower' must match ^[A-Z_][A-Z0-9_]*$", r => r["secrets"]!.AsArray().Add(new JsonObject { ["name"] = "lower", ["description"] = "" })),
         ["pipeline secret declared twice"] = Row(C.SecretDuplicate, "secrets[2].name", "secret 'GITHUB_TOKEN' is declared more than once", r => r["secrets"]!.AsArray().Add(new JsonObject { ["name"] = "GITHUB_TOKEN", ["description"] = "again" })),
-        ["poll secret not a pipeline secret"] = Row(C.PollSecretUndeclared, "triggers[1].secrets[1]", "poll 'poll' uses secret 'OTHER_TOKEN', which is not in the pipeline's secrets", r =>
-        {
-            r["triggers"]![1]!["secrets"] = new JsonArray("GITHUB_TOKEN", "OTHER_TOKEN");
-        }
-        ),
-        ["poll header secret not in poll secrets"] = Row(C.PollHeaderSecretUndeclared, "triggers[1].headers.X-Key", "poll 'poll': header 'X-Key' references secret 'SSH_PRIVATE_KEY', which is not in the poll's secrets", r =>
-            r["triggers"]![1]!["headers"]!["X-Key"] = "Bearer $SECRET:SSH_PRIVATE_KEY"),
 
         // triggers
-        ["second push trigger"] = Row(C.TriggerPushDuplicate, "triggers[2]", "there is more than one push trigger (onPush may be used once)", r => r["triggers"]!.AsArray().Add(new JsonObject { ["kind"] = "push", ["name"] = "push" })),
-        ["duplicate poll name"] = Row(C.TriggerNameDuplicate, "triggers[2].name", "duplicate trigger name 'poll'", r => r["triggers"]!.AsArray().Add(r["triggers"]![1]!.DeepClone())),
-        ["poll named push"] = Row(C.TriggerNameDuplicate, "triggers[1].name", "duplicate trigger name 'push'", r => r["triggers"]![1]!["name"] = "push"),
-        ["poll name invalid"] = Row(C.TriggerNameInvalid, "triggers[1].name", "poll trigger name 'Poll Main' must be lower-case kebab (1-63 chars)", r => r["triggers"]![1]!["name"] = "Poll Main"),
-        ["poll interval zero"] = Row(C.TriggerIntervalInvalid, "triggers[1].intervalSeconds", "poll 'poll': intervalSeconds must be a positive integer", r => r["triggers"]![1]!["intervalSeconds"] = 0),
+        ["second push trigger"] = Row(C.TriggerPushDuplicate, "triggers[1]", "there is more than one push trigger (onPush may be used once)", r => r["triggers"]!.AsArray().Add(new JsonObject { ["kind"] = "push", ["name"] = "push" })),
 
-        // failure handlers
-        ["failure handler scope unknown step"] = Row(C.FailureHandlerStepUnknown, "failureHandlers[0].steps[1]", "failure handler 'aoe-triage': 'nope' is not a step of this pipeline", r => r["failureHandlers"]![0]!["steps"] = new JsonArray("deploy-prod", "nope")),
-        ["failure handler input not failure"] = Row(C.FailureHandlerInputInvalid, "failureHandlers[0].step.input.failure", "step 'aoe-triage' input 'failure': a failure handler's inputs must all be FailureContext mapped from {\"ref\": \"failure\"}", r => Step(r, "aoe-triage")["input"]!["failure"] = Ref("input")),
-        ["failure handler input not FailureContext"] = Row(C.FailureHandlerInputInvalid, "failureHandlers[0].step.input.failure", "step 'aoe-triage' input 'failure': a failure handler's inputs must all be FailureContext mapped from {\"ref\": \"failure\"}", r => Step(r, "aoe-triage")["inputTypes"]!["failure"] = ModelType("Source")),
-        ["failure handler redefined differently"] = Row(C.FailureHandlerConflict, "failureHandlers[1].step.name", "failure handler 'aoe-triage' differs from the one at failureHandlers[0].step (one definition per step name)", r =>
-        {
-            var copy = r["failureHandlers"]![0]!.DeepClone();
-            copy["step"]!["image"] = "busybox";
-            r["failureHandlers"]!.AsArray().Add(copy);
-        }
-        ),
-        ["failure handler waits for input"] = Row(C.ExternalInputInFailureHandler, "failureHandlers[0].step.externalInputs.decision", "step 'aoe-triage' external input 'decision': failure handlers run unattended and cannot wait for input", r => Step(r, "aoe-triage")["externalInputs"] = External("BuildArtifact")),
         // parse: shapes
-        ["trigger without a kind"] = Row(C.MissingProperty, "triggers[0].kind", "a trigger needs a string 'kind' ('push', 'poll' or 'webhook')", r => r["triggers"]![0]!.AsObject().Remove("kind")),
-        ["verify without a scheme"] = Row(C.MissingProperty, "triggers[2].verify.scheme", "verify needs a string 'scheme' ('hmac-sha256' or 'bearer')", r => r["triggers"]!.AsArray().Add(new JsonObject { ["kind"] = "webhook", ["name"] = "hook", ["verify"] = new JsonObject() })),
-        ["unknown verify scheme"] = Row(C.InvalidValue, "triggers[2].verify.scheme", "unknown verify scheme 'md5' (expected 'hmac-sha256' or 'bearer')", r => r["triggers"]!.AsArray().Add(new JsonObject { ["kind"] = "webhook", ["name"] = "hook", ["verify"] = new JsonObject { ["scheme"] = "md5" } })),
+        ["trigger without a kind"] = Row(C.MissingProperty, "triggers[0].kind", "a trigger needs a string 'kind' ('push' or 'webhook')", r => r["triggers"]![0]!.AsObject().Remove("kind")),
+        ["verify without a scheme"] = Row(C.MissingProperty, "triggers[1].verify.scheme", "verify needs a string 'scheme' ('hmac-sha256' or 'bearer')", r => r["triggers"]!.AsArray().Add(new JsonObject { ["kind"] = "webhook", ["name"] = "hook", ["verify"] = new JsonObject() })),
+        ["unknown verify scheme"] = Row(C.InvalidValue, "triggers[1].verify.scheme", "unknown verify scheme 'md5' (expected 'hmac-sha256' or 'bearer')", r => r["triggers"]!.AsArray().Add(new JsonObject { ["kind"] = "webhook", ["name"] = "hook", ["verify"] = new JsonObject { ["scheme"] = "md5" } })),
         ["cluster access false"] = Row(C.WrongType, "stages[1].steps[0].clusterAccess", "clusterAccess must be true (omit it otherwise)", r => Step(r, "build")["clusterAccess"] = false),
         ["reuse true"] = Row(C.WrongType, "stages[1].steps[0].reuse", "reuse must be false (omit it otherwise)", r => Step(r, "build")["reuse"] = true),
         ["unknown external source"] = Row(C.WrongType, "stages[2].steps[0].externalInputs.decision.from[0].kind", "unknown external input source 'carrier' (person, callback, poll)", r => Step(r, "deploy-beta")["externalInputs"] = External("BuildArtifact", sources: ["carrier"])),
@@ -316,24 +282,23 @@ public class ManifestIssueTests
         ["models an array"] = Row(C.WrongType, "models", "expected an object, got an array", r => r["models"] = new JsonArray()),
         ["optional not a boolean"] = Row(C.WrongType, "stages[2].steps[0].inputTypes.artifact.optional", "expected a boolean, got a string", r => Step(r, "deploy-beta")["inputTypes"]!["artifact"]!["optional"] = "no"),
         ["trigger not an object"] = Row(C.WrongType, "triggers[0]", "expected an object, got a number", r => r["triggers"]![0] = 1),
-        ["verify not an object"] = Row(C.WrongType, "triggers[2].verify", "expected an object, got a number", r => r["triggers"]!.AsArray().Add(new JsonObject { ["kind"] = "webhook", ["name"] = "hook", ["verify"] = 1 })),
+        ["verify not an object"] = Row(C.WrongType, "triggers[1].verify", "expected an object, got a number", r => r["triggers"]!.AsArray().Add(new JsonObject { ["kind"] = "webhook", ["name"] = "hook", ["verify"] = 1 })),
         ["stage not an object"] = Row(C.WrongType, "stages[0]", "expected an object, got a number", r => r["stages"]![0] = 1),
         ["input type not an object"] = Row(C.WrongType, "stages[1].steps[0].inputTypes.source", "expected an object, got a number", r => Step(r, "build")["inputTypes"]!["source"] = 1),
         ["model input view not an object"] = Row(C.WrongType, "models.Source.input", "expected a JSON Schema object, got a number", r => r["models"]!["Source"]!["input"] = 1),
-        ["poll header not a string"] = Row(C.WrongType, "triggers[1].headers.Authorization", "expected a string, got a number", r => r["triggers"]![1]!["headers"]!["Authorization"] = 1),
         ["select case not an array"] = Row(C.WrongType, "stages[1].cases.ssh", "expected an array, got a number", () => Selected(r => r["stages"]![1]!["cases"]!["ssh"] = 1)),
         ["config schema not an object"] = Row(C.WrongType, "config[0].schema", "expected a JSON Schema object, got a number", () => Configured(r => r["config"]![0]!["schema"] = 1)),
 
         // names and limits
         ["negative minRunAgeDays"] = Row(C.RetentionInvalid, "retention.minRunAgeDays", "retention.minRunAgeDays must be a non-negative integer", r => r["retention"] = new JsonObject { ["minRunAgeDays"] = -1 }),
         ["negative buildGraceDays"] = Row(C.RetentionInvalid, "retention.buildGraceDays", "retention.buildGraceDays must be a non-negative integer", r => r["retention"] = new JsonObject { ["buildGraceDays"] = -1 }),
-        ["poll secret name invalid"] = Row(C.SecretNameInvalid, "triggers[1].secrets[0]", "secret name 'lower' must match ^[A-Z_][A-Z0-9_]*$", r => r["triggers"]![1]!["secrets"] = new JsonArray("lower")),
         ["step secret name invalid"] = Row(C.SecretNameInvalid, "stages[1].steps[0].secrets[0]", "secret name 'lower' must match ^[A-Z_][A-Z0-9_]*$", r => Step(r, "build")["secrets"] = new JsonArray("lower")),
 
         // webhooks
-        ["webhook name invalid"] = Row(C.TriggerNameInvalid, "triggers[2].name", "webhook trigger name 'Bad Hook' must be lower-case kebab (1-63 chars)", r => r["triggers"]!.AsArray().Add(Webhook("Bad Hook"))),
-        ["webhook secret undeclared"] = Row(C.WebhookSecretUndeclared, "triggers[2].verify.secret", "webhook 'hook' verifies with secret 'NOPE', which is not in the pipeline's secrets", r => r["triggers"]!.AsArray().Add(Webhook(secret: "NOPE"))),
-        ["webhook empty signature header"] = Row(C.InvalidValue, "triggers[2].verify.header", "webhook 'hook': the signature header must not be empty", r => r["triggers"]!.AsArray().Add(Webhook(header: ""))),
+        ["webhook named push"] = Row(C.TriggerNameDuplicate, "triggers[1].name", "duplicate trigger name 'push'", r => r["triggers"]!.AsArray().Add(Webhook("push"))),
+        ["webhook name invalid"] = Row(C.TriggerNameInvalid, "triggers[1].name", "webhook trigger name 'Bad Hook' must be lower-case kebab (1-63 chars)", r => r["triggers"]!.AsArray().Add(Webhook("Bad Hook"))),
+        ["webhook secret undeclared"] = Row(C.WebhookSecretUndeclared, "triggers[1].verify.secret", "webhook 'hook' verifies with secret 'NOPE', which is not in the pipeline's secrets", r => r["triggers"]!.AsArray().Add(Webhook(secret: "NOPE"))),
+        ["webhook empty signature header"] = Row(C.InvalidValue, "triggers[1].verify.header", "webhook 'hook': the signature header must not be empty", r => r["triggers"]!.AsArray().Add(Webhook(header: ""))),
 
         // external inputs and mappings
         ["external input key reserved"] = Row(C.ExternalInputClash, "stages[2].steps[0].externalInputs.$config", "step 'deploy-beta' external input '$config': keys starting with '$' are reserved", r => Step(r, "deploy-beta")["externalInputs"] = External("BuildArtifact", key: "$config")),
@@ -360,12 +325,6 @@ public class ManifestIssueTests
         ["config ref nested in an object"] = Row(C.ConfigRefFieldUnknown, "stages[0].steps[0].config.a.b", "step 'hello': config reference 'target.port': config 'target' has no field 'port'", () => Configured(r => r["stages"]![0]!["steps"]![0]!["config"] = new JsonObject { ["a"] = new JsonObject { ["b"] = new JsonObject { ["$config"] = "target.port" } } })),
         ["config ref nested in an array"] = Row(C.ConfigRefFieldUnknown, "stages[0].steps[0].config.a[1]", "step 'hello': config reference 'target.port': config 'target' has no field 'port'", () => Configured(r => r["stages"]![0]!["steps"]![0]!["config"] = new JsonObject { ["a"] = new JsonArray("plain", new JsonObject { ["$config"] = "target.port" }) })),
         ["config ref narrowed outside any select"] = Row(C.ConfigRefOutsideCase, "stages[0].steps[0].config.x", "step 'hello': config reference 'target.host' is narrowed to the select case 'target.kind=ssh' and can only be used inside it", () => Selected(r => r["stages"]![0]!["steps"]![0]!["config"] = new JsonObject { ["x"] = new JsonObject { ["$config"] = "target.host", ["$case"] = "target.kind=ssh" } })),
-        ["config ref narrowed in a failure handler"] = Row(C.ConfigRefOutsideCase, "failureHandlers[0].step.config.x", "step 'log-failure': config reference 'target.host' is narrowed to the select case 'target.kind=ssh' and can only be used inside it", () => Selected(r =>
-        {
-            var handler = r["failureHandlers"]![0]!["step"]!;
-            handler["configEntries"] = new JsonArray("target");
-            handler["config"] = new JsonObject { ["x"] = new JsonObject { ["$config"] = "target.host", ["$case"] = "target.kind=ssh" } };
-        })),
         ["config ref to the secret part of an entry"] = Row(C.ConfigSecretRefNotInStep, "stages[0].steps[0].configEntries[0]", "step 'hello' receives config entry 'auth', which references secret 'DEX_CLIENT_SECRET'; the step must also declare that secret", () => HelloRefersTo("auth.clientSecret")),
         ["config ref to another entry leaves this one whole"] = Row(C.ConfigSecretRefNotInStep, "stages[0].steps[0].configEntries[0]", "step 'hello' receives config entry 'auth', which references secret 'DEX_CLIENT_SECRET'; the step must also declare that secret", () => HelloRefersTo("target.host")),
         ["config ref into a record of secrets"] = Row(C.ConfigSecretRefNotInStep, "stages[0].steps[0].configEntries[0]", "step 'hello' receives config entry 'auth', which references secret 'DEX_CLIENT_SECRET'; the step must also declare that secret", () => HelloRefersTo("auth.keys.foo", schema => schema["keys"] = new JsonObject { ["type"] = "object", ["additionalProperties"] = JsonNode.Parse(SecretRefSchema) })),
@@ -416,7 +375,6 @@ public class ManifestIssueTests
             Step(r, "test")["externalInputs"] = External("BuildArtifact");
         }
         ),
-        ["matrix failure handler"] = Row(C.MatrixInFailureHandler, "failureHandlers[0].step.matrix", "failure handler 'aoe-triage': a failure handler can't be a matrix step", r => r["failureHandlers"]![0]!["step"]!["matrix"] = Matrix()),
         ["matrix step read by a model input"] = Row(C.RefMatrixStep, "stages[2].steps[0].input.artifact", "step 'deploy-beta' input 'artifact': 'build' is a matrix step; read it through a cells input (a list of its cells' outputs)", r => Step(r, "build")["matrix"] = Matrix()),
         ["matrix step field read"] = Row(C.RefMatrixStep, "stages[2].steps[0].input.version", "step 'deploy-beta' input 'version': 'build' is a matrix step; read it through a cells input (a list of its cells' outputs)", r =>
         {

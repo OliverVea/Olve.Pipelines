@@ -124,9 +124,6 @@ public sealed record ChangeEvent(Id<Pipeline> PipelineId, Contract.ChangeEvent P
                 Status = run.Status is RunStatus.Cancelled ? Contract.RunChangeStatus.Cancelled : Contract.RunChangeStatus.Failed,
             });
 
-    public static ChangeEvent Poll(Id<Pipeline> pipelineId)
-        => new(pipelineId, new Contract.PollChanged { PipelineId = pipelineId.Value.Value });
-
     public static ChangeEvent Pipeline(Id<Pipeline> pipelineId, string change)
         => new(pipelineId, new Contract.PipelineChanged { PipelineId = pipelineId.Value.Value, Change = change });
 

@@ -21,7 +21,6 @@ public class ChangeEventRegistration(
     AttachmentStore<Pipeline, PipelineBlockedSteps> blocked,
     AttachmentStore<Pipeline, PendingVersion> pendingVersions,
     AttachmentStore<Pipeline, PendingRunStart> queuedStarts,
-    AttachmentStore<Pipeline, PollTriggerStates> pollStates,
     AttachmentStore<Pipeline, PipelineAvailability> availability,
     EntityStore<ConfigSnapshot> configSnapshots,
     PipelineSecretEvents secretEvents,
@@ -67,7 +66,6 @@ public class ChangeEventRegistration(
         pendingVersions.OnRemoved.Subscribe(id => broadcaster.Publish(ChangeEvent.Pending(id, null)));
         queuedStarts.OnSet.Subscribe(id => broadcaster.Publish(ChangeEvent.Queued(id, true)));
         queuedStarts.OnRemoved.Subscribe(id => broadcaster.Publish(ChangeEvent.Queued(id, false)));
-        pollStates.OnSet.Subscribe(id => broadcaster.Publish(ChangeEvent.Poll(id)));
         secretEvents.OnChanged.Subscribe(id => broadcaster.Publish(ChangeEvent.Secrets(id)));
 
         pullEvents.OnAdded.Subscribe(e => broadcaster.Publish(ChangeEvent.Pull(e.Entity)));

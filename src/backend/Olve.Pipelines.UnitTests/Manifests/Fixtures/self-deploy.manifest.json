@@ -1,34 +1,7 @@
 {
   "apiVersion": "2.0",
   "description": "Build, deploy beta then prod, publish the pl CLI.",
-  "failureHandlers": [
-    {
-      "step": {
-        "description": "Opens an AI session to triage a failed deploy.",
-        "handlerHash": "sha256:9661380684c83818cb4cfb999ea3fad906109bc40934695aade9979776219c96",
-        "image": "alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf",
-        "input": {
-          "failure": {
-            "ref": "failure"
-          }
-        },
-        "inputTypes": {
-          "failure": {
-            "model": "FailureContext",
-            "optional": false
-          }
-        },
-        "kind": "custom",
-        "name": "aoe-triage",
-        "output": null,
-        "secrets": []
-      },
-      "steps": [
-        "deploy-prod",
-        "deploy-beta"
-      ]
-    }
-  ],
+  "failureHandlers": [],
   "harness": {
     "bun": "1.4.3",
     "sdk": "0.1.0",
@@ -243,44 +216,6 @@
           "sha",
           "deployTo",
           "publishCli"
-        ],
-        "type": "object"
-      }
-    },
-    "FailureContext": {
-      "output": {
-        "additionalProperties": false,
-        "properties": {
-          "attempt": {
-            "maximum": 9007199254740991,
-            "minimum": -9007199254740991,
-            "type": "integer"
-          },
-          "logUrl": {
-            "type": "string"
-          },
-          "pipeline": {
-            "type": "string"
-          },
-          "reason": {
-            "type": "string"
-          },
-          "run": {
-            "maximum": 9007199254740991,
-            "minimum": -9007199254740991,
-            "type": "integer"
-          },
-          "step": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "pipeline",
-          "run",
-          "step",
-          "attempt",
-          "reason",
-          "logUrl"
         ],
         "type": "object"
       }
@@ -634,19 +569,6 @@
     {
       "kind": "push",
       "name": "push"
-    },
-    {
-      "headers": {
-        "Authorization": "$SECRET:GITHUB_TOKEN"
-      },
-      "intervalSeconds": 300,
-      "kind": "poll",
-      "name": "poll",
-      "secrets": [
-        "GITHUB_TOKEN"
-      ],
-      "url": "https://api.github.com/repos/OliverVea/Olve.Pipelines/commits/main",
-      "valuePath": "sha"
     }
   ]
 }

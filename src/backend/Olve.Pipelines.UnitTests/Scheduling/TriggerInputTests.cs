@@ -105,18 +105,6 @@ public class JsonSchemaValidatorTests
     {
         await Assert.That(Validate("""{"type":"string","format":"uri","description":"d","x-olve-kind":"fileRef"}""", "\"x\"")).Succeeded();
     }
-
-    [Test]
-    public async Task PollValuePath_ExtractsScalars()
-    {
-        var doc = JsonDocument.Parse("""{"sha":"abc","commit":{"n":3,"list":[{"id":"x"}]}}""").RootElement;
-
-        await Assert.That(PollTriggerService.ExtractValue(doc, "sha").Value).IsEqualTo("abc");
-        await Assert.That(PollTriggerService.ExtractValue(doc, "commit.n").Value).IsEqualTo("3");
-        await Assert.That(PollTriggerService.ExtractValue(doc, "commit.list.0.id").Value).IsEqualTo("x");
-        await PollTriggerService.ExtractValue(doc, "commit").Problems.IsSingle<ResultProblem>("valuePath 'commit' is not a scalar (Object).");
-        await PollTriggerService.ExtractValue(doc, "missing").Problems.IsSingle<ResultProblem>("valuePath 'missing' not found (at 'missing').");
-    }
 }
 
 public class ManualTriggerTests

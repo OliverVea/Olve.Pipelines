@@ -52,7 +52,6 @@ public class RunPersistenceService(
     AttachmentStore<Pipeline, PipelineBlockedSteps> blocked,
     AttachmentStore<Pipeline, PendingRunStart> pendingStarts,
     AttachmentStore<Pipeline, EntityVersionMap> entityVersions,
-    AttachmentStore<Pipeline, PollTriggerStates> pollTriggers,
     EntityStore<ConfigSnapshot> configs,
     AttachmentStore<Pipeline, PendingVersion> pendingVersions,
     AttachmentStore<Pipeline, PipelineSecretExpiries> secretExpiries,
@@ -120,8 +119,6 @@ public class RunPersistenceService(
         pendingStarts.OnRemoved.Subscribe(_ => MarkDirty(_stateDirty));
         entityVersions.OnSet.Subscribe(_ => MarkDirty(_stateDirty));
         entityVersions.OnRemoved.Subscribe(_ => MarkDirty(_stateDirty));
-        pollTriggers.OnSet.Subscribe(_ => MarkDirty(_stateDirty));
-        pollTriggers.OnRemoved.Subscribe(_ => MarkDirty(_stateDirty));
         pendingVersions.OnSet.Subscribe(_ => MarkDirty(_stateDirty));
         pendingVersions.OnRemoved.Subscribe(_ => MarkDirty(_stateDirty));
 
@@ -494,7 +491,6 @@ public class RunPersistenceService(
             Gates: null,
             PendingStarts: pendingStarts.GetAll().Select(kv => new PendingRunStartEntry(kv.Key, kv.Value)).ToArray(),
             EntityVersions: entityVersions.GetAll().Select(kv => new EntityVersionHistoryEntry(kv.Key, kv.Value)).ToArray(),
-            PollTriggers: pollTriggers.GetAll().Select(kv => new PollTriggerStatesEntry(kv.Key, kv.Value)).ToArray(),
             BlockedSteps: blocked.GetAll().Select(kv => new PipelineBlockedStepsEntry(kv.Key, kv.Value)).ToArray(),
             PendingVersions: pendingVersions.GetAll().Select(kv => new PendingVersionEntry(kv.Key, kv.Value)).ToArray(),
             SecretExpiries: secretExpiries.GetAll().Select(kv => new PipelineSecretExpiriesEntry(kv.Key, kv.Value)).ToArray(),
@@ -581,8 +577,6 @@ public class RunPersistenceService(
             pendingStarts.Set(entry.PipelineId, entry.Pending);
         foreach (var entry in state?.EntityVersions ?? [])
             entityVersions.Set(entry.PipelineId, entry.History);
-        foreach (var entry in state?.PollTriggers ?? [])
-            pollTriggers.Set(entry.PipelineId, entry.States);
         foreach (var entry in state?.PendingVersions ?? [])
             pendingVersions.Set(entry.PipelineId, entry.Pending);
         for (var i = 0; i < configEntries.Length; i++)

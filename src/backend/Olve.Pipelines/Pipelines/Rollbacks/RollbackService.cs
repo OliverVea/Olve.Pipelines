@@ -91,7 +91,7 @@ public class RollbackService(
 
             if (plan.Steps.Count == 0)
             {
-                logger.LogInformation("Rollback of pipeline '{PipelineId}' until {Stage}: every stage already runs its target; the cut stage's steps are blocked",
+                logger.LogInformation("Rollback of pipeline '{PipelineId}' until {Stage}: every step already runs the build or an older one; the cut stage's steps are blocked",
                     pipelineId, plan.Cut.Name);
                 return new RollbackOutcome.NothingToDo(plan);
             }

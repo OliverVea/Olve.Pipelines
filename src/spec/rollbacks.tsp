@@ -76,7 +76,7 @@ model PlannedRollbackStage {
   /** The target build when a step of the stage goes back to it; null when the stage stays as it is (`reason` says why). */
   target: int32 | null;
 
-  /** Why the stage stays as it is or can't go back; null when it goes back to `target`. */
+  /** Why the stage stays as it is; null when it goes back to `target`. */
   reason: string | null;
   steps: PlannedRollbackStep[];
 }
@@ -94,7 +94,7 @@ model RollbackCandidate {
 }
 
 /**
- * What a rollback would do, worked out by the server (only it picks the default targets). Nothing changes until it is
+ * What a rollback would do, worked out by the server for the given build. Nothing changes until it is
  * executed. Non-empty `refusals`: it would redeploy nothing.
  */
 model RollbackPlan {

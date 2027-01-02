@@ -510,9 +510,8 @@ reattaches to its Jobs by name.
 There are no environments or deployment records (a step's `env` was removed in 2026-12). What a step
 runs now is read from run history (`Rollbacks.StepHistory`): the build of its newest successful
 attempt by finish time, a rollback run's attempt counting as the build it went back to, and a newer
-attempt that started its Job (past any preflight) and did not succeed marks the step unsettled. A
-build is healthy in a stage when its run took the stage and the latest attempt of every step there
-succeeded. Every stage and step is treated alike; nothing knows which steps deploy. An attempt keeps
+attempt that started its Job (past any preflight) and did not succeed marks the step unsettled.
+Every stage and step is treated alike; nothing knows which steps deploy. An attempt keeps
 its input and output, which is enough to run the same build again without rebuilding while its run is
 kept. Stored manifests may still carry `env`; the parser accepts and ignores it.
 

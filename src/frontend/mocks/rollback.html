@@ -1407,7 +1407,7 @@
 
       S(
         'Run #44, cancelled by the rollback',
-        'Today\'s run page plus one link. The run ends Cancelled as soon as rollback run #45 starts, but a step that was already running goes on until it finishes. (a) just after #45 started: the run says cancelled while deploy-beta still runs. (b) later. migrate-beta was only scheduled, so it was cancelled at once with the server\'s reason. The header link "cancelled by rollback run #45" needs a run-level field (proposal below).',
+        'Today\'s run page plus a link and a note. The run ends Cancelled as soon as rollback run #45 starts, but a step that was already running goes on until it finishes. (a) just after #45 started: the run says cancelled while deploy-beta still runs. (b) later. migrate-beta was only scheduled, so it was cancelled at once with the server\'s reason. The header link "cancelled by rollback run #45" needs a run-level field (proposal below).',
         `<h3>(a) Cancelled, with deploy-beta still running</h3>` +
           shell(
             runHeader({

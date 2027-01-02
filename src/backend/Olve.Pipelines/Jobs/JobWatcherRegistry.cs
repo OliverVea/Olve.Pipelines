@@ -6,13 +6,21 @@ namespace Olve.Pipelines.Jobs;
 /// <summary>Whose watcher it is: one per attempt, of any kind. All of them count against the Job slots.</summary>
 public readonly record struct JobWatchKey(string Value)
 {
-    public static JobWatchKey Of(Id<Attempt> id) => new($"attempt/{id.Value.Value:N}");
+    public static JobWatchKey Of(Id<Attempt> id) => new($"{AttemptPrefix}{id.Value.Value:N}");
 
     public static JobWatchKey Of(Id<Pipelines.Ci.CiAttempt> id) => new($"{CiPrefix}{id.Value.Value:N}");
 
     private const string CiPrefix = "ci-attempt/";
 
     public bool IsCi => Value.StartsWith(CiPrefix, StringComparison.Ordinal);
+
+    private const string AttemptPrefix = "attempt/";
+
+    /// <summary>The CD attempt the watcher is for; null for a CI attempt's.</summary>
+    public Id<Attempt>? AttemptId =>
+        Value.StartsWith(AttemptPrefix, StringComparison.Ordinal) && Guid.TryParseExact(Value[AttemptPrefix.Length..], "N", out var guid)
+            ? new Id<Attempt>(new Id(guid))
+            : null;
 
     public override string ToString() => Value;
 }
@@ -29,6 +37,9 @@ public class JobWatcherRegistry(ILogger<JobWatcherRegistry> logger) : IHostedLif
     public int CiActiveCount => _watchers.Keys.Count(k => k.IsCi);
 
     public bool IsRunning(Id<Attempt> id) => IsRunning(JobWatchKey.Of(id));
+
+    /// <summary>The keys of the watchers running now.</summary>
+    public IReadOnlyCollection<JobWatchKey> Keys => [.. _watchers.Keys];
 
     public bool IsRunning(JobWatchKey key) => _watchers.ContainsKey(key);
 

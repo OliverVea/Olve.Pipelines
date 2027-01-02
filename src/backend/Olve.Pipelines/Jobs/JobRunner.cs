@@ -104,6 +104,8 @@ public class JobRunner(
     {
         var attempts = GetActiveAttempts();
         var busyKeys = CollectInProgressKeys(attempts);
+        // A cancelled attempt's watcher stays until its pod has stopped (KubernetesJobExecutor): its step is busy until then.
+        busyKeys.UnionWith(StoppingKeys(attempts));
         var cellsInFlight = attempts
             .Where(a => a.Status is InProgress || registry.IsRunning(a.Id))
             .GroupBy(MatrixParallelism.GroupOf)
@@ -156,6 +158,15 @@ public class JobRunner(
         using var scope = sp.CreateScope();
         var queue = scope.ServiceProvider.GetRequiredService<JobQueueService>();
         return queue.GetActiveAttempts().ToList();
+    }
+
+    private IEnumerable<StepKey> StoppingKeys(IReadOnlyList<Attempt> active)
+    {
+        var activeIds = active.Select(a => a.Id).ToHashSet();
+        var store = sp.GetRequiredService<AttemptService>();
+        foreach (var key in registry.Keys)
+            if (key.AttemptId is { } id && !activeIds.Contains(id) && store.TryGet(id, out var attempt))
+                yield return attempt.Key;
     }
 
     private static HashSet<StepKey> CollectInProgressKeys(IEnumerable<Attempt> attempts)

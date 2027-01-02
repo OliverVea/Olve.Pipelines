@@ -66,10 +66,15 @@ async function getRunFollowing(
   }
 }
 
-/** A rollback run's end: succeeded (the stages run their targets), or failed or cancelled (its cut stage's steps stay blocked). */
+/** A rollback run's end: succeeded (its steps went back to the target), or failed or cancelled (its cut stage's steps stay blocked). */
 export function rollbackFinished(
   label: string,
-  run: { number: number; status: RunStatus } | null,
+  run: {
+    number: number;
+    status: RunStatus;
+    cut: { id: string; systemName?: string | null };
+    steps: readonly { target: number }[];
+  } | null,
 ): WaitCheck {
   if (!run) return done(`${label}: no rollback has run`, false);
   const at = formatAddress(label, run.number);
@@ -77,7 +82,7 @@ export function rollbackFinished(
   return run.status === 'Succeeded'
     ? done(`${at}  rolled back`, true)
     : done(
-        `${at}  rollback ${run.status}; the cut stage's steps stay blocked (\`pl rollback ${label} --continue\`)`,
+        `${at}  rollback ${run.status}; the cut stage's steps stay blocked (plan again with \`pl rollback ${label} --until-stage ${run.cut.systemName ?? run.cut.id} --build ${run.steps[0]?.target ?? '<build>'}\`)`,
         false,
       );
 }

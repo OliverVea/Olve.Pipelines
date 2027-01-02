@@ -53,6 +53,9 @@ public class KubernetesJobExecutor(
 
     internal TimeSpan PollInterval { get; init; } = TimeSpan.FromSeconds(3);
 
+    /// <summary>How long a cancelled attempt's watcher waits for its pod to stop (the default termination grace is 30 s).</summary>
+    internal TimeSpan StopTimeout { get; init; } = TimeSpan.FromMinutes(2);
+
     protected internal override Task RunToCompletionAsync(Attempt attempt, CancellationToken ct) =>
         RunAsync(new CdHarnessAttempt(attempt, attempts, launches, callbacks, durability), ct);
 
@@ -170,6 +173,11 @@ public class KubernetesJobExecutor(
                     if (attempt.Finished() is not null)
                         await PutLogAsync(id.LogKey, logs.Combined(HarnessJobBuilder.StepContainerName) + "controller: attempt cancelled or obsolete; K8s Job deleted\n", ct);
                     await control.DeleteJobAsync(jobName);
+                    // The watcher stays until the pod has stopped: its step's key stays busy meanwhile (JobRunner), so
+                    // the next attempt of the step (a rollback's redeploy, say) never runs beside a pod still shutting down.
+                    if (!await control.WaitGoneAsync(jobName, PollInterval, StopTimeout, ct))
+                        logger.LogWarning("K8s Job '{JobName}' of a cancelled attempt is still there after {Timeout}; its step's key is freed anyway",
+                            jobName, StopTimeout);
                     await control.DeleteSecretAsync(urlSecret);
                     await storage.DeleteAsync(id.ResultArchiveKey, ct);
                     return;

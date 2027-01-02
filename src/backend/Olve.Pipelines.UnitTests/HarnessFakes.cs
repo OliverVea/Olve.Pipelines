@@ -32,6 +32,12 @@ internal sealed class FakeKubernetes : IKubernetesClient, IHarnessKubernetesClie
     public List<string> UpsertedSecrets { get; } = [];
     public List<string> DeletedSecrets { get; } = [];
     public List<string> DeletedJobs { get; } = [];
+    /// <summary>When set, polls a deleted Job still answers (its pod shutting down) before it reads as gone; null = a
+    /// deleted Job answers like any other.</summary>
+    public int? PollsUntilGone { get; set; }
+    /// <summary>What happened, in order: <c>poll</c>, <c>delete-job</c>, <c>delete-secret</c>.</summary>
+    public List<string> Calls { get; } = [];
+    private int _pollsSinceDelete = -1;
     public Dictionary<string, string> Logs { get; } = [];
     public Action? OnPoll { get; set; }
     public Action? OnCreateJob { get; set; }
@@ -71,6 +77,9 @@ internal sealed class FakeKubernetes : IKubernetesClient, IHarnessKubernetesClie
 
     public Task<HarnessPodState?> GetHarnessPodStateAsync(string ns, string jobName, CancellationToken ct = default)
     {
+        lock (Calls) Calls.Add("poll");
+        if (PollsUntilGone is { } untilGone && DeletedJobs.Contains(jobName) && ++_pollsSinceDelete >= untilGone)
+            return Task.FromResult<HarnessPodState?>(null);
         if (!Created)
         {
             if (Existing is null)
@@ -92,12 +101,15 @@ internal sealed class FakeKubernetes : IKubernetesClient, IHarnessKubernetesClie
     public Task DeleteJobAsync(string ns, string jobName, CancellationToken ct = default)
     {
         DeletedJobs.Add(jobName);
+        lock (Calls) Calls.Add("delete-job");
+        _pollsSinceDelete = -1;
         return Task.CompletedTask;
     }
 
     public Task DeleteSecretAsync(string ns, string secretName, CancellationToken ct = default)
     {
         DeletedSecrets.Add(secretName);
+        lock (Calls) Calls.Add("delete-secret");
         return Task.CompletedTask;
     }
 

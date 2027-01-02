@@ -141,9 +141,10 @@ public partial class KubernetesClient : IKubernetesClient, IDisposable
     {
         _logger?.LogInformation("Deleting K8s Job {JobName} in namespace {Namespace}", jobName, ns);
 
-        // propagationPolicy=Background ensures the Job's Pods are also cleaned up
+        // propagationPolicy=Foreground: the Job's Pods go too, and the Job stays until they are gone (past their
+        // termination grace), so "the Job is gone" means nothing of it still runs.
         var response = await _httpClient.DeleteAsync(
-            $"apis/batch/v1/namespaces/{ns}/jobs/{jobName}?propagationPolicy=Background", ct);
+            $"apis/batch/v1/namespaces/{ns}/jobs/{jobName}?propagationPolicy=Foreground", ct);
 
         if (!response.IsSuccessStatusCode)
         {

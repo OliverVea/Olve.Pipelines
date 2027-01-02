@@ -129,6 +129,30 @@ public sealed class HarnessJobControl(
         }
     }
 
+    /// <summary>
+    /// Waits until the Job is gone (deleted in the foreground, so its pods have stopped), polling every
+    /// <paramref name="pollInterval"/>, at most <paramref name="timeout"/>. False when it is still there.
+    /// </summary>
+    public async Task<bool> WaitGoneAsync(string jobName, TimeSpan pollInterval, TimeSpan timeout, CancellationToken ct)
+    {
+        var until = timeProvider.GetUtcNow() + timeout;
+        while (true)
+        {
+            try
+            {
+                if (await GetStateAsync(jobName, ct) is null)
+                    return true;
+            }
+            catch (HttpRequestException e)
+            {
+                logger.LogDebug(e, "Could not read K8s Job '{JobName}' while waiting for it to be gone", jobName);
+            }
+            if (timeProvider.GetUtcNow() >= until)
+                return false;
+            await Task.Delay(pollInterval, timeProvider, ct);
+        }
+    }
+
     public async Task DeleteJobAsync(string jobName)
     {
         try

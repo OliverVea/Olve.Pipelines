@@ -43,23 +43,9 @@ public sealed class ExecuteRollbackHandler(
         return done switch
         {
             RollbackOutcome.Started s => new Contract.RollbackResultStarted { Plan = plan, Run = s.Run.Number },
-            RollbackOutcome.Joined j => new Contract.RollbackResultJoined { Plan = plan, Run = j.Run.Number },
             RollbackOutcome.NothingToDo => new Contract.RollbackResultNothingToDo { Plan = plan },
             _ => new Contract.RollbackResultRefused { Plan = plan },
         };
-    }
-}
-
-[OperationHandler]
-public sealed class ContinueRollbackHandler(RollbackService rollbacks, RollbackViews views, IStateDurability durability, IHttpContextAccessor http) : Contract.IRollbacksContinueRollbackHandler
-{
-    public async Task<Contract.RollbacksContinueRollbackResponse> HandleAsync(Contract.RollbacksContinueRollbackRequest request, CancellationToken cancellationToken)
-    {
-        var id = PipelineViews.PipelineId(request.PipelineId);
-        var run = rollbacks.Continue(id, SecretViews.Actor(http.HttpContext?.User));
-        return (await durability.SavedAsync(run, cancellationToken)).TryPickProblems(out var problems, out var continued)
-            ? RunViews.Fail<Contract.RollbacksContinueRollbackResponse>(problems, p => new Contract.RollbacksContinueRollbackResponse.NotFound(p), p => new Contract.RollbacksContinueRollbackResponse.Conflict(p), p => new Contract.RollbacksContinueRollbackResponse.Conflict(p), p => new Contract.RollbacksContinueRollbackResponse.ServiceUnavailable(p))
-            : new Contract.RollbacksContinueRollbackResponse.Ok(views.ToApi(continued));
     }
 }
 

@@ -1,12 +1,14 @@
 using Olve.Utilities.Paginations;
 using System.Text;
 using System.Text.Json.Nodes;
+using Olve.Pipelines.Configuration;
 using Olve.Pipelines.Jobs;
 using Olve.Pipelines.Pipelines;
 using Olve.Pipelines.Pipelines.Manifests;
 using Olve.Pipelines.Pipelines.Runs;
 using Olve.Pipelines.Pipelines.Scheduling;
 using Olve.Pipelines.Pipelines.Triggers;
+using Olve.Pipelines.UnitTests.Harness;
 using Olve.Pipelines.UnitTests.Manifests;
 using Olve.Results.TUnit;
 using static Olve.Pipelines.UnitTests.Scheduling.SchedulerScenario;
@@ -507,6 +509,23 @@ public class JobLogNoteTests
         await Assert.That(log.Status).IsEqualTo(Olve.Pipelines.Api.AttemptState.InProgress);
         await Assert.That(log.Complete).IsFalse();
         await Assert.That(log.Text).IsEqualTo("cloning\n");
+    }
+
+    [Test]
+    public async Task StepLog_OfAFinishedAttemptWithoutALog_IsNotFound()
+    {
+        var s = new SchedulerScenario();
+        var run = s.Start(Input());
+        var attempt = s.Succeed(run, "checkout");
+        var s3 = new FakeS3();
+        var handler = new GetStepLogsHandler(s.D.RunService, s.D.AttemptService,
+            new JobLogService(s3.Client(), new StorageOptions(FakeS3.Bucket), s.D.AttemptService, new FakeLive(null)));
+
+        var response = await handler.HandleAsync(new Olve.Pipelines.Api.RunStepsLogsRequest(s.Pipeline.Id.Value.Value, run.Number, "checkout", null), default);
+
+        var problem = ((Olve.Pipelines.Api.RunStepsLogsResponse.NotFound)response).Body;
+        await Assert.That(problem.Status).IsEqualTo(404);
+        await Assert.That(problem.Detail).IsEqualTo($"Logs not available for attempt '{attempt.Id}'.");
     }
 
     [Test]

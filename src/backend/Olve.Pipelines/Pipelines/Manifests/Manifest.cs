@@ -251,14 +251,3 @@ public static class ManifestRoots
 {
     public const string Input = "input";
 }
-
-public static class StepKinds
-{
-    public const string Custom = "custom";
-    public const string Script = "script";
-    public const string GitHubSource = "gitHubSource";
-    public const string ImageBuild = "imageBuild";
-    public const string HelmDeployOverSsh = "helmDeployOverSsh";
-    public const string HelmDeployInCluster = "helmDeployInCluster";
-    public const string ComposeDeploy = "composeDeploy";
-}

@@ -43,8 +43,8 @@ public class SelectTests
             ["discriminator"] = "kind",
             ["cases"] = new JsonObject
             {
-                ["ssh"] = new JsonArray(new JsonObject { ["steps"] = new JsonArray(Variant(count, StepKinds.HelmDeployOverSsh, "target.kind=ssh", false)) }),
-                ["inCluster"] = new JsonArray(new JsonObject { ["steps"] = new JsonArray(Variant(count, StepKinds.HelmDeployInCluster, "target.kind=inCluster", true)) }),
+                ["ssh"] = new JsonArray(new JsonObject { ["steps"] = new JsonArray(Variant(count, "helmDeployOverSsh", "target.kind=ssh", false)) }),
+                ["inCluster"] = new JsonArray(new JsonObject { ["steps"] = new JsonArray(Variant(count, "helmDeployInCluster", "target.kind=inCluster", true)) }),
             },
         };
         node["stages"]!.AsArray().Insert(1, select);
@@ -131,11 +131,11 @@ public class SelectTests
         var inCluster = TestRunDomain.Pick(RunPlan.ForConfig(manifest, Config("""{"kind":"inCluster"}""")));
 
         await Assert.That(ssh.TryGetStep("count", out var stage, out var step)).IsTrue();
-        await Assert.That(step!.Kind).IsEqualTo(StepKinds.HelmDeployOverSsh);
+        await Assert.That(step!.Kind).IsEqualTo("helmDeployOverSsh");
         await Assert.That(stage!.Cases).IsEquivalentTo(["target.kind=ssh"]);
         await Assert.That(ssh.Selected["target"]).IsEqualTo("ssh");
         await Assert.That(inCluster.TryGetStep("count", out _, out var other)).IsTrue();
-        await Assert.That(other!.Kind).IsEqualTo(StepKinds.HelmDeployInCluster);
+        await Assert.That(other!.Kind).IsEqualTo("helmDeployInCluster");
         await RunPlan.ForConfig(manifest, Config("""{"kind":"docker"}""")).Problems.IsSingle<ResultProblem>("select 'target': the config's kind (docker) is not one of its cases (ssh, inCluster)");
         await Assert.That(RunPlan.From(manifest).TryGetStep("count", out _, out _)).IsFalse();
     }
@@ -157,9 +157,9 @@ public class SelectTests
     // doesn't exist and the run Succeeds. Parse(written) rewrites to the same text even with the cases empty,
     // so this reads what a run reads: the canonical text as stored on the version.
     [Test]
-    [Arguments("""{"kind":"ssh","host":"h"}""", StepKinds.HelmDeployOverSsh, false)]
-    [Arguments("""{"kind":"inCluster"}""", StepKinds.HelmDeployInCluster, false)]
-    [Arguments("""{"kind":"ssh","host":"h"}""", StepKinds.HelmDeployOverSsh, true)]
+    [Arguments("""{"kind":"ssh","host":"h"}""", "helmDeployOverSsh", false)]
+    [Arguments("""{"kind":"inCluster"}""", "helmDeployInCluster", false)]
+    [Arguments("""{"kind":"ssh","host":"h"}""", "helmDeployOverSsh", true)]
     public async Task ARunOfTheStoredManifest_HasTheSelectedCasesSteps(string target, string kind, bool underWhen)
     {
         var manifest = Manifest(n =>

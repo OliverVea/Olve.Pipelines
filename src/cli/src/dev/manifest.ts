@@ -15,7 +15,6 @@ export type DevStep = {
   /** The tagged mappings (`{ref}`, `{const}`, nested objects) the input is built from. */
   input: JsonObject;
   optionalInputs: Record<string, boolean>;
-  isFailureHandler: boolean;
   /** External input name -> its model. */
   externalInputs: Record<string, string>;
   /** The step runs its preflight before it waits for its external inputs. */
@@ -54,7 +53,6 @@ export type DevManifest = {
   secrets: { name: string; description: string }[];
   triggers: JsonObject[];
   stages: StageNode[];
-  failureHandlers: { step: DevStep; scope?: string[] }[];
   /** The checks run on pull requests. */
   ci?: DevCi;
 };
@@ -109,15 +107,6 @@ export function parseManifest(text: string): DevManifest {
     ),
     triggers: arr(m.triggers).flatMap((t) => (obj(t) ? [obj(t)!] : [])),
     stages: parseNodes(arr(m.stages)),
-    failureHandlers: arr(m.failureHandlers).flatMap((h) => {
-      const handler = obj(h);
-      const step = obj(handler?.step);
-      if (!handler || !step) return [];
-      const scope = Array.isArray(handler.steps)
-        ? handler.steps.flatMap((s) => (typeof s === 'string' ? [s] : []))
-        : undefined;
-      return [{ step: parseStep(step, true), scope }];
-    }),
     ...(ci
       ? {
           ci: {
@@ -127,7 +116,7 @@ export function parseManifest(text: string): DevManifest {
             secrets: arr(ci.secrets).flatMap((s) => (typeof s === 'string' ? [s] : [])),
             stages: parseNodes(arr(ci.stages)),
             onClose: arr(obj(ci.onClose)?.steps).flatMap((s) =>
-              obj(s) ? [parseStep(obj(s)!, false)] : [],
+              obj(s) ? [parseStep(obj(s)!)] : [],
             ),
           },
         }
@@ -143,7 +132,7 @@ function parseNodes(nodes: Json[]): StageNode[] {
     if (Array.isArray(node.steps))
       result.push({
         kind: 'stage',
-        steps: node.steps.flatMap((s) => (obj(s) ? [parseStep(obj(s)!, false)] : [])),
+        steps: node.steps.flatMap((s) => (obj(s) ? [parseStep(obj(s)!)] : [])),
         ...(str(node.systemName) !== undefined
           ? { systemName: str(node.systemName) }
           : {}),
@@ -173,7 +162,7 @@ function parseNodes(nodes: Json[]): StageNode[] {
   return result;
 }
 
-function parseStep(step: JsonObject, isFailureHandler: boolean): DevStep {
+function parseStep(step: JsonObject): DevStep {
   const optionalInputs: Record<string, boolean> = {};
   const cellsInputs: Record<string, boolean> = {};
   for (const [key, type] of Object.entries(obj(step.inputTypes) ?? {})) {
@@ -190,7 +179,6 @@ function parseStep(step: JsonObject, isFailureHandler: boolean): DevStep {
     secrets: arr(step.secrets).flatMap((s) => (typeof s === 'string' ? [s] : [])),
     input: structuredClone(obj(step.input) ?? {}),
     optionalInputs,
-    isFailureHandler,
     externalInputs: Object.fromEntries(
       Object.entries(obj(step.externalInputs) ?? {}).map(([k, v]) => [
         k,
@@ -240,7 +228,7 @@ export function* stageSteps(nodes: StageNode[]): Generator<DevStep> {
 }
 
 export function allSteps(m: DevManifest): DevStep[] {
-  return [...stageSteps(m.stages), ...m.failureHandlers.map((h) => h.step)];
+  return [...stageSteps(m.stages)];
 }
 
 export const findStep = (m: DevManifest, name: string) =>

@@ -254,10 +254,6 @@ async function runOne(
   pool.input = buildPipelineInput(manifest.inputSchema, pool.input, pairs);
   if (inputFile !== undefined) session.copyInput(inputFile);
   else {
-    if (placed.step.isFailureHandler)
-      throw new CliError(
-        `'${placed.step.name}' is a failure handler: pass its FailureContext with --input-file.`,
-      );
     const assembly = assemble(placed.step, pool, manifest);
     if (assembly.problems.length)
       throw new CliError(assembly.problems.map((p) => `${placed.step.name}: ${p}`));

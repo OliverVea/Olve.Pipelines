@@ -95,7 +95,7 @@ export function select(
   return selected;
 }
 
-/** Where `stepName` runs under this config; a failure handler has no stage. */
+/** Where `stepName` runs under this config. */
 export function placeStep(
   manifest: DevManifest,
   stepName: string,
@@ -108,10 +108,9 @@ export function placeStep(
       `'${stepName}' is in several select cases (${[...new Set(placements.flatMap((p) => p.cases))].join(', ')}); pass --config or --config-from to pick one.`,
     );
   const step = findStep(manifest, stepName);
-  if (step?.isFailureHandler) return { step, stage: 0, conditions: [], cases: [] };
   if (step)
     throw new CliError(`'${stepName}' is not in the select case this config picks.`);
   throw new CliError(
-    `Unknown step '${stepName}' (steps: ${[...new Set(flatten(manifest).map((p) => p.step.name)), ...manifest.failureHandlers.map((h) => h.step.name)].join(', ')}).`,
+    `Unknown step '${stepName}' (steps: ${[...new Set(flatten(manifest).map((p) => p.step.name))].join(', ')}).`,
   );
 }

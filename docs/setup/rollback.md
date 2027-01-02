@@ -193,7 +193,9 @@ plan reads run history, so the steps the failed rollback already put back stay, 
 rest.
 
 A redeploy never starts while the step's previous pod is still shutting down: a cancelled step's
-Job is deleted in the foreground, and the next attempt of that step waits until it is gone.
+Job is deleted in the foreground, and the next attempt of that step waits until it is gone. The
+library helm deploys (`helmDeployInCluster`, `helmDeployOverSsh`) first roll back a release left
+stuck in `pending-upgrade` (by an upgrade killed halfway), so the redeploy isn't refused by helm.
 
 The blocks are ordinary step blocks, so they hold what any blocked step holds: a run that reaches
 the cut stage waits there (each held run waits, and the stage's unblocked steps still run; see

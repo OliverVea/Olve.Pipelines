@@ -18,6 +18,7 @@ import { serviceUrl } from './checks.ts';
 import {
   chartDirectory,
   deployOverSsh,
+  helmClearPendingUpgradeCommand,
   DEFAULT_ROLLOUT_TIMEOUT_SECONDS,
   HELM_DEPLOY_IMAGE,
   helmFlags,
@@ -486,7 +487,18 @@ export function targetDeploy(
         namespace,
         images: flags.map((f) => `${f.repository}@${f.digest}`).join(' '),
       });
+      const helmEnv = {
+        HOME: home,
+        HELM_CACHE_HOME: join(home, 'cache'),
+        HELM_CONFIG_HOME: join(home, 'config'),
+        HELM_DATA_HOME: join(home, 'data'),
+      };
       try {
+        // An upgrade killed halfway leaves the release pending-upgrade, and helm refuses the next one.
+        await ctx.exec(['sh', '-c', helmClearPendingUpgradeCommand(release, namespace)], {
+          cwd: chartDir,
+          env: helmEnv,
+        });
         await ctx.exec(
           [
             'helm',
@@ -501,15 +513,7 @@ export function targetDeploy(
             '--wait',
             `--timeout=${rolloutTimeout}s`,
           ],
-          {
-            cwd: chartDir,
-            env: {
-              HOME: home,
-              HELM_CACHE_HOME: join(home, 'cache'),
-              HELM_CONFIG_HOME: join(home, 'config'),
-              HELM_DATA_HOME: join(home, 'data'),
-            },
-          },
+          { cwd: chartDir, env: helmEnv },
         );
       } finally {
         removeSecretFiles();

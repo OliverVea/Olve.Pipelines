@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'vitest';
 import { diffLines, foldDiff } from '../src/model/diff.js';
-import { formFields, parseField, constraintHint } from '../src/model/schema-form.js';
+import {
+  collectInput,
+  formFields,
+  parseField,
+  constraintHint,
+} from '../src/model/schema-form.js';
 import {
   documentSchema,
   propertiesAt,
@@ -110,6 +115,30 @@ describe('schema-form', () => {
   ])('%s %j', (name, text, expected) =>
     expect(parseField(fields[name], text)).toEqual(expected),
   );
+
+  test('trigger again sends the whole input, edits over the previous run', () => {
+    const form = formFields({
+      type: 'object',
+      required: ['name'],
+      properties: {
+        name: { type: 'string' },
+        port: { type: 'integer' },
+        ratio: { type: 'number' },
+        note: { type: 'string' },
+      },
+    });
+    const initial = { name: 'abc', port: 80, ratio: 0.5, note: '', hidden: 'kept' };
+    const text = { name: 'abc', port: '8080', ratio: '', note: '' };
+    expect(collectInput(form, text, initial)).toEqual({
+      name: 'abc',
+      port: 8080,
+      note: '',
+      hidden: 'kept',
+    });
+  });
+
+  test('an invalid field collects nothing', () =>
+    expect(collectInput(formFields(schema), { name: 'abc' }, null)).toBeUndefined());
 
   test.each([
     ['name', 'pattern ^[a-z]+$, min length 2, max length 5'],

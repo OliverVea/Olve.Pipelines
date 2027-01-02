@@ -18,7 +18,7 @@ public sealed class ListBlockedStepsHandler(PipelineService pipelines, StepBlock
             ? new Contract.StepsBlockedResponse.Ok(blocks.ListBlocked(id)
                 .Order(StringComparer.Ordinal)
                 .Paginate(request.Pagination)
-                .Map(step => new Contract.BlockedStep { Id = step, Step = step }))
+                .Map(step => new Contract.BlockedStep { Id = step }))
             : new Contract.StepsBlockedResponse.NotFound(PipelineViews.NotFound(id)));
     }
 }
@@ -105,10 +105,8 @@ public static class StepViews
     {
         Id = h.AttemptId.Value.Value,
         RunNumber = h.RunNumber,
-        RunStatus = PipelineViews.ToApi(h.RunStatus),
         VersionNumber = h.VersionNumber,
         VersionStamp = h.VersionStamp,
-        AttemptId = h.AttemptId.Value.Value,
         AttemptNumber = h.AttemptNumber,
         Status = h.Status,
         Reason = h.Reason,
@@ -157,8 +155,6 @@ public static class StepViews
             FlakyFailures = s.FlakyFailures,
             ReproducedFailures = s.ReproducedFailures,
             UnverifiedFailures = s.UnverifiedFailures,
-            FlakyRate = s.FlakyRate,
-            FlakyRuns = s.FlakyRuns,
         })],
         Notes = r.Notes,
     };

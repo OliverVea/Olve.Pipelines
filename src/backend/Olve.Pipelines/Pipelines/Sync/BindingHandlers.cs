@@ -79,10 +79,7 @@ public sealed class GetBindingStatusHandler(
         var status = binding.Status;
         return Task.FromResult<Contract.BindingsStatusResponse>(new Contract.PipelineBindingStatus
         {
-            PipelineId = binding.PipelineId.Value.Value,
-            Repo = binding.Repo,
             Branch = binding.Branch,
-            Path = binding.Path,
             LastPushSha = binding.LastPushSha,
             LastReconciledSha = binding.LastReconciledSha,
             Head = BindingViews.ToApi(binding.Head),
@@ -192,19 +189,6 @@ public static class BindingViews
         Branch = b.Branch,
         Path = b.Path,
         CredentialsSecret = b.CredentialsSecret,
-        LastPushSha = b.LastPushSha,
-        LastReconciledSha = b.LastReconciledSha,
-        Head = ToApi(b.Head),
-        Status = new Contract.ReconcileStatus
-        {
-            Result = ToApi(b.Status.Result),
-            LastSyncTime = b.Status.LastSyncTime,
-            Problems = b.Status.Problems,
-            Warnings = b.Status.Warnings ?? [],
-            Sha = b.Status.Sha,
-            InProgress = b.Status.InProgress,
-            VersionNumber = b.Status.VersionNumber,
-        },
         CreatedAt = b.CreatedAt,
         Polls = b.Polls,
     };

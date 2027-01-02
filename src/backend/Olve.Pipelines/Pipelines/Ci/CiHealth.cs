@@ -3,16 +3,15 @@ using Olve.Pipelines.Pipelines.Versions;
 
 namespace Olve.Pipelines.Pipelines.Ci;
 
-/// <summary>Open pull requests by their latest CI run (failing, running) and the merge queue's length.</summary>
-public sealed record CiHealth(int Open, int Failing, int Running, int Queued);
+/// <summary>Open pull requests by their latest CI run (failing, running).</summary>
+public sealed record CiHealth(int Open, int Failing, int Running);
 
 /// <summary>A pipeline's <see cref="CiHealth"/>: null when its active version declares no CI. Stateless query; transient.</summary>
 public class CiHealthService(
     PipelineActivationService activations,
     CiPlanCache plans,
     PullRequestService pulls,
-    CiRunService runs,
-    CiQueueService queue)
+    CiRunService runs)
 {
     public CiHealth? Get(Id<Pipeline> pipelineId)
     {
@@ -25,7 +24,6 @@ public class CiHealthService(
         return new CiHealth(
             open.Count,
             latest.Count(r => r.Status is RunStatus.Failed),
-            latest.Count(r => r.Status is RunStatus.Running),
-            queue.Unfinished(pipelineId).Count);
+            latest.Count(r => r.Status is RunStatus.Running));
     }
 }

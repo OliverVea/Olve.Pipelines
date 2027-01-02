@@ -35,7 +35,7 @@ public class PushTriggerHandler(
             return Result.Success();
         }
 
-        var outcome = await mapping.MapAndStartAsync(binding.PipelineId, PushTrigger.PushName, RunTriggerKind.Push,
+        var outcome = await mapping.MapAndStartAsync(binding.PipelineId, PushTrigger.PushName,
             PushEvent(binding.Repo, binding.Branch, headSha), ct, origin);
         return outcome.TryPickProblems(out var startProblems) ? Result.Failure(startProblems) : Result.Success();
     }

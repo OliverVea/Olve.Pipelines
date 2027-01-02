@@ -174,15 +174,4 @@ public class StepFileApiTests
         await Assert.That(problem.Errors.Single().Message).IsEqualTo(expected);
         await Assert.That(problem.Errors.Single().Field).IsEqualTo("path");
     }
-
-    [Test]
-    public async Task GetSize_IsTheStoredSize_OrNullWhenMissing()
-    {
-        var c = Build();
-        c.Store(2, "a.txt", "four");
-        var attempt = c.S.Latest(c.Run, "checkout")!;
-
-        await Assert.That(await c.Files.GetSizeAsync(attempt, "a.txt", default)).IsEqualTo(4L);
-        await Assert.That(await c.Files.GetSizeAsync(attempt, "gone.txt", default)).IsNull();
-    }
 }

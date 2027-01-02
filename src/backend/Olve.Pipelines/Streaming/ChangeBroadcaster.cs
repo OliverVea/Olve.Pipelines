@@ -62,9 +62,9 @@ public sealed class ChangeBroadcaster(TimeProvider time, ILogger<ChangeBroadcast
         Id<Pipeline>? filter, string? lastEventId, [EnumeratorCancellation] CancellationToken ct)
     {
         using var subscription = Subscribe(filter, lastEventId);
-        yield return new ServerSentEvent<Contract.ChangeEvent>(new Contract.StreamHello { LastEventId = subscription.CurrentId }, subscription.CurrentId);
+        yield return new ServerSentEvent<Contract.ChangeEvent>(new Contract.StreamHello(), subscription.CurrentId);
         if (subscription.NeedsResync)
-            yield return new ServerSentEvent<Contract.ChangeEvent>(new Contract.StreamResync { Reason = "missed-events" });
+            yield return new ServerSentEvent<Contract.ChangeEvent>(new Contract.StreamResync());
 
         await foreach (var item in SseStreams.WithHeartbeat(subscription.Reader, time, SseStreams.HeartbeatInterval, Heartbeat, ct))
             yield return item;

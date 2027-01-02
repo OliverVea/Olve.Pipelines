@@ -17,7 +17,7 @@ namespace Olve.Pipelines.Pipelines;
 /// <param name="HeldRuns">Running runs held at a blocked step.</param>
 /// <param name="Pending">A version waiting for its config or secrets (or the active one, held), with the reasons.</param>
 /// <param name="ExpiringSecrets">Secrets expired or expiring within <see cref="PipelineSecretExpiryService.Warning"/>, soonest first.</param>
-/// <param name="Ci">Open pull requests and the merge queue; null when the pipeline declares no CI.</param>
+/// <param name="Ci">Open pull requests; null when the pipeline declares no CI.</param>
 /// <param name="Disabled">Set while the pipeline is disabled.</param>
 public record PipelineHealth(
     string Status,
@@ -25,7 +25,6 @@ public record PipelineHealth(
     RunSummary? LastSettledRun,
     int RunningRuns,
     PipelineActivation? Activation,
-    bool Draining,
     string[] BlockedSteps,
     RunSummary[] HeldRuns,
     PendingVersionInfo? Pending = null,
@@ -58,7 +57,6 @@ public class PipelineHealthService(
             lastSettled is null ? null : views.Summarize(lastSettled),
             running.Count,
             activation,
-            activation is PipelineActivation.Draining,
             blocks.ListBlocked(pipelineId).ToArray(),
             running.Where(r => r.HeldAt is not null).Select(views.Summarize).ToArray(),
             PendingInfo(pendingVersions, activation, pipelineId),

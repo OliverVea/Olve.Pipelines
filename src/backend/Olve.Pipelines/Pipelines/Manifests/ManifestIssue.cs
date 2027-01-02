@@ -108,12 +108,9 @@ public static class ManifestIssueCodes
     public const string SecretDuplicate = "secret-duplicate";
     public const string SecretUndeclared = "secret-undeclared";
     public const string SecretDuplicateInStep = "step-secret-duplicate";
-    public const string WebhookSecretUndeclared = "webhook-secret-undeclared";
 
     // ── triggers ──
     public const string TriggerPushDuplicate = "trigger-push-duplicate";
-    public const string TriggerNameDuplicate = "trigger-name-duplicate";
-    public const string TriggerNameInvalid = "trigger-name-invalid";
 
     // ── config ──
     public const string ConfigNameInvalid = "config-name-invalid";

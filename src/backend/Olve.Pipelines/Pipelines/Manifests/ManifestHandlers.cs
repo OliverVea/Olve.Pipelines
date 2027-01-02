@@ -42,7 +42,6 @@ public static class ManifestValidation
     private static Contract.ManifestIssue ToApi(ManifestIssue issue) => new()
     {
         Code = issue.Code,
-        Severity = issue.Severity == ManifestIssueSeverity.Error ? Contract.ManifestIssueSeverity.Error : Contract.ManifestIssueSeverity.Warning,
         Message = issue.Message,
         Path = issue.Path,
         Step = issue.Step,

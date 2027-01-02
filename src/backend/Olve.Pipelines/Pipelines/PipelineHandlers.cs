@@ -76,12 +76,11 @@ public static class PipelineViews
         LastSettledRun = h.LastSettledRun is null ? null : ToApi(h.LastSettledRun),
         RunningRuns = h.RunningRuns,
         Activation = ToApi(h.Activation),
-        Draining = h.Draining,
         BlockedSteps = h.BlockedSteps,
         HeldRuns = [.. h.HeldRuns.Select(ToApi)],
         Pending = h.Pending is null ? null : ToApi(h.Pending),
         ExpiringSecrets = [.. (h.ExpiringSecrets ?? []).Select(e => new Api.ExpiringSecret { Name = e.Name, ExpiresAt = e.ExpiresAt, Expired = e.Expired })],
-        Ci = h.Ci is { } ci ? new Api.CiHealth { Open = ci.Open, Failing = ci.Failing, Running = ci.Running, Queued = ci.Queued } : null,
+        Ci = h.Ci is { } ci ? new Api.CiHealth { Open = ci.Open, Failing = ci.Failing, Running = ci.Running } : null,
         Disabled = h.Disabled is null ? null : ToApi(h.Disabled),
     };
 
@@ -151,18 +150,13 @@ public static class PipelineViews
     {
         PipelineActivation.Active a => new Api.PipelineActivationActive
         {
-            VersionId = a.VersionId.Value.Value,
             VersionNumber = a.VersionNumber,
-            Since = a.Since,
         },
         PipelineActivation.Draining d => new Api.PipelineActivationDraining
         {
-            FromVersionId = d.FromVersionId.Value.Value,
             FromVersionNumber = d.FromVersionNumber,
-            ToVersionId = d.ToVersionId.Value.Value,
             ToVersionNumber = d.ToVersionNumber,
             CancelRunning = d.CancelRunning,
-            Since = d.Since,
         },
         _ => null,
     };
@@ -170,7 +164,6 @@ public static class PipelineViews
     public static Api.PendingVersionInfo ToApi(PendingVersionInfo p) => new()
     {
         Version = p.Version,
-        Since = p.Since,
         Held = p.Held,
         Reasons = p.Reasons,
         ChangedDefaults = [.. p.ChangedDefaults.Select(c => new Api.ChangedDefault { Path = c.Path, From = c.From, To = c.To })],
@@ -178,8 +171,7 @@ public static class PipelineViews
 
     private static Api.PipelineStageSummary ToApi(PipelineStageSummary s) => new()
     {
-        When = [.. s.When.Select(c => new Api.RunStageCondition { Field = c.Field, Values = c.Values })],
-        Steps = [.. s.Steps.Select(st => new Api.PipelineStepSummary { Name = st.Name, Status = st.Status, RunNumber = st.RunNumber, At = st.At, Links = RunViews.ToApi(st.Links) })],
+        Steps = [.. s.Steps.Select(st => new Api.PipelineStepSummary { Name = st.Name, Status = st.Status, RunNumber = st.RunNumber, At = st.At })],
     };
 
     private static Api.PipelineStatus Status(string status) => status switch

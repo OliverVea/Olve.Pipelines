@@ -26,9 +26,7 @@ public class EndpointAuthTests
         "GET /install.ps1",
         "GET /install.sh",
         WebUi,
-        "HEAD /download/{**asset}",
         "POST /api/hooks/inputs/{runId}/{step}/{input}/{mac}",
-        "POST /api/hooks/{pipelineId}/{trigger}",
         "POST /api/webhooks/binding/{bindingId}/github",
     ];
 

@@ -105,7 +105,7 @@ public class CiQueueTests
         await Assert.That(run.MainSha).IsEqualTo(CiScenario.MainSha);
         await Assert.That(run.Tree).IsEqualTo($"tree-{CiScenario.MainSha}+a");
         await Assert.That(s.Entry(7).State).IsEqualTo(CiQueueState.Testing);
-        await Assert.That(s.Get<CiHealthService>().Get(s.Pipeline.Id)).IsEqualTo(new CiHealth(1, 0, 0, 1));
+        await Assert.That(s.Get<CiHealthService>().Get(s.Pipeline.Id)).IsEqualTo(new CiHealth(1, 0, 0));
 
         s.SucceedAll(run);
         await s.ProcessQueueAsync();

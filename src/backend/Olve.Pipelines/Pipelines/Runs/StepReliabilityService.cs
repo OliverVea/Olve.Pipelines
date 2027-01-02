@@ -109,9 +109,7 @@ public class StepReliabilityService(RunService runs, AttemptService attempts, Ru
             aboveUsual,
             flaky.Count,
             reproduced,
-            ownFailures - flaky.Count - reproduced,
-            (double)flaky.Count / outcomes.Count,
-            flaky.Select(f => f.Run.Number).Distinct().OrderDescending().ToArray());
+            ownFailures - flaky.Count - reproduced);
     }
 
     /// <summary>Compares a step with itself, so a step that always fails a lot is usual and one that starts to is not.</summary>
@@ -240,8 +238,6 @@ public record ReliabilityRuns(int Settled, int FailedForNoReason, double Rate, i
 /// <param name="FlakyFailures">Own failures where the same code and input also succeeded.</param>
 /// <param name="ReproducedFailures">Own failures where the same code and input failed again and never succeeded.</param>
 /// <param name="UnverifiedFailures">Own failures whose code and input never ran again.</param>
-/// <param name="FlakyRate"><see cref="FlakyFailures"/> over <see cref="Attempts"/>.</param>
-/// <param name="FlakyRuns">The runs with a flaky failure, newest first.</param>
 public record StepReliability(
     string Step,
     int Attempts,
@@ -255,6 +251,4 @@ public record StepReliability(
     bool AboveUsual,
     int FlakyFailures,
     int ReproducedFailures,
-    int UnverifiedFailures,
-    double FlakyRate,
-    int[] FlakyRuns);
+    int UnverifiedFailures);

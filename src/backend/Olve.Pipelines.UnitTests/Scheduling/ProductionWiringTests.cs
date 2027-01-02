@@ -67,7 +67,7 @@ public class ProductionWiringTests
         await Assert.That(provider.GetServices<IHostedService>().Select(s => s.GetType()).Distinct()).IsEquivalentTo(new[]
         {
             typeof(BindingHookRegistrationService), typeof(BindingHookPersistenceService), typeof(DeployPollService), typeof(PushTriggerService),
-            typeof(PollScheduler), typeof(WebhookTriggerService), typeof(JobRunner), typeof(StartupRunner),
+            typeof(PollScheduler), typeof(JobRunner), typeof(StartupRunner),
             typeof(ConfigurationPersistenceService), typeof(RunPersistenceService), typeof(RetentionService),
             typeof(PullRequestCatchUpService), typeof(CiPersistenceService), typeof(CiTriggerService), typeof(CiStatusDelivery), typeof(CiQueueProcessor), typeof(PreviewRetryLoop),
         });

@@ -51,7 +51,6 @@ public sealed class PipelinesApi(HttpClient http)
         return start switch
         {
             RunStartStarted s => s.Run,
-            RunStartDeduplicated d => d.Run,
             _ => throw new InvalidOperationException($"The run did not start: {Outcome(start)}"),
         };
     }
@@ -60,7 +59,6 @@ public sealed class PipelinesApi(HttpClient http)
     public static string Outcome(RunStart start) => start switch
     {
         RunStartStarted => "started",
-        RunStartDeduplicated => "deduplicated",
         RunStartQueued => "queued",
         _ => start.GetType().Name,
     };

@@ -92,10 +92,8 @@ public static class ApiHandlerConfiguration
         api.RunStepsDownload.WithTags("Steps").WithSummary("Download a step file");
         // Inbound hooks are verified by their own signature or URL, not a token.
         api.BindingWebhooksGithub.AllowAnonymous().WithTags("Bindings").WithSummary("GitHub push webhook");
-        api.WebhookTriggersReceive.AllowAnonymous().WithTags("Triggers").WithSummary("Deliver a webhook trigger");
         api.WebhookTriggersAnswerCallback.AllowAnonymous().WithTags("Runs").WithSummary("Answer a callback input");
         api.CliDownloadsDownload.AllowAnonymous().WithTags("Distribution").WithSummary("Download pl");
-        api.CliDownloadsHead.AllowAnonymous().WithTags("Distribution").WithSummary("Check a pl download");
         api.CliInstallShell.AllowAnonymous().WithTags("Distribution").WithSummary("Get the install script");
         api.CliInstallPowerShell.AllowAnonymous().WithTags("Distribution").WithSummary("Get the Windows install script");
     }

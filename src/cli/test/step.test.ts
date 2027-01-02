@@ -164,7 +164,7 @@ describe('step', () => {
         ? { body: slice([alpha]) }
         : req.method === 'POST'
           ? { body: { step: 'deploy-prod', blocked: true } }
-          : { body: slice([{ id: 'deploy-prod', step: 'deploy-prod' }]) },
+          : { body: slice([{ id: 'deploy-prod' }]) },
     );
     const result = await pl(['step', 'block', 'alpha/deploy-prod'], { fetch });
     expect(result.code).toBe(0);

@@ -113,7 +113,7 @@ public class RunService(
             return new ResultProblem("'{0}' is not a completion status.", status);
 
         var now = timeProvider.GetUtcNow();
-        return Transition(id, r => r with { Status = status, FinishedAt = now, HeldAt = null, Pause = null });
+        return Transition(id, r => r with { Status = status, FinishedAt = now, HeldAt = null });
     }
 
     public Result<Run> Cancel(Id<Run> id) => Complete(id, RunStatus.Cancelled);
@@ -166,17 +166,17 @@ public class RunService(
         return store.Mutate(id, r => r.Status is RunStatus.Running ? r with { HeldAt = stepName } : r);
     }
 
-    /// <summary>Sets (or clears, with null) the pause of a Running run.</summary>
+    /// <summary>Sets the pause of a Running run, or clears (null) the pause of any run.</summary>
     public Result<Run> SetPause(Id<Run> id, RunPause? pause)
     {
         if (!store.TryGet(id, out var current))
             return new NotFoundProblem("Run '{0}' not found.", id);
-        if (current.Status is not RunStatus.Running)
+        if (pause is not null && current.Status is not RunStatus.Running)
             return new ConflictProblem("Run #{0} is not deploying: it is {1}.", current.Number, current.Status);
         if (current.Pause == pause)
             return current;
 
-        var mutated = store.Mutate(id, r => r.Status is RunStatus.Running ? r with { Pause = pause } : r);
+        var mutated = store.Mutate(id, r => pause is null || r.Status is RunStatus.Running ? r with { Pause = pause } : r);
         if (mutated.TryPickProblems(out var problems))
             return problems;
         return store.TryGet(id, out var after) ? after : new NotFoundProblem("Run '{0}' not found.", id);

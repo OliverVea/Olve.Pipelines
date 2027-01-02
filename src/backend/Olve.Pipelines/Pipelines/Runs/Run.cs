@@ -20,7 +20,8 @@ namespace Olve.Pipelines.Pipelines.Runs;
 /// <param name="ConfigSnapshot">The config snapshot pinned at run start (<c>config #N</c>); null when the version declares no config.
 /// Continues and step reruns keep it; only a new run picks up newer config.</param>
 /// <param name="Config">The run's effective config (JSON): the pinned snapshot with the pinned version's defaults applied.</param>
-/// <param name="Pause">While Running: the run is paused and starts no stage after <see cref="RunPause.Stage"/>.</param>
+/// <param name="Pause">The run is paused and starts no stage after <see cref="RunPause.Stage"/>. Kept when the run fails, is
+/// cancelled or succeeds (a rerun-and-continue resumes it still paused); lifted by unpause or by being superseded.</param>
 /// <param name="Rollback">Set on a rollback run: it redeploys older builds after a cut instead of walking the plan (see <see cref="Rollbacks.RollbackScheduler"/>).</param>
 public record Run(
     Id<Run> Id,

@@ -457,8 +457,9 @@ The service never executes TypeScript itself.
   code, de-dup needs the mapped input: one `map-trigger` Job per event, de-dup after it. Explicit
   actions (GUI, `pl`, API) always create work.
 - **Paused runs** hold one run rather than a step: the stage it is deploying finishes, and it starts
-  no later stage until it is unpaused. The pause is on the run (persisted with it) and ends with it,
-  so a newer run that overtakes a paused run supersedes it as any other.
+  no later stage until it is unpaused. The pause is on the run (persisted with it). Only unpause or
+  being superseded lifts it: a newer run that overtakes a paused run supersedes it as any other, and
+  a paused run that fails keeps its pause when a rerun resumes it.
 - **Blocked steps** are keyed on step name: a blocked step gets no attempt and holds its run at that
   step; unblocking resumes held runs. A block is an operator hold, operational state rather than
   config, so it survives version switches and reconcile. It is not an approval mechanism; *gate*

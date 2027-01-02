@@ -52,11 +52,11 @@ public class PauseTests
 
         var done = s.Get(run);
         await Assert.That(done.Status).IsEqualTo(RunStatus.Succeeded);
-        await Assert.That(done.Pause).IsNull();
+        await Assert.That(s.D.Views.Summarize(done).PausedAt).IsNull();
     }
 
     [Test]
-    public async Task PausedRun_StillRetriesAndFailsInItsStage()
+    public async Task PausedRun_StillRetriesAndFailsInItsStage_AndStaysPausedWhenItsStepIsRerun()
     {
         var s = new SchedulerScenario(Mutated(root => ManifestFixture.Step(root, "build")["retries"] = 1));
         var run = s.Start(Input());
@@ -70,7 +70,60 @@ public class PauseTests
 
         var failed = s.Get(run);
         await Assert.That(failed.Status).IsEqualTo(RunStatus.Failed);
-        await Assert.That(failed.Pause).IsNull();
+        await Assert.That(failed.Pause).IsNotNull();
+
+        await Assert.That(s.D.Continuations.RerunStep(run.Id, "build", continueAfter: true)).Succeeded();
+        s.Succeed(run, "build");
+
+        var held = s.Get(run);
+        await Assert.That(held.Status).IsEqualTo(RunStatus.Running);
+        await Assert.That(s.D.Views.Summarize(held).PausedAt).IsEqualTo(failed.Pause!.At);
+        await Assert.That(s.Latest(run, "deploy-beta")).IsNull();
+
+        await Assert.That(s.D.Pauses.Unpause(run.Id)).Succeeded();
+        await Assert.That(s.Active(run)).IsEquivalentTo(["deploy-beta"]);
+    }
+
+    [Test]
+    public async Task ResumedPausedRun_IsSupersededByANewerRunThatStartedItsNextStageBeforeTheResume()
+    {
+        var s = new SchedulerScenario();
+        var older = s.Start(Input());
+        s.Succeed(older, "checkout");
+        await Assert.That(s.D.Pauses.Pause(older.Id)).Succeeded();
+        s.Succeed(older, "test");
+        s.Fail(older, "build");
+        await Assert.That(s.Get(older).Status).IsEqualTo(RunStatus.Failed);
+
+        var newer = s.Start(Input(sha: OtherSha));
+        s.Succeed(newer, "checkout");
+        s.Succeed(newer, "build");
+        s.Succeed(newer, "test");
+        await Assert.That(s.Active(newer)).IsEquivalentTo(["deploy-beta"]);
+
+        await Assert.That(s.D.Continuations.RerunStep(older.Id, "build", continueAfter: true)).Succeeded();
+        s.Succeed(older, "build");
+
+        var superseded = s.Get(older);
+        await Assert.That(superseded.Status).IsEqualTo(RunStatus.Superseded);
+        await Assert.That(superseded.Pause).IsNull();
+        await Assert.That(s.Latest(older, "deploy-beta")).IsNull();
+    }
+
+    [Test]
+    public async Task Unpause_ClearsThePauseAFailedRunKept()
+    {
+        var s = new SchedulerScenario();
+        var run = s.Start(Input());
+        s.Succeed(run, "checkout");
+        await Assert.That(s.D.Pauses.Pause(run.Id)).Succeeded();
+        s.Succeed(run, "test");
+        s.Fail(run, "build");
+
+        await Assert.That(s.D.Pauses.Unpause(run.Id)).Succeeded();
+        await Assert.That(s.D.Continuations.RerunStep(run.Id, "build", continueAfter: true)).Succeeded();
+        s.Succeed(run, "build");
+        await Assert.That(s.Active(run)).IsEquivalentTo(["deploy-beta"]);
     }
 
     [Test]

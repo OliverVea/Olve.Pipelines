@@ -149,7 +149,8 @@ public static class RetentionPlanner
 
     /// <summary>
     /// Per pipeline, newest first: the first <paramref name="keepLatest"/> are kept; of the rest, a finished run
-    /// whose last activity (finish, else creation) is older than <paramref name="minAge"/> expires, unless pinned.
+    /// whose last activity (finish, else creation) is older than <paramref name="minAge"/> expires, unless pinned or the
+    /// target of a kept rollback run.
     /// </summary>
     public static (IReadOnlyList<Run> Expired, int Kept) SelectExpiredRuns(
         IEnumerable<Run> runs, DateTimeOffset now, int keepLatest, TimeSpan minAge, IReadOnlySet<Id<Run>>? pinned = null)
@@ -175,8 +176,11 @@ public static class RetentionPlanner
                     .Select(x => x.Run);
             })
             .Where(r => pinned is null || !pinned.Contains(r.Id))
-            .OrderBy(r => r.PipelineId).ThenBy(r => r.Number)
             .ToList();
+        // A kept rollback run keeps its target: it reuses the target's outputs and files.
+        var gone = expired.Select(r => r.Id).ToHashSet();
+        var targets = all.Where(r => !gone.Contains(r.Id) && r.Rollback is not null).Select(r => r.Rollback!.TargetRunId).ToHashSet();
+        expired = [.. expired.Where(r => !targets.Contains(r.Id)).OrderBy(r => r.PipelineId).ThenBy(r => r.Number)];
         return (expired, all.Count - expired.Count);
     }
 

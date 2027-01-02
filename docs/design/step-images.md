@@ -147,8 +147,8 @@ public static class StepImages
 - **A preflight runs in the same resolved image.** It launches through the same factory path
   (`HarnessJobFactory.cs:31-32`) and only starts once the earlier stages are done, so the image input
   is already there. External inputs can't be the image (§4), so the preflight never waits on it.
-- **Rollback actions** (`rollback <step>`) run in the image resolved from the delivered input, which
-  is the target's recorded input (§10).
+- **Rollback actions** (`rollback <step>`) run in the image resolved from the delivered input, like
+  any attempt (§10).
 
 ## 7. Private registries
 
@@ -241,10 +241,8 @@ Each attempt shows the image it ran in: in the API, in the run view's attempt pa
 (`src/frontend/src/components/step-sheet.ts:325`, `ManifestStep` in
 `src/frontend/src/model/manifest.ts:56`).
 
-The image is **recorded on the attempt when its Job is created**, not derived in the view. A rollback
-attempt resolves against the target run's plan and recorded input
-(`Pipelines/Scheduling/AttemptLaunchService.cs:61-76`), so recomputing it from the run's pinned
-version would be wrong. `KubernetesJobExecutor` sets `Attempt.Image` before the attempt is saved
+The image is **recorded on the attempt when its Job is created**, not derived in the view: it comes
+from the attempt's input, which a view would have to rebuild. `KubernetesJobExecutor` sets `Attempt.Image` before the attempt is saved
 (`KubernetesJobExecutor.cs:135`), the same save that a Job always waits for; `CiAttempt` likewise. A
 fixed image is recorded as written. The attempt JSON types are registered in the source-gen contexts.
 
@@ -282,11 +280,9 @@ canonical JSON text (`versions.tsp:25-30`), so `imageFrom` needs no contract cha
 
 ## 10. Behaviour
 
-- **Rollback** reruns a step with its target's recorded input
-  (`Pipelines/Rollbacks/RollbackScheduler.cs:52`, `AttemptLaunchService.cs:61-97`). The `PushedImage`
-  and its digest are part of that input, so the step runs in exactly the image the target ran in. The
-  existing refusal of a recorded image that is a tarball or has no digest still applies
-  (`Pipelines/Rollbacks/RollbackPlanner.cs:409,427-445`).
+- **Rollback.** A rollback run reuses its target's outputs before the cut, so a step with `imageFrom`
+  from the cut on gets the target's `PushedImage` and digest, and runs in exactly the image the target
+  built.
 - **Rerun and continue.** A rerun of the step uses the same pool, so the same image. Rerunning
   `build-image` and continuing gives the steps after it the new digest.
 - **Skip.** A skipped `build-image` (`enabled: false` → `ctx.skip`, `library/image-build.ts:621`)

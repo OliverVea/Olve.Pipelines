@@ -588,8 +588,11 @@ public class RunPersistenceService(
         var attemptCount = 0;
         foreach (var document in documents)
         {
-            runs.Set(document.Run);
-            _writtenRuns[document.Run.Id] = 0;
+            var run = FromLegacyRollback(document.Run);
+            runs.Set(run);
+            _writtenRuns[run.Id] = 0;
+            if (run != document.Run)
+                _dirtyRuns[run.Id] = 0;
             foreach (var attempt in document.Attempts)
             {
                 // Scheduled/InProgress attempts are reconciled by the next JobRunner tick: the executor
@@ -654,12 +657,37 @@ public class RunPersistenceService(
                     entry.PipelineId, cut.Name);
                 continue;
             }
-            var current = blocked.TryGet(entry.PipelineId, out var existing) ? existing.BlockedSteps : [];
-            blocked.Set(entry.PipelineId, new PipelineBlockedSteps([.. current.Union(steps, StringComparer.Ordinal).Order(StringComparer.Ordinal)]));
+            var current = blocked.TryGet(entry.PipelineId, out var existing) ? existing : new PipelineBlockedSteps([]);
+            var added = steps.Where(s => !current.IsBlocked(s)).ToList();
+            blocked.Set(entry.PipelineId, new PipelineBlockedSteps(
+                [.. current.BlockedSteps.Union(steps, StringComparer.Ordinal).Order(StringComparer.Ordinal)],
+                [.. (current.SetByRollback ?? []).Union(added, StringComparer.Ordinal).Order(StringComparer.Ordinal)]));
             logger.LogInformation("Pipeline '{PipelineId}': its rollback block at stage {Stage} is now blocked steps {Steps}",
                 entry.PipelineId, cut.Name, string.Join(", ", steps));
         }
         return true;
+    }
+
+    /// <summary>
+    /// A rollback run from before rollbacks were runs of their target (its steps each named a target): it takes the
+    /// target of its first step, and one still Running ends Cancelled, as the scheduler can't walk it.
+    /// </summary>
+    private Run FromLegacyRollback(Run run)
+    {
+        if (run.Rollback is not { LegacySteps: { } steps } rollback)
+            return run;
+        var first = steps.FirstOrDefault();
+        var converted = run with
+        {
+            Rollback = rollback with { TargetRunId = first?.TargetRunId ?? default, TargetRunNumber = first?.TargetRunNumber ?? 0, LegacySteps = null },
+        };
+        if (run.Status is RunStatus.Running)
+        {
+            logger.LogWarning("Rollback run #{RunNumber} ('{RunId}') of pipeline '{PipelineId}' is from an older server; it ends Cancelled",
+                run.Number, run.Id, run.PipelineId);
+            converted = converted with { Status = RunStatus.Cancelled, FinishedAt = run.CreatedAt };
+        }
+        return converted;
     }
 
     private IReadOnlyList<string> CutStageSteps(Id<Pipeline> pipelineId, StageRef cut)

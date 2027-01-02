@@ -102,9 +102,9 @@ public class ChangeEventRegistrationTests
         var a = RollbackTests.Deployed(s);
         RollbackTests.Deployed(s);
         var rollback = RollbackTests.RollBack(s, a);
-        s.Succeed(rollback, "summary");
-        s.Succeed(rollback, "deploy-prod");
         s.Succeed(rollback, "deploy-beta");
+        s.Succeed(rollback, "deploy-prod");
+        s.Succeed(rollback, "summary");
         Drain(w.Subscription);
         await Assert.That(s.D.GateService.Unblock(s.Pipeline.Id, "deploy-beta").Succeeded).IsTrue();
         var afterUnblock = Drain(w.Subscription);
@@ -124,12 +124,13 @@ public class ChangeEventRegistrationTests
 
         var rollback = RollbackTests.RollBack(s, a);
         var started = Drain(w.Subscription);
-        s.Succeed(rollback, "summary");
+        s.Succeed(rollback, "deploy-beta");
         s.Fail(rollback, "deploy-prod");
         var failed = Drain(w.Subscription);
         var again = RollbackTests.RollBack(s, a);
-        s.Succeed(again, "deploy-prod");
         s.Succeed(again, "deploy-beta");
+        s.Succeed(again, "deploy-prod");
+        s.Succeed(again, "summary");
         var succeeded = Drain(w.Subscription);
 
         await Assert.That(started).Contains("blocked");

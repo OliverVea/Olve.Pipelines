@@ -95,23 +95,29 @@ async function getRunFollowing(
   }
 }
 
-/** A rollback run's end: succeeded (its steps went back to the target), or failed or cancelled (its cut stage's steps stay blocked). */
+/** A rollback run's end: succeeded, or failed or cancelled (its cut stage's steps stay blocked); while it runs, a block holding it. */
 export function rollbackFinished(
   label: string,
   run: {
     number: number;
     status: RunStatus;
     cut: { id: string; systemName?: string | null };
-    steps: readonly { target: number }[];
+    target: number;
+    heldAt?: string | null;
   } | null,
 ): WaitCheck {
   if (!run) return done(`${label}: no rollback has run`, false);
   const at = formatAddress(label, run.number);
-  if (!isTerminal(run.status)) return pending(`${at}: rollback ${run.status}`);
+  if (!isTerminal(run.status))
+    return pending(
+      run.heldAt
+        ? `${at}: rollback held at blocked step '${run.heldAt}' (\`pl step unblock "${label}/${run.heldAt}"\` lets it go on)`
+        : `${at}: rollback ${run.status}`,
+    );
   return run.status === 'Succeeded'
-    ? done(`${at}  rolled back`, true)
+    ? done(`${at}  rolled back to #${run.target}`, true)
     : done(
-        `${at}  rollback ${run.status}; the cut stage's steps stay blocked (plan again with \`pl rollback ${label} --until-stage ${run.cut.systemName ?? run.cut.id} --build ${run.steps[0]?.target ?? '<build>'}\`)`,
+        `${at}  rollback ${run.status}; the cut stage's steps stay blocked (roll back again with \`pl rollback ${label} --until-stage ${run.cut.systemName ?? run.cut.id} --build ${run.target}\`)`,
         false,
       );
 }

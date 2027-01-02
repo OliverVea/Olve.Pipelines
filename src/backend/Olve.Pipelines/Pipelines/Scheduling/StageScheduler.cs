@@ -20,7 +20,7 @@ namespace Olve.Pipelines.Pipelines.Scheduling;
 /// <item><b>paused</b> — a paused run (<see cref="Run.Pause"/>) starts nothing in a stage after the one it was deploying
 /// when paused; it is superseded there when a newer run already started the step;</item>
 /// <item><b>blocked</b> — a blocked step gets no attempt and holds the run (<see cref="Run.HeldAt"/>); a rollback run
-/// (<see cref="Rollbacks.RollbackScheduler"/>) ignores step blocks;</item>
+/// passes the blocks rollbacks set (<see cref="StepBlockService.Holds"/>);</item>
 /// <item>otherwise it schedules an attempt carrying the assembled input and its hash.</item>
 /// </list>
 /// A step whose latest attempt already matches the decision is settled: a succeeded (or handler-skipped)
@@ -31,6 +31,9 @@ namespace Olve.Pipelines.Pipelines.Scheduling;
 /// none is active or held. Then: any Failed → run Failed; any Cancelled → run Cancelled; an attempt
 /// obsoleted by a newer run's attempt (latest-wins) → run Superseded by that run; otherwise continue.
 /// All stages done → Succeeded.</para>
+/// <para><b>Rollback runs</b> (<see cref="Run.Rollback"/>) start at the cut stage: the stages before it are left out, and
+/// the pool reads their steps from the target build. A unit that uses its rollback action is scheduled without a
+/// preflight or external inputs. A rollback run is never overtaken: it deploys an older build over newer ones.</para>
 /// <para><b>Versions.</b> New attempts are only created while the run's version is the pipeline's
 /// Active version; during a drain the run's in-flight attempts finish but it starts nothing new.</para>
 /// Transient; serialised by <see cref="RunSchedulingLock"/>.
@@ -43,7 +46,6 @@ public class StageScheduler(
     PipelineActivationService activations,
     RunCancellationService cancellation,
     RunSchedulingLock schedulingLock,
-    Rollbacks.RollbackScheduler rollbacks,
     ILogger<StageScheduler> logger)
 {
     public void Advance(Id<Run> runId) => schedulingLock.Advance(runId, () => AdvanceOnce(runId));
@@ -55,18 +57,12 @@ public class StageScheduler(
             Advance(run.Id);
     });
 
-    /// <summary>Advances every Running run of a pipeline, oldest first (blocked-step changes, startup).</summary>
+    /// <summary>Advances every Running run of a pipeline, newest first (blocked-step changes, startup).</summary>
     public void AdvanceRunning(Id<Pipeline> pipelineId) => schedulingLock.Run(() =>
     {
-        foreach (var run in runs.ListByPipeline(pipelineId).Where(r => r.Status is RunStatus.Running).OrderBy(r => r.Number))
+        // Newest first: when a block lifts, the newest held run takes the step and older ones are superseded.
+        foreach (var run in runs.ListByPipeline(pipelineId).Where(r => r.Status is RunStatus.Running).OrderByDescending(r => r.Number))
             Advance(run.Id);
-    });
-
-    /// <summary>Advances the pipeline's running rollback run: it waits while another run's attempt runs at or after its cut.</summary>
-    public void AdvanceRollback(Id<Pipeline> pipelineId) => schedulingLock.Run(() =>
-    {
-        if (rollbacks.Running(pipelineId) is { } rollback)
-            Advance(rollback.Id);
     });
 
     /// <summary>What the scheduler would do with a step right now (also used by reruns).</summary>
@@ -89,12 +85,6 @@ public class StageScheduler(
     {
         if (!runs.TryGet(runId, out var run) || run.Status.IsTerminal())
             return;
-
-        if (run.Rollback is not null)
-        {
-            rollbacks.Advance(run);
-            return;
-        }
 
         if (plans.ForRun(run).TryPickProblems(out var planProblems, out var plan))
         {
@@ -123,9 +113,21 @@ public class StageScheduler(
 
         // Runs on any version carry on once a switch is complete; only a cancelling drain stops them.
         var canStartWork = activations.TryGet(run.PipelineId, out var activation) && activation is PipelineActivation.Active;
-        var pool = new RunPool(run.Id, input, plan, attempts);
+        var startAt = 0;
+        if (run.Rollback is { } rollback)
+        {
+            startAt = Rollbacks.RollbackCut.IndexIn(plan, rollback.Cut);
+            if (startAt < 0)
+            {
+                logger.LogError("Rollback run #{RunNumber} ('{RunId}') of pipeline '{PipelineId}': its version has no stage {Stage}; failing the run",
+                    run.Number, run.Id, run.PipelineId, rollback.Cut.Name);
+                LogIfFailed(runs.Complete(run.Id, RunStatus.Failed), run, "fail");
+                return;
+            }
+        }
+        var pool = RunPool.For(run, input, plan, attempts);
 
-        foreach (var stage in plan.Stages)
+        foreach (var stage in plan.Stages.Where(s => s.Index >= startAt))
         {
             var waiting = false;
             string? heldAt = null;
@@ -165,9 +167,8 @@ public class StageScheduler(
                     continue;
                 }
 
-                // A blocked matrix step holds every cell. A rollback run never comes here (RollbackScheduler drives it): it
-                // ignores step blocks, so the blocks a rollback sets on its cut stage hold normal runs only.
-                if (decision is StepDecision.Schedule && run.Rollback is null && blocks.IsBlocked(run.PipelineId, step.Name))
+                // A blocked matrix step holds every cell.
+                if (decision is StepDecision.Schedule && blocks.Holds(run, step.Name))
                 {
                     heldAt ??= step.Name;
                     waiting = true;
@@ -209,11 +210,11 @@ public class StageScheduler(
     /// The newest run that already started <paramref name="stepName"/> although it is newer than
     /// <paramref name="run"/>: running the step now would put older work after newer work (e.g. deploy
     /// an older build over a newer one). Attempts from before an explicit resume of <paramref name="run"/>
-    /// don't count: the operator asked for this run to go on. A rollback run never overtakes: it deploys an older
-    /// build, and a run held at its cut stage goes on once its steps are unblocked. A paused run counts every attempt
-    /// (<paramref name="afterResume"/> false): resuming it didn't lift its pause.
+    /// don't count: the operator asked for this run to go on. A rollback run neither overtakes nor is overtaken: it
+    /// deploys an older build over newer ones, and the runs it paused or holds go on once unpaused and unblocked. A
+    /// paused run counts every attempt (<paramref name="afterResume"/> false): resuming it didn't lift its pause.
     /// </summary>
-    private Run? OvertakenBy(Run run, string stepName, bool afterResume = true) =>
+    private Run? OvertakenBy(Run run, string stepName, bool afterResume = true) => run.Rollback is not null ? null :
         runs.ListByPipeline(run.PipelineId)
             .Where(r => r.Number > run.Number && r.Rollback is null)
             .Where(r => attempts.ListForStep(r.Id, stepName)
@@ -284,6 +285,11 @@ public class StageScheduler(
         if (failures == 0 || failures > step.Retries)
             return false;
 
+        // A newer rollback run took the step meanwhile: a retry would deploy this build over it.
+        if (run.Rollback is null && runs.ListByPipeline(run.PipelineId)
+                .Any(r => r.Rollback is not null && r.Number > run.Number && attempts.ListForStep(r.Id, unit.Name).Count > 0))
+            return false;
+
         if (log)
             logger.LogInformation("Retrying step '{StepName}' in run #{RunNumber} ('{RunId}'): failure {Failures} of {MaxTries} tries",
                 unit.Name, run.Number, run.Id, failures, step.Retries + 1);
@@ -337,8 +343,10 @@ public class StageScheduler(
                 break;
 
             case StepDecision.Schedule schedule:
-                if (attempts.Schedule(run.Id, name, schedule.Hash, schedule.Json, awaitsInput: step.ExternalInputs.Count > 0,
-                        links: WaitingLinks.For(step, schedule.Json, run, name, logger), preflight: step.Preflight)
+                // A rollback action runs at once: no preflight, no waiting for external inputs.
+                var action = run.Rollback?.UsesAction(name) == true;
+                if (attempts.Schedule(run.Id, name, schedule.Hash, schedule.Json, awaitsInput: !action && step.ExternalInputs.Count > 0,
+                        links: action ? null : WaitingLinks.For(step, schedule.Json, run, name, logger), preflight: !action && step.Preflight)
                     .TryPickProblems(out var scheduleProblems, out var attempt))
                 {
                     logger.LogProblems(LogLevel.Warning, scheduleProblems, "Could not schedule step '{StepName}' in run #{RunNumber} ('{RunId}'); failing it",
@@ -446,10 +454,18 @@ internal abstract record StepDecision
     public sealed record Fail(string Reason, string Hash) : StepDecision;
 }
 
-/// <summary>A run's pool read live from the attempt store (skips recorded mid-walk are seen immediately).</summary>
-internal sealed class RunPool(Id<Run> runId, JsonElement input, RunPlan plan, AttemptService attempts) : IRunPool
+/// <summary>
+/// A run's pool read live from the attempt store (skips recorded mid-walk are seen immediately). A rollback run's steps
+/// in stages before <paramref name="reuseBefore"/> are read from <paramref name="reuseFrom"/>, its target build.
+/// </summary>
+internal sealed class RunPool(Id<Run> ownRunId, JsonElement input, RunPlan plan, AttemptService attempts, Id<Run>? reuseFrom = null, int reuseBefore = 0) : IRunPool
 {
     private readonly Dictionary<Id<Attempt>, JsonElement?> _outputs = [];
+
+    public static RunPool For(Run run, JsonElement input, RunPlan plan, AttemptService attempts) =>
+        run.Rollback is { } rollback && Rollbacks.RollbackCut.IndexIn(plan, rollback.Cut) is var cut and >= 0
+            ? new RunPool(run.Id, input, plan, attempts, rollback.TargetRunId, cut)
+            : new RunPool(run.Id, input, plan, attempts);
 
     public JsonElement Input => input;
 
@@ -457,8 +473,10 @@ internal sealed class RunPool(Id<Run> runId, JsonElement input, RunPlan plan, At
     {
         if (plan.ExcludedReason(stepName, input) is { } excluded)
             return new PoolEntry.Excluded(excluded);
-        if (plan.TryGetStep(stepName, out _, out var step) && step.Matrix is not null)
-            return Cells(step);
+        var found = plan.TryGetStep(stepName, out var stage, out var step);
+        var runId = found && reuseFrom is { } target && stage!.Index < reuseBefore ? target : ownRunId;
+        if (found && step!.Matrix is not null)
+            return Cells(runId, step);
         var latest = attempts.ListForStep(runId, stepName).LastOrDefault();
         if (latest?.Status is Skipped skipped)
             return new PoolEntry.Skipped(skipped.Reason);
@@ -469,7 +487,7 @@ internal sealed class RunPool(Id<Run> runId, JsonElement input, RunPlan plan, At
     }
 
     /// <summary>A matrix step's cells: skipped cells are left out, and all of them skipped is the step skipped.</summary>
-    private PoolEntry Cells(StepDescriptor step)
+    private PoolEntry Cells(Id<Run> runId, StepDescriptor step)
     {
         var outputs = new List<CellOutput>();
         var skipped = new List<string>();

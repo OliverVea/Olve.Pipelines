@@ -219,9 +219,8 @@ export const deployBeta = step({
   [CI reuse](binding-and-reconcile.md#how-changes-are-noticed)): a preview deploy, or any step whose
   input reads `input.pull`. A reused CI step may not read `input.pull` or the output of a `reuse:
   false` step; reconcile refuses it. CD ignores the flag.
-- A step has no **`env`**: it was removed in 2026-12, since [rollback](rollback.md) reads run history
-  alone. Delete it from steps and library deploys; an older SDK accepted it, and the service ignores it
-  in manifests written before.
+- A step has no **`env`**. Delete it from steps and library deploys; an older SDK accepted it, and the
+  service ignores it in manifests written before.
 
 ## Matrix steps
 
@@ -602,13 +601,13 @@ A handler returns a valid output (validated strictly against the output model) o
 
 Test handlers with `testHandler(step, input, { ctx })` from `@olivervea/pipelines/testing` under `bun test`.
 
-**Rollback.** A [rollback](rollback.md) past a step reruns it with the input its target build ran it
-with. When a rerun would do the wrong thing (a publish step would publish again), give the step its
-own action: `implement(step, handler, { rollback: async (input, { target, current }, ctx) => … })`.
-It gets the target's recorded input and both builds' recorded outputs, returns the step's output (or
-nothing for the target's), and refuses by throwing. In a rollback run `ctx.run` is the rollback run
-itself (its number and version stamp), not the build it goes back to: that is `target.run` and
-`target.version`. See [A step's own rollback action](rollback.md#a-steps-own-rollback-action).
+**Rollback.** A [rollback](rollback.md) runs every step from its cut stage on again, for its target
+build. When running a step again would do the wrong thing (a publish step would publish again), give
+the step its own action: `implement(step, handler, { rollback: async (input, { target, current }, ctx) => … })`.
+A rollback runs it for a step the target ran successfully. It gets the step's input and both builds'
+recorded outputs, returns the step's output (or nothing for the target's), and refuses by throwing.
+In a rollback run `ctx.run` is the rollback run itself (its number and version stamp), not the build
+it deploys: that is `target.run` and `target.version`. See [A step's own rollback action](rollback.md#a-steps-own-rollback-action).
 
 ## The pipeline
 
@@ -641,8 +640,8 @@ export default pipeline({
 | `buildGraceDays` | an unused compiled binary is deleted this long after it was last written |
 
 Each field is a non-negative integer; a field left out keeps the instance's value. The policy that
-applies is the active version's. The window of builds a [rollback](rollback.md) can go back to is
-the pipeline's retained runs. Changing it makes a new version like any other change to the
+applies is the active version's. A [rollback](rollback.md) can deploy only a retained build, and a
+retained rollback run keeps its target. Changing it makes a new version like any other change to the
 definition.
 
 ### Image pull credentials

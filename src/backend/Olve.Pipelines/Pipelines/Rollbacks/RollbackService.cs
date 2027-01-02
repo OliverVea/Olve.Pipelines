@@ -4,133 +4,75 @@ using Olve.Pipelines.Shared;
 
 namespace Olve.Pipelines.Pipelines.Rollbacks;
 
-/// <summary>A step the caller expects the rollback to rerun, as its plan showed it.</summary>
-public sealed record ExpectedStep(string Step, int Current, int Target);
-
-/// <summary>What executing a rollback did.</summary>
-public abstract record RollbackOutcome(RollbackPlan Plan)
-{
-    /// <summary>A rollback run started; the cut stage's steps are blocked.</summary>
-    public sealed record Started(RollbackPlan Plan, Run Run) : RollbackOutcome(Plan);
-
-    /// <summary>Every step already runs the target or an older build: nothing to redeploy; the cut stage's steps are blocked.</summary>
-    public sealed record NothingToDo(RollbackPlan Plan) : RollbackOutcome(Plan);
-
-    /// <summary>The plan refused; nothing was redeployed, and the cut stage's steps are blocked.</summary>
-    public sealed record Refused(RollbackPlan Plan) : RollbackOutcome(Plan);
-}
-
 /// <summary>A pipeline's rollback state: its newest rollback run.</summary>
 public sealed record RollbackState(Run? Latest);
 
 /// <summary>
-/// Executes rollbacks. Every change runs under the scheduling lock.
-/// <list type="bullet">
-/// <item><b>Execute</b> plans again: a refusal blocks the cut stage's steps and reruns nothing; steps that differ from
-/// what the caller saw (<see cref="ExpectedStep"/>) are a conflict (plan again; nothing changes); otherwise it blocks
-/// the cut stage's steps and a rollback run starts.</item>
-/// <item><b>The block</b> is the ordinary step block (<see cref="StepBlockService"/>) on every step of the cut stage, as
-/// the plan resolved it (<see cref="StageRef.Steps"/>; a matrix step by its own name). Normal runs are held there like at
-/// any blocked step; the rollback run itself ignores step blocks. It lifts only by hand, step by step
-/// (<c>pl step unblock</c>); a later rollback adds its own cut stage's steps and lifts nothing.</item>
-/// <item><b>One rollback per pipeline at a time.</b> While one runs, another request is a conflict (nothing changes):
-/// wait for it and plan again. Running the same rollback again after a failed step finishes it, since a step already
-/// on the target or older is left alone.</item>
+/// Rolls a pipeline back until a stage to a build (<see cref="RollbackPlanner"/> checks it). Under the scheduling lock, a
+/// rollback that passes every check
+/// <list type="number">
+/// <item>blocks every step of the cut stage with the ordinary step block, marked as set by a rollback so a later rollback
+/// run passes it (<see cref="StepBlockService.BlockForRollback"/>); it stays whatever the outcome;</item>
+/// <item>starts the rollback run (<see cref="RunStartService.StartRollback"/>);</item>
+/// <item>pauses every other Running build that started a stage at or after the cut, at the highest stage it started
+/// (<see cref="RunPauseService.PauseForRollback"/>).</item>
 /// </list>
-/// Transient.
+/// A refusal changes nothing. One rollback per pipeline at a time. Transient.
 /// </summary>
 public class RollbackService(
     RollbackPlanner planner,
     RunService runs,
     RunStartService starts,
+    RunPauseService pauses,
     StepBlockService stepBlocks,
     EntityStore<Pipeline> pipelines,
     RunSchedulingLock schedulingLock,
     ILogger<RollbackService> logger)
 {
-    public Result<RollbackPlan> Plan(Id<Pipeline> pipelineId, string untilStage, int? build, IReadOnlySet<string>? setSecrets)
+    public Result<RollbackPlan> Preview(Id<Pipeline> pipelineId, string untilStage, int build)
     {
         if (!pipelines.Contains(pipelineId))
             return new NotFoundProblem("Pipeline '{0}' not found.", pipelineId);
-        return planner.Plan(pipelineId, untilStage, build, setSecrets);
+        return planner.Plan(pipelineId, untilStage, build);
     }
 
-    /// <param name="build">The target build; a rollback always names one.</param>
-    /// <param name="expected">The steps the caller's plan showed; a rollback starts only when the server's plan still has exactly these.</param>
-    public Result<RollbackOutcome> Execute(
-        Id<Pipeline> pipelineId, string untilStage, int build, IReadOnlyList<ExpectedStep> expected, string? by, IReadOnlySet<string>? setSecrets) =>
-        schedulingLock.Run<Result<RollbackOutcome>>(() =>
+    public Result<IReadOnlyList<Run>> Candidates(Id<Pipeline> pipelineId, string untilStage)
+    {
+        if (!pipelines.Contains(pipelineId))
+            return new NotFoundProblem("Pipeline '{0}' not found.", pipelineId);
+        return planner.Candidates(pipelineId, untilStage);
+    }
+
+    public Result<Run> Execute(Id<Pipeline> pipelineId, string untilStage, int build, string? by) =>
+        schedulingLock.Run<Result<Run>>(() =>
         {
             if (!pipelines.Contains(pipelineId))
                 return new NotFoundProblem("Pipeline '{0}' not found.", pipelineId);
-            // One rollback at a time: run the same rollback again once this one ends (it skips what is already back).
-            if (RunningRollback(pipelineId) is { } running)
-                return new ConflictProblem("Rollback run #{0} is running; wait for it (`pl wait rollback`) and plan again.", running.Number);
-
-            if (Plan(pipelineId, untilStage, build, setSecrets).TryPickProblems(out var problems, out var plan))
+            if (planner.Running(pipelineId) is { } running)
+                return new ConflictProblem("Rollback run #{0} is running; wait for it (`pl wait rollback`).", running.Number);
+            if (planner.Plan(pipelineId, untilStage, build).TryPickProblems(out var problems, out var plan))
                 return problems;
 
-            if (plan.Refusals.Count > 0)
-            {
-                if (BlockCut(pipelineId, plan.Cut, by).TryPickProblems(out var blockProblems))
-                    return blockProblems;
-                logger.LogWarning("Rollback of pipeline '{PipelineId}' until {Stage} refused: {Refusals}; the cut stage's steps are blocked",
-                    pipelineId, plan.Cut.Name, string.Join("; ", plan.Refusals));
-                return new RollbackOutcome.Refused(plan);
-            }
+            foreach (var step in plan.Cut.Steps)
+                if (stepBlocks.BlockForRollback(pipelineId, step).TryPickProblems(out var blockProblems))
+                    return Result.Failure<Run>(blockProblems);
 
-            var planned = plan.Steps.Select(s => new ExpectedStep(s.Step, s.Current, s.Target!.Value)).ToHashSet();
-            if (!planned.SetEquals(expected))
-                return new ConflictProblem(
-                    "What is deployed changed since the plan (it now redeploys {0}); plan again.",
-                    planned.Count == 0 ? "nothing" : string.Join(", ", plan.Steps.Select(s => $"{s.Step} #{s.Current} → #{s.Target}")));
-
-            // Blocked first: a normal run reaching the cut stage meanwhile is held there.
-            if (BlockCut(pipelineId, plan.Cut, by).TryPickProblems(out var cutProblems))
-                return cutProblems;
-
-            if (plan.Steps.Count == 0)
-            {
-                logger.LogInformation("Rollback of pipeline '{PipelineId}' until {Stage}: every step already runs the build or an older one; the cut stage's steps are blocked",
-                    pipelineId, plan.Cut.Name);
-                return new RollbackOutcome.NothingToDo(plan);
-            }
-
-            var info = new RollbackInfo(
-                plan.Cut,
-                [.. plan.Steps.Select(s =>
-                {
-                    var stage = plan.Stages.First(st => st.Steps.Contains(s)).Stage;
-                    return new RollbackStep(stage.Id, stage.SystemName, s.Step, s.Current, s.TargetRun!.Id, s.Target!.Value,
-                        s.Input!, s.Override, s.Context);
-                })],
-                plan.Reverts);
-            if (starts.StartRollback(pipelineId, info, by).TryPickProblems(out var startProblems, out var run))
+            var info = new RollbackInfo(plan.Cut, plan.Target.Id, plan.Target.Number, plan.Actions, [.. plan.Pauses.Select(p => p.Run.Number)]);
+            if (starts.StartRollback(pipelineId, plan.Version, plan.Target, info, by).TryPickProblems(out var startProblems, out var run))
                 return startProblems;
-            return new RollbackOutcome.Started(plan, run);
+            logger.LogInformation("Rollback run #{RunNumber} of pipeline '{PipelineId}' by {By}: build #{Target} from stage {Stage} on; blocked {Steps}",
+                run.Number, pipelineId, by ?? "(unknown)", plan.Target.Number, plan.Cut.Name, string.Join(", ", plan.Cut.Steps));
+
+            foreach (var (paused, stage) in plan.Pauses)
+                if (pauses.PauseForRollback(paused.Id, stage, $"rollback #{run.Number}").TryPickProblems(out var pauseProblems))
+                    logger.LogProblems(LogLevel.Warning, pauseProblems, "Rollback run #{RunNumber} could not pause run #{Paused}", run.Number, paused.Number);
+            return runs.TryGet(run.Id, out var current) ? current : run;
         });
 
     public Result<RollbackState> State(Id<Pipeline> pipelineId)
     {
         if (!pipelines.Contains(pipelineId))
             return new NotFoundProblem("Pipeline '{0}' not found.", pipelineId);
-        return new RollbackState(Latest(pipelineId));
+        return new RollbackState(runs.ListByPipeline(pipelineId).Where(r => r.Rollback is not null).MaxBy(r => r.Number));
     }
-
-    /// <summary>Blocks every step of the cut stage (<see cref="StageRef.Steps"/>), the ordinary step block.</summary>
-    private Result BlockCut(Id<Pipeline> pipelineId, StageRef cut, string? by)
-    {
-        foreach (var step in cut.Steps)
-            if (stepBlocks.Block(pipelineId, step).TryPickProblems(out var problems))
-                return Result.Failure(problems);
-        logger.LogInformation("Rollback of pipeline '{PipelineId}' until {Stage} by {By} blocked the stage's steps: {Steps}",
-            pipelineId, cut.Name, by ?? "(unknown)", string.Join(", ", cut.Steps));
-        return Result.Success();
-    }
-
-    private Run? RunningRollback(Id<Pipeline> pipelineId) =>
-        runs.ListByPipeline(pipelineId).Where(r => r.Rollback is not null && r.Status is RunStatus.Running).MaxBy(r => r.Number);
-
-    private Run? Latest(Id<Pipeline> pipelineId) =>
-        runs.ListByPipeline(pipelineId).Where(r => r.Rollback is not null).MaxBy(r => r.Number);
 }

@@ -1,173 +1,91 @@
 import {
+  rollbacksBuilds,
   rollbacksExecute,
-  rollbacksPlan,
+  rollbacksPreview,
   rollbacksStatus,
   type RollbackCut,
-  type PlannedRollbackStep,
-  type RollbackPlan,
-  type RollbackResult,
+  type RollbackPreview,
   type RollbackRun,
   type RollbackStatus,
-  type StageView,
+  type RollbackStepAction,
 } from '@olve/api';
 import { resolvePipeline } from '../address';
 import { call } from '../api';
 import { CliError, UsageError } from '../errors';
-import { short, stageName, time } from '../format';
+import { short, time } from '../format';
 import type { Output } from '../output';
 import { table } from '../output';
+import { pageFooter, pagingOptions, readPaged } from '../paging';
 import type { Command, CommandContext } from '../registry';
 
-/** A stage's name for people: its displayName, else its systemName, else its id. */
-export const stageLabel = (stage: StageView): string =>
-  stage.displayName ?? stage.systemName ?? stage.id;
-
 const cutLabel = (cut: RollbackCut): string =>
-  `${stageLabel(cut)}${cut.systemName && cut.displayName ? ` (${cut.systemName})` : ''}`;
+  `${cut.displayName ?? cut.systemName ?? cut.id}${cut.systemName && cut.displayName ? ` (${cut.systemName})` : ''}`;
 
-const build = (n: number | null | undefined): string => (n == null ? '-' : `#${n}`);
+const cutName = (cut: RollbackCut): string => cut.systemName ?? cut.id;
 
-/** What a step ran last: its last good build, and a newer deploy attempt that did not succeed. */
-const now = (s: PlannedRollbackStep): string => {
-  const good = s.current > 0 ? `#${s.current}` : '-';
-  return s.attempted != null ? `${good} (tried #${s.attempted})` : good;
+const builds = (numbers: readonly number[]): string =>
+  numbers.map((n) => `#${n}`).join(', ');
+
+const actionNote: Record<RollbackStepAction, string> = {
+  reuse: 'its output is reused',
+  excluded: "the build's input leaves it out",
+  rerun: 'runs again',
+  rollbackAction: 'runs its rollback action',
+  firstRun: 'runs for the first time',
 };
 
-/** Without --build: the builds to pick the target from, and how to pick one. */
-function printCandidates(out: Output, label: string, plan: RollbackPlan): void {
+/** What the rollback will run, step by step, and the builds it pauses. */
+export function printPreview(out: Output, label: string, preview: RollbackPreview): void {
   out.line(
-    `Builds ${label} can roll back to until stage ${cutLabel(plan.cut)} (v${plan.cut.versionNumber}), newest first, one per commit:`,
-  );
-  if (!plan.candidates.length) {
-    out.line('  none on this pipeline version.');
-    return;
-  }
-  out.lines(
-    table(
-      ['  BUILD', 'COMMIT', 'VERSION', 'DEPLOYED'],
-      plan.candidates.map((c) => [
-        `  #${c.run}`,
-        short(c.commit),
-        c.versionStamp,
-        time(c.deployedAt),
-      ]),
-    ),
-  );
-  out.line();
-  out.line(
-    `Pick one: pl rollback ${label} --until-stage ${plan.cut.systemName ?? plan.cut.id} --build <build>`,
-  );
-}
-
-/** The plan as the confirmation shows it: stages, the steps in the order they rerun, refusals. */
-export function printPlan(out: Output, label: string, plan: RollbackPlan): void {
-  if (plan.build == null) {
-    printCandidates(out, label, plan);
-    return;
-  }
-  out.line(
-    `Rollback of ${label} until stage ${cutLabel(plan.cut)} (v${plan.cut.versionNumber}), to build #${plan.build}`,
-  );
-  out.line();
-  if (plan.stages.length) {
-    out.lines(
-      table(
-        ['STAGE', 'NOW', 'TARGET', 'NOTE'],
-        plan.stages.map((s) => [
-          stageName(s.stage.systemName, s.stage.displayName) || s.stage.id,
-          build(s.current),
-          s.target == null ? 'unchanged' : build(s.target),
-          s.reason ?? '',
-        ]),
-      ),
-    );
-    out.line();
-  }
-  if (plan.order.length) {
-    out.line(
-      "Rolls back, in this order (rerun: the step again with the input its target build ran it with; override: the step's own rollback action):",
-    );
-    out.lines(
-      table(
-        ['  STEP', 'ACTION', 'NOW', 'TARGET', 'COMMIT', 'PROBLEM'],
-        plan.order.map((s) => [
-          `  ${s.step}`,
-          s.action,
-          now(s),
-          build(s.target),
-          short(s.commit),
-          s.problem ?? '',
-        ]),
-      ),
-    );
-    out.line(`Reverts ${plan.reverts.map((r) => `#${r}`).join(', ') || 'nothing'}.`);
-  } else if (!plan.refusals.length)
-    out.line(
-      `Nothing to rerun: every step already runs #${plan.build} or an older build.`,
-    );
-  if (plan.warnings.length) {
-    out.line('Warnings:');
-    for (const w of plan.warnings) out.line(`  ${w}`);
-  }
-  if (plan.refusals.length) {
-    out.line('Refused (nothing would be rerun):');
-    for (const r of plan.refusals) out.line(`  ${r}`);
-  }
-}
-
-/** The steps the rollback blocked (its cut stage's), and how to lift them. */
-function printBlockedSteps(out: Output, label: string, cut: RollbackCut): void {
-  if (!cut.steps.length) return;
-  out.line(
-    `Blocked the steps of stage ${cutLabel(cut)}: ${cut.steps.join(', ')}. Runs wait there (the rollback run does not); lift each when you are done:`,
-  );
-  for (const step of cut.steps) out.line(`  pl step unblock "${label}/${step}"`);
-}
-
-function printResult(out: Output, label: string, result: RollbackResult): void {
-  switch (result.outcome) {
-    case 'started':
-      out.line(`Started rollback run ${label}#${result.run}.`);
-      printBlockedSteps(out, label, result.plan.cut);
-      break;
-    case 'nothingToDo':
-      out.line('Nothing to rerun.');
-      printBlockedSteps(out, label, result.plan.cut);
-      break;
-    case 'refused':
-      out.line('Refused: nothing was rerun.');
-      for (const r of result.plan.refusals) out.line(`  ${r}`);
-      printBlockedSteps(out, label, result.plan.cut);
-      break;
-  }
-}
-
-function printRun(out: Output, label: string, run: RollbackRun): void {
-  out.line(
-    `${label}#${run.number}  ${run.status}  rollback until ${cutLabel(run.cut)}${run.startedBy ? `  by ${run.startedBy}` : ''}  ${time(run.createdAt)}`,
+    `Rollback of ${label} until stage ${cutLabel(preview.cut)} to build #${preview.target}:`,
   );
   out.lines(
     table(
-      ['  STEP', 'ACTION', 'FROM', 'TO', 'STATUS'],
-      run.steps.map((s) => [
-        `  ${s.step}`,
+      ['  STAGE', 'STEP', 'ACTION', ''],
+      preview.steps.map((s) => [
+        `  ${s.stage}`,
+        s.step,
         s.action,
-        build(s.current || null),
-        build(s.target),
-        s.status,
+        s.publishes ? `${actionNote[s.action]}: it publishes` : actionNote[s.action],
       ]),
     ),
   );
-  if (run.reverts.length)
-    out.line(`Reverts ${run.reverts.map((r) => `#${r}`).join(', ')}.`);
+  out.line(
+    preview.pauses.length
+      ? `Pauses ${builds(preview.pauses)}: they started stage ${cutLabel(preview.cut)} or a later one.`
+      : 'Pauses no build.',
+  );
+}
+
+/** The started rollback run, and how to lift the block and the pauses it set. */
+function printStarted(out: Output, label: string, run: RollbackRun): void {
+  out.line(
+    `Started rollback run ${label}#${run.number}: build #${run.target} from stage ${cutLabel(run.cut)} on.`,
+  );
+  if (run.cut.steps.length) {
+    out.line(
+      `Blocked the steps of stage ${cutLabel(run.cut)}: ${run.cut.steps.join(', ')}. Runs wait there (rollbacks do not); lift each when you are done:`,
+    );
+    for (const step of run.cut.steps) out.line(`  pl step unblock "${label}/${step}"`);
+  }
+  if (run.paused.length) {
+    out.line(`Paused ${builds(run.paused)}; each goes on once unpaused:`);
+    for (const n of run.paused) out.line(`  pl run unpause ${label}#${n}`);
+  }
+  out.line(`Follow it: pl wait rollback ${label}`);
 }
 
 function printStatus(out: Output, label: string, status: RollbackStatus): void {
-  if (!status.latest) {
+  const run = status.latest;
+  if (!run) {
     out.line('No rollback has run.');
     return;
   }
-  printRun(out, label, status.latest);
+  out.line(
+    `${label}#${run.number}  ${run.status}  rollback until ${cutLabel(run.cut)} to #${run.target}${run.startedBy ? `  by ${run.startedBy}` : ''}  ${time(run.createdAt)}`,
+  );
+  if (run.heldAt) out.line(`Held at blocked step '${run.heldAt}'.`);
+  if (run.paused.length) out.line(`Paused ${builds(run.paused)} when it started.`);
 }
 
 async function confirm(ctx: CommandContext, question: string): Promise<void> {
@@ -184,22 +102,27 @@ export const rollbackCommands: readonly Command[] = [
     noun: 'rollback',
     operands: 1,
     aliases: { y: 'yes' },
-    summary: 'Roll a pipeline back to an older build, from a stage to the last',
+    summary: 'Roll a pipeline back until a stage to an older build',
     args: '<pipeline>',
-    usage: '<pipeline> [--until-stage <stage> [--build <run>] [--yes | --dry-run]]',
+    usage:
+      '<pipeline> [--until-stage <stage>] [--build <run>] [--yes | --dry-run] [--limit <n>] [--offset <n>] [--all]',
     options: {
       'until-stage': {
         value: 'stage',
-        help: 'First stage to roll back, by systemName; its steps are blocked',
+        help: 'First stage the build deploys again, by systemName; its steps are blocked',
       },
       build: {
         value: 'run',
-        help: 'Build to go back to (without it: list the builds)',
+        help: 'Build to deploy (without it: list the builds)',
       },
-      yes: { help: "Don't ask before blocking and rolling back" },
-      'dry-run': { help: 'Print the plan and change nothing' },
+      yes: { help: "Don't ask before rolling back" },
+      'dry-run': { help: 'Print what the rollback would run and change nothing' },
+      ...pagingOptions('Builds', 20),
     },
-    examples: ['pl rollback my-app --until-stage beta --build 41'],
+    examples: [
+      'pl rollback my-app --until-stage beta',
+      'pl rollback my-app --until-stage beta --build 41',
+    ],
     async run(ctx) {
       const { id, label } = await resolvePipeline(ctx.api, ctx.args.operand(0)!);
       const stage = ctx.args.option('until-stage');
@@ -220,54 +143,76 @@ export const rollbackCommands: readonly Command[] = [
         ctx.out.emit(status, () => printStatus(ctx.out, label, status));
         return;
       }
-      let buildNumber: number | undefined;
-      if (buildText !== undefined) {
-        buildNumber = /^#?\d{1,9}$/.test(buildText)
-          ? Number(buildText.replace(/^#/, ''))
-          : NaN;
-        if (!Number.isInteger(buildNumber) || buildNumber < 1)
-          throw new UsageError('--build must be a run number.');
+      if (buildText === undefined) {
+        const { slice } = await readPaged(ctx.args, (page) =>
+          call(
+            rollbacksBuilds({
+              client: ctx.api,
+              path: { pipelineId: id },
+              query: { untilStage: stage, ...page },
+            }),
+          ),
+        );
+        ctx.out.emit(slice, () => {
+          ctx.out.line(
+            `Builds ${label} can deploy from stage ${stage} on, newest first:`,
+          );
+          if (!slice.items.length) ctx.out.line('  none.');
+          else
+            ctx.out.lines(
+              table(
+                ['  BUILD', 'STATUS', 'COMMIT', 'VERSION', 'FINISHED'],
+                slice.items.map((c) => [
+                  `  #${c.run}`,
+                  c.status,
+                  short(c.commit),
+                  c.versionStamp,
+                  time(c.finishedAt ?? c.createdAt),
+                ]),
+              ),
+            );
+          const footer = pageFooter(slice, 'builds');
+          if (footer) ctx.out.line(footer);
+          ctx.out.line(
+            `Pick one: pl rollback ${label} --until-stage ${stage} --build <build>`,
+          );
+        });
+        return;
       }
-      const plan = await call(
-        rollbacksPlan({
+      const buildNumber = /^#?\d{1,9}$/.test(buildText)
+        ? Number(buildText.replace(/^#/, ''))
+        : NaN;
+      if (!Number.isInteger(buildNumber) || buildNumber < 1)
+        throw new UsageError('--build must be a run number.');
+      const preview = await call(
+        rollbacksPreview({
           client: ctx.api,
           path: { pipelineId: id },
           query: { untilStage: stage, build: buildNumber },
         }),
       );
-      if (ctx.args.flag('dry-run') || buildNumber === undefined) {
-        ctx.out.emit(plan, () => printPlan(ctx.out, label, plan));
+      if (ctx.args.flag('dry-run')) {
+        ctx.out.emit(preview, () => printPreview(ctx.out, label, preview));
         return;
       }
-      // With --json the plan is in the result; without, it is shown before the question.
+      // With --json the preview is left out; without, it is shown before the question.
       if (!ctx.json) {
-        printPlan(ctx.out, label, plan);
+        printPreview(ctx.out, label, preview);
         ctx.out.line();
       }
-      const cut = `stage ${cutLabel(plan.cut)}'s steps (${plan.cut.steps.join(', ')})`;
+      const pausing = preview.pauses.length ? `, pause ${builds(preview.pauses)}` : '';
       await confirm(
         ctx,
-        plan.refusals.length
-          ? `The plan is refused. Block ${cut} anyway (nothing is rerun)?`
-          : plan.order.length
-            ? `Block ${cut} and roll back?`
-            : `Nothing to rerun. Block ${cut}?`,
+        `Block stage ${cutLabel(preview.cut)}'s steps (${preview.cut.steps.join(', ')})${pausing} and deploy #${preview.target} from stage ${cutName(preview.cut)} on?`,
       );
-      const result = await call(
+      const run = await call(
         rollbacksExecute({
           client: ctx.api,
           path: { pipelineId: id },
-          body: {
-            untilStage: stage,
-            build: buildNumber,
-            steps: plan.order
-              .filter((s) => s.target != null)
-              .map((s) => ({ step: s.step, current: s.current, target: s.target! })),
-          },
+          body: { untilStage: stage, build: buildNumber },
         }),
       );
-      ctx.out.emit(result, () => printResult(ctx.out, label, result));
-      if (result.outcome === 'refused') ctx.exitCode = 1;
+      ctx.out.emit(run, () => printStarted(ctx.out, label, run));
     },
   },
 ];

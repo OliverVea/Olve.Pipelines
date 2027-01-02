@@ -189,9 +189,7 @@ public static class ServiceConfiguration
         services.AddTransient<AttemptFileService>();
         services.AddTransient<RunCleanupService>();
         services.AddTransient<Pipelines.Rollbacks.RollbackPlanner>();
-        services.AddTransient<Pipelines.Rollbacks.RollbackScheduler>();
         services.AddTransient<Pipelines.Rollbacks.RollbackService>();
-        services.AddTransient<Pipelines.Rollbacks.RollbackViews>();
         services.AddTransient<PipelineJobCleanupService>();
         services.AddSingleton<IRunOnStartup, RunEventRegistration>();
 

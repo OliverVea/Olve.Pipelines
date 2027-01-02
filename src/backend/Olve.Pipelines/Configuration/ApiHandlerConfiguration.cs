@@ -62,7 +62,8 @@ public static class ApiHandlerConfiguration
         api.BindingsReconcile.WithTags("Bindings").WithSummary("Reconcile now");
         api.StepsBlocked.RequireRead().WithTags("Steps").WithSummary("List blocked steps");
         api.StepsBlock.WithTags("Steps").WithSummary("Block a step");
-        api.RollbacksPlan.RequireRead().WithTags("Rollbacks").WithSummary("Plan a rollback");
+        api.RollbacksBuilds.RequireRead().WithTags("Rollbacks").WithSummary("List the builds a rollback can deploy");
+        api.RollbacksPreview.RequireRead().WithTags("Rollbacks").WithSummary("Preview a rollback");
         api.RollbacksStatus.RequireRead().WithTags("Rollbacks").WithSummary("Get a pipeline's rollback state");
         api.RollbacksExecute.WithTags("Rollbacks").WithSummary("Roll back");
         api.StepsUnblock.WithTags("Steps").WithSummary("Unblock a step");

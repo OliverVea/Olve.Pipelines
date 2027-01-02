@@ -22,7 +22,7 @@ namespace Olve.Pipelines.Pipelines.Runs;
 /// <param name="Config">The run's effective config (JSON): the pinned snapshot with the pinned version's defaults applied.</param>
 /// <param name="Pause">The run is paused and starts no stage after <see cref="RunPause.Stage"/>. Kept when the run fails, is
 /// cancelled or succeeds (a rerun-and-continue resumes it still paused); lifted by unpause or by being superseded.</param>
-/// <param name="Rollback">Set on a rollback run: it redeploys older builds after a cut instead of walking the plan (see <see cref="Rollbacks.RollbackScheduler"/>).</param>
+/// <param name="Rollback">Set on a rollback run: it deploys its target build again from the cut stage on (see <see cref="Rollbacks.RollbackInfo"/>).</param>
 public record Run(
     Id<Run> Id,
     Id<Pipeline> PipelineId,

@@ -63,12 +63,11 @@ What is being worked on next, agreed with Oliver, and the known gaps. The design
    - Steps carry provenance (package, version, author, repository, docs; optionally verified npm
      provenance).
 
-## After the rollback simplification
+## Next: safe stops, baking and automated rollback
 
 The next part of the vision. These are ideas, not designs: each needs design work, and Oliver's yes
-on it, before anything is built. They touch preemption, scheduling, the helm steps and rollback, so
-they build on the rollback simplification (Olve Platform's PR in flight) and come after it lands.
-Oliver decides the order.
+on it, before anything is built. They touch preemption, scheduling, the helm steps and rollback
+([rollback.md](rollback.md)). Oliver decides the order.
 
 1. **Safe cancellations.** A cancel lets the running step finish, then stops the run. A cancel is
    hard today: the attempt is marked Cancelled, its Job is deleted and the pod is killed after the
@@ -78,9 +77,9 @@ Oliver decides the order.
    pending-upgrade release.
 3. **Baking.** After a deploy, a build soaks for a while before it counts as good or is promoted.
 4. **Rollback after baking.** A build that goes bad while it bakes is rolled back.
-5. **Automated rollback.** A failing check starts a rollback by itself. The simplified rollback
-   requires `--build`, so an automatic one needs a rule for picking its build (for example the last
-   build that finished baking in those stages); that rule is Oliver's decision.
+5. **Automated rollback.** A failing check starts a rollback by itself. A rollback names its build,
+   so an automatic one needs a rule for picking it (for example the last build that finished baking
+   in those stages); that rule is Oliver's decision.
 
 Oliver's caveat on baking and rollback: it clashes with the pipeline layout, or it creates many
 small separate stages where odd things can happen when several builds go through the pipeline at
@@ -129,11 +128,9 @@ Not planned; picked up only when a need shows.
 - External inputs' open ideas (`at`, another run): [external-inputs.md](external-inputs.md).
 - Per-pipeline ServiceAccounts (steps declare their namespaces; a Role scoped to them), modelled
   permissions and roles.
-- Rollback, next pieces after manual `pl rollback --until-stage` and steps' own rollback actions
-  ([rollback.md](../setup/rollback.md)): a declarative refusal an action can make at planning time
-  (today an action refuses only when it runs, failing the rollback run with the cut stage's steps blocked);
-  rollback across pipeline versions; recording which secrets were set per attempt, so a rollback
-  knows whether its target ran with a secret that is now unset.
+- Rollback, next pieces ([rollback.md](rollback.md)): rollback to a build of an older pipeline
+  version (next); a declarative refusal an action can make before the rollback starts (today an
+  action refuses only when it runs, failing the rollback run with the cut stage blocked).
 - Approval and rollback, rollback monitoring: a deploy step declares what healthy means and for how
   long (`monitor: { forSeconds, checks, onBreach: "rollback" }`, checks as typed library pieces);
   the service runs the checks after the step succeeds, and a breach reruns the deploy with the last

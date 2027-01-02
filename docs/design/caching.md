@@ -462,9 +462,8 @@ GitHub's compare API, is out of this audit):
 - **Steps with external inputs.** Their key would need the answers, which arrive after the attempt
   exists (it waits, possibly after a preflight). They are never cached, whatever they declare; the
   lookup happens only at the `Schedule` decision.
-- **Rollback runs.** A rollback is an explicit action: every step it reruns runs, and a step with its
-  own rollback action (`rollback: true`) runs that action. The scheduler hands rollback runs to
-  `RollbackScheduler`, which never looks up.
+- **Rollback runs.** A rollback is an explicit action: every step from its cut on runs, and a step
+  with its own rollback action (`rollback: true`) runs that action. A rollback run never looks up.
 - **Explicit step reruns.** `pl step rerun` runs the step even on a hit. A rerun of a flaky test is a
   real test.
 
@@ -483,8 +482,7 @@ so reusing them costs nothing.
 - **this run's assembled input**, `Input` and `InputHash` as for any attempt. `IsSettled` treats a
   succeeded attempt as settled only when the scheduling decision's hash equals its `InputHash`
   (`src/backend/Olve.Pipelines/Pipelines/Scheduling/StageScheduler.cs:220-231`); with the origin's
-  input, the next `Advance` would find it unsettled and reuse it again. Rollback also reads a run's
-  recorded input (`StepHistory`, `RollbackPlanner`);
+  input, the next `Advance` would find it unsettled and reuse it again;
 - **the origin**: the attempt id and its run number, step and attempt number, and its `startedAt` and
   `finishedAt`;
 - **the key and its parts** ([§4](#4-the-key)), in `runs/<p>/<run>/<step>/<attempt>/cache-key.json`,
@@ -528,8 +526,8 @@ today's behaviour when a newer run overtakes; caching makes it more frequent.
 
 ### 6.4 The rest
 
-- **Rollback.** `StepHistory` counts a reused attempt as its own run's build: the run took the stage
-  with that result. A rollback run itself never looks up ([§5.6](#56-never-looked-up)).
+- **Rollback.** A reused attempt counts as its own run's: a rollback to that build reuses its output
+  like any succeeded attempt's. A rollback run itself never looks up ([§5.6](#56-never-looked-up)).
 - **Step reliability** leaves reused attempts out, as CI's reliability does: they say nothing about
   how the step behaves.
 - **Logs and files** are the origin's. `pl step logs` of a reused attempt shows the origin's log under

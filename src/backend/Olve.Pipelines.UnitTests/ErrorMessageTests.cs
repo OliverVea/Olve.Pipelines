@@ -53,6 +53,13 @@ public class ErrorMessageTests
         return ChangesService(d).GetAsync(id, from, to).GetAwaiter().GetResult().Problems;
     }
 
+    /// <summary>Run #1 of the self-deploy fixture deployed to prod, with named beta and prod stages.</summary>
+    private static ResultProblemCollection? RollingBack(Func<SchedulerScenario, Run, ResultProblemCollection?> act)
+    {
+        var s = RollbackTests.Scenario();
+        return act(s, RollbackTests.Deployed(s));
+    }
+
     /// <summary>Run #1 of the self-deploy fixture, at its first step.</summary>
     private static ResultProblemCollection? Started(Func<SchedulerScenario, Run, ResultProblemCollection?> act)
     {
@@ -278,8 +285,41 @@ public class ErrorMessageTests
         ["pause a rollback run"] = Conflict("Run #1 is a rollback run, which can't be paused.", () => Started((s, run) =>
         {
             var cut = new Olve.Pipelines.Pipelines.Rollbacks.StageRef(Id.New<Olve.Pipelines.Pipelines.Stages.Stage>(), s.Version.Id, s.Version.Number, "beta", null, ["deploy-beta"]);
-            s.D.Runs.Set(run with { Rollback = new Olve.Pipelines.Pipelines.Rollbacks.RollbackInfo(cut, [], []) });
+            s.D.Runs.Set(run with { Rollback = new Olve.Pipelines.Pipelines.Rollbacks.RollbackInfo(cut, run.Id, 1) });
             return s.D.Pauses.Pause(run.Id).Problems;
+        })),
+        ["roll back until a stage the version lacks"] = Invalid("untilStage: Version 1 has no stage 'nope' (a stage's systemName or id).", () => RollingBack((s, a) => RollbackTests.TryRollBack(s, a, "nope").Problems)),
+        ["roll back to a run that doesn't exist"] = Invalid("build: Run #9 not found.", () => RollingBack((s, _) => s.D.Rollbacks.Execute(s.Pipeline.Id, "beta", 9, null).Problems)),
+        ["roll back to a running build"] = Conflict("Build #2 is still running; a rollback deploys a finished build.", () => RollingBack((s, _) => RollbackTests.TryRollBack(s, RollbackTests.Built(s)).Problems)),
+        ["roll back to a rollback run"] = Conflict("Run #2 is a rollback run, not a build: name the build it deployed, #1.", () => RollingBack((s, a) => s.D.Rollbacks.Preview(s.Pipeline.Id, "beta", RollbackTests.RollBack(s, a, "prod").Number).Problems)),
+        ["roll back while a rollback runs"] = Conflict("Rollback run #2 is running; wait for it (`pl wait rollback`).", () => RollingBack((s, a) =>
+        {
+            RollbackTests.RollBack(s, a, "prod");
+            return RollbackTests.TryRollBack(s, a).Problems;
+        })),
+        ["roll back to a build of an older version"] = Conflict("Build #1 ran on pipeline version 1; a rollback deploys a build of the active version 2.", () => RollingBack((s, a) =>
+        {
+            TestRunDomain.Pick(s.D.Switches.Switch(s.Pipeline.Id, s.AddVersion(RollbackTests.Manifest()).Id));
+            return RollbackTests.TryRollBack(s, a).Problems;
+        })),
+        ["roll back a build that never went to the stage"] = Conflict("Build #2 doesn't include stage 'prod': when deployTo ∉ [prod].", () => RollingBack((s, _) => RollbackTests.TryRollBack(s, RollbackTests.Deployed(s, "beta"), "prod").Problems)),
+        ["roll back to a build that failed before the stage"] = Conflict("Build #2 didn't finish step 'test' before stage 'beta': it is failed.", () => RollingBack((s, _) =>
+        {
+            var run = s.Start(SchedulerScenario.Input("prod"));
+            s.Succeed(run, "checkout");
+            s.Succeed(run, "build");
+            s.Fail(run, "test");
+            return RollbackTests.TryRollBack(s, run).Problems;
+        })),
+        ["roll back to a build whose output is gone"] = Conflict("The output of step 'build' in build #1 is gone.", () => RollingBack((s, a) =>
+        {
+            var cleared = s.D.AttemptService.Update(s.Latest(a, "build")!.Id, x => x with { Output = null });
+            return cleared.Problems ?? RollbackTests.TryRollBack(s, a).Problems;
+        })),
+        ["roll back to a build whose compiled version is gone"] = Conflict("The compiled pipeline version 1 of build #1 is gone.", () => RollingBack((s, a) =>
+        {
+            s.D.Versions.Set(s.Version with { BinaryKey = "" });
+            return RollbackTests.TryRollBack(s, a).Problems;
         })),
         ["rerun a step whose input is missing"] = Conflict("Step 'deploy-beta' cannot run in run #1: input 'artifact' needs build, which has no successful attempt.", () => Cancelled((s, run) => s.D.Continuations.RerunStep(run.Id, "deploy-beta", false).Problems)),
         ["rerun a step whose input is too large"] = Conflict($"Step 'deploy-beta' cannot run in run #1: input.json exceeds {AttemptService.MaxInputJsonBytes} bytes.", () =>

@@ -104,8 +104,10 @@ shows the latest attempt whatever its status; output and files use the latest su
   current stage that hasn't started, it ends `Superseded` and the pause ends with it. Only that and
   unpause lift a pause: a paused run that fails, is cancelled or succeeds keeps it and shows it, so a step rerun
   or continue resumes it still paused, and it is superseded then if a newer run has started its
-  next stage meanwhile. A paused run held at a blocked step needs both lifted. `pl run get` and
-  `pl run list` note `paused`; `pl wait` exits 4 once a paused run has stopped at the barrier.
+  next stage meanwhile. A paused run held at a blocked step needs both lifted. A
+  [rollback](rollback.md) pauses every run that started its cut stage or a later one, held or not.
+  `pl run get` and `pl run list` note `paused`; `pl wait` exits 4 once a paused run has stopped at
+  the barrier.
 - **Rerun run** creates a new run with the same input on the version a run started now would use,
   linked via `rerunOf`. The input is re-validated against that version; the new run pins the current
   config snapshot. *Trigger again* does the same from the trigger form, where the input can change
@@ -428,7 +430,7 @@ ref downloads as a tar). It is the one read outside the OpenAPI document, which 
 
 A run is deleted only when it is **both** older than the instance's `Retention:MinRunAgeDays`
 (default 183 days) **and** not among its pipeline's `Retention:KeepLatestRuns` newest runs (default
-20); a running run never is. An instance's operator may set other values (see
+20); a running run never is, nor the build a kept [rollback](rollback.md) run deployed. An instance's operator may set other values (see
 [Running an Instance](self-hosting.md#server-configuration)). Its outputs, files and logs go with
 it. A compiled binary is kept while the active/draining version or any retained run uses it, and
 deleted 7 days after that. Leftovers (objects of deleted runs, stale result archives, URL Secrets,
@@ -457,6 +459,6 @@ what it would delete. An operator turns it on with `Retention__DryRun=false`; ev
 ## See also
 
 - [Blocking Steps](blocking-steps.md) — hold runs at a step
-- [Rolling Back](rollback.md) — put older builds back into the environments
+- [Rolling Back](rollback.md) — deploy an older build again from a stage on
 - [Binding, Reconcile & Versions](binding-and-reconcile.md) — where versions come from
 - [Troubleshooting](troubleshooting.md)

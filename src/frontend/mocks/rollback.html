@@ -858,7 +858,22 @@
         <li>
           <b>Cancelled runs on the rollback run's page</b> (approved): the runs it
           cancelled, from a <b>new API field</b>
-          <code>RollbackRun.cancelledRuns: int32[]</code> (§9).
+          <code>RollbackRun.cancelledRuns: int32[]</code> (§9). A <b>Still running</b>
+          column names a cancelled run's steps that are still finishing (from each run's
+          steps), since such a run already shows Cancelled.
+        </li>
+        <li>
+          <b>"cancelled by rollback run #45"</b> on a cancelled run's page: a header link,
+          and a note while a step of it still runs (§10).
+          <b>Needs a server change</b> (proposal:
+          <code>RunSummary.cancelledByRollback</code>).
+        </li>
+        <li>
+          <b>"didn't finish this stage"</b> in the build list instead of a date, for a
+          build that never finished the chosen stage (§3).
+          <b>Needs a server change</b> (proposal:
+          <code>RollbackCandidate.deployedAt</code> null for such a build; today it falls
+          back to the run's end or creation time).
         </li>
       </ul>
       <p class="muted" style="font-size: 0.82rem; margin: 0.3rem 0 0">
@@ -1028,16 +1043,16 @@
   <span class="side-note" style="font-weight:400">That stage and every stage after it go back; its steps are blocked.</span></label>`;
 
       const CANDIDATES = [
-        [44, '2027.01.02.44', 'd41e7aa', '4 min ago'],
+        [44, '2027.01.02.44', 'd41e7aa', null],
         [43, '2027.01.02.43', '5e0b9f2', '55 min ago'],
         [42, '2027.01.02.42', '9b1e0d4', '2 h ago'],
         [41, '2027.01.01.41', '3f2a9c1', 'yesterday 16:40'],
-        [40, '2027.01.01.40', 'a71c2e8', 'yesterday 11:02'],
+        [40, '2027.01.01.40', 'a71c2e8', null],
         [39, '2026.12.31.39', 'c0ffee1', '2 days ago'],
       ];
       const buildPicker = (chosen) => `<div class="field"><span>Go back to build</span>
   <div class="table-wrap"><table><thead><tr><th></th><th>Build</th><th>Commit</th><th class="hide-phone">Version</th><th>Deployed</th></tr></thead><tbody>
-  ${CANDIDATES.map(([n, v, c, d]) => `<tr class="pick ${n === chosen ? 'sel-row' : ''}"><td><input type="radio" name="b${chosen}" ${n === chosen ? 'checked' : ''}></td><td class="num">#${n}</td><td class="mono">${c}</td><td class="mono hide-phone">${v}</td><td>${d}</td></tr>`).join('')}
+  ${CANDIDATES.map(([n, v, c, d]) => `<tr class="pick ${n === chosen ? 'sel-row' : ''}"><td><input type="radio" name="b${chosen}" ${n === chosen ? 'checked' : ''}></td><td class="num">#${n}</td><td class="mono">${c}</td><td class="mono hide-phone">${v}</td><td>${d ?? '<span class="muted newmark">didn\'t finish this stage</span>'}</td></tr>`).join('')}
   </tbody></table></div></div>`;
 
       const planStages = (
@@ -1107,12 +1122,12 @@
         ['deploy-prod', 'rerun', '#42', '#41', sts[2]],
         ['smoke-beta', 'rerun', '#42', '#41', sts[3]],
         ['migrate-beta', 'rerun', '#42', '#41', sts[4]],
-        ['deploy-beta', 'rerun', '#44', '#41', sts[5]],
+        ['deploy-beta', 'rerun', '#42', '#41', sts[5]],
       ];
       const cancelledRuns = (
         rows,
-      ) => `<section class="graph newmark" style="padding:.2rem"><h3>Cancelled runs</h3><div class="table-wrap"><table><thead><tr><th>Run</th><th>Status</th><th>Commit</th><th>Started</th></tr></thead><tbody>
-  ${rows.map(([n, st, c, t]) => `<tr><td><a>#${n}</a></td><td><span class="st t-${TONE[st]}"><span class="dot"></span>${label(st)}</span></td><td class="mono">${c}</td><td>${t}</td></tr>`).join('')}</tbody></table></div></section>`;
+      ) => `<section class="graph newmark" style="padding:.2rem"><h3>Cancelled runs</h3><div class="table-wrap"><table><thead><tr><th>Run</th><th>Status</th><th>Still running</th><th>Commit</th><th>Started</th></tr></thead><tbody>
+  ${rows.map(([n, st, c, t, still]) => `<tr><td><a>#${n}</a></td><td><span class="st t-${TONE[st]}"><span class="dot"></span>${label(st)}</span></td><td>${still ? `<span class="st t-run"><span class="dot"></span>${still}</span>` : '<span class="muted">–</span>'}</td><td class="mono">${c}</td><td>${t}</td></tr>`).join('')}</tbody></table></div></section>`;
 
       const rbGraph = (s) =>
         `<section class="graph"><h3>Stages</h3>${graph(
@@ -1315,7 +1330,7 @@
 
       S(
         'Rollback run #45, all its states',
-        "Today's run page, with the rollback links, a Rolls back table (from GET …/rollback) and Cancelled runs (needs a new field). Steps run one at a time, last stage first. Step retry is hidden. (a) waiting: #44's deploy-beta is still running, so every step is pending. (b) running. (c) succeeded.",
+        "Today's run page, with the rollback links, a Rolls back table (from GET …/rollback) and Cancelled runs (needs a new field). Steps run one at a time, last stage first. Step retry is hidden. (a) waiting: #44 is already Cancelled, but its deploy-beta is still running, so every step of #45 is pending. (b) running. (c) succeeded.",
         `<h3>(a) Waiting for what runs past the cut</h3>` +
           shell(
             runHeader({
@@ -1330,10 +1345,10 @@
               rollsBack(
                 RB(['pending', 'pending', 'pending', 'pending', 'pending', 'pending']),
               ) +
-              cancelledRuns([[44, 'Running', 'd41e7aa', '4 min ago']]) +
+              cancelledRuns([[44, 'Cancelled', 'd41e7aa', '4 min ago', 'deploy-beta']]) +
               rbGraph(['pending', 'pending', 'pending', 'pending', 'pending', 'pending']),
           ) +
-          `<p class="side-note">Nothing in the API says what the rollback waits for. Here #44 is listed and still Running (question 6).</p>` +
+          `<p class="side-note">#44 ended Cancelled the moment #45 started, yet its deploy-beta goes on; the Still running column (from each cancelled run's steps) is what #45 waits for (question 2).</p>` +
           `<h3 style="margin-top:1.5rem">(b) Running</h3>` +
           shell(
             runHeader({
@@ -1392,32 +1407,63 @@
 
       S(
         'Run #44, cancelled by the rollback',
-        "Unchanged run page. migrate-beta was only scheduled, so the rollback cancelled it at once with the server's reason. deploy-beta was running, so it finished, and then the run ended Cancelled.",
-        shell(
-          runHeader({
-            n: 44,
-            status: 'Cancelled',
-            dur: '6m05s',
-            actions: `<a class="btn small">Trigger again</a>`,
-          }) +
-            `<section class="graph"><h3>Stages</h3>${graph(
-              {
-                source: { status: 'succeeded', run: 44, dur: '12s' },
-                'build-image': { status: 'succeeded', run: 44, dur: '1m48s' },
-                'deploy-beta': { status: 'succeeded', run: 44, dur: '1m10s' },
-                'migrate-beta': {
-                  status: 'cancelled',
-                  run: 44,
-                  reason: 'cancelled: rollback run #45',
+        'Today\'s run page plus one link. The run ends Cancelled as soon as rollback run #45 starts, but a step that was already running goes on until it finishes. (a) just after #45 started: the run says cancelled while deploy-beta still runs. (b) later. migrate-beta was only scheduled, so it was cancelled at once with the server\'s reason. The header link "cancelled by rollback run #45" needs a run-level field (proposal below).',
+        `<h3>(a) Cancelled, with deploy-beta still running</h3>` +
+          shell(
+            runHeader({
+              n: 44,
+              status: 'Cancelled',
+              dur: '4m20s',
+              links: `<span class="links muted newmark">cancelled by rollback run <a>#45</a></span>`,
+              actions: `<a class="btn small">Trigger again</a>`,
+            }) +
+              `<p class="note newmark">Cancelled by rollback run <a>#45</a>. deploy-beta was already running and is left to finish; nothing else of this run will start.</p>` +
+              `<section class="graph"><h3>Stages</h3>${graph(
+                {
+                  source: { status: 'succeeded', run: 44, dur: '12s' },
+                  'build-image': { status: 'succeeded', run: 44, dur: '1m48s' },
+                  'deploy-beta': { status: 'in-progress', run: 44, dur: '1m02s' },
+                  'migrate-beta': {
+                    status: 'cancelled',
+                    run: 44,
+                    reason: 'cancelled: rollback run #45',
+                  },
+                  'smoke-beta': { status: 'not-run' },
+                  'deploy-prod': { status: 'not-run' },
+                  'publish-sdk': { status: 'not-run' },
+                  notify: { status: 'not-run' },
                 },
-                'smoke-beta': { status: 'not-run' },
-                'deploy-prod': { status: 'not-run' },
-                'publish-sdk': { status: 'not-run' },
-                notify: { status: 'not-run' },
-              },
-              { controls: false },
-            )}</section>`,
-        ),
+                { controls: false },
+              )}</section>`,
+          ) +
+          `<h3 style="margin-top:1.5rem">(b) After deploy-beta finished</h3>` +
+          shell(
+            runHeader({
+              n: 44,
+              status: 'Cancelled',
+              dur: '6m05s',
+              links: `<span class="links muted newmark">cancelled by rollback run <a>#45</a></span>`,
+              actions: `<a class="btn small">Trigger again</a>`,
+            }) +
+              `<section class="graph"><h3>Stages</h3>${graph(
+                {
+                  source: { status: 'succeeded', run: 44, dur: '12s' },
+                  'build-image': { status: 'succeeded', run: 44, dur: '1m48s' },
+                  'deploy-beta': { status: 'succeeded', run: 44, dur: '1m10s' },
+                  'migrate-beta': {
+                    status: 'cancelled',
+                    run: 44,
+                    reason: 'cancelled: rollback run #45',
+                  },
+                  'smoke-beta': { status: 'not-run' },
+                  'deploy-prod': { status: 'not-run' },
+                  'publish-sdk': { status: 'not-run' },
+                  notify: { status: 'not-run' },
+                },
+                { controls: false },
+              )}</section>`,
+          ) +
+          `<p class="side-note"><b>Proposal (server):</b> a run-level <code>cancelledByRollback: int32 | null</code> on <code>RunSummary</code>, set when a rollback run cancels the run. Today only the cancelled attempts carry "cancelled: rollback run #45", and a run cancelled between steps (or whose only step there was running) has no such attempt, so without the field the link and the note can't be shown reliably.</p>`,
       );
 
       S(

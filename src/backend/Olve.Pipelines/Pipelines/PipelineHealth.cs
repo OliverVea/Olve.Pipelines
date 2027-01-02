@@ -15,6 +15,7 @@ namespace Olve.Pipelines.Pipelines;
 /// <param name="LastSettledRun">The newest Succeeded or Failed run.</param>
 /// <param name="Activation">Active version or the switch in progress (null = no version yet).</param>
 /// <param name="HeldRuns">Running runs held at a blocked step.</param>
+/// <param name="PausedRuns">Running runs that are paused, newest first.</param>
 /// <param name="Pending">A version waiting for its config or secrets (or the active one, held), with the reasons.</param>
 /// <param name="ExpiringSecrets">Secrets expired or expiring within <see cref="PipelineSecretExpiryService.Warning"/>, soonest first.</param>
 /// <param name="Ci">Open pull requests; null when the pipeline declares no CI.</param>
@@ -30,7 +31,8 @@ public record PipelineHealth(
     PendingVersionInfo? Pending = null,
     ExpiringSecret[]? ExpiringSecrets = null,
     Ci.CiHealth? Ci = null,
-    PipelineDisable? Disabled = null);
+    PipelineDisable? Disabled = null,
+    RunSummary[]? PausedRuns = null);
 
 /// <summary>Computes <see cref="PipelineHealth"/>. Stateless query; transient.</summary>
 public class PipelineHealthService(
@@ -62,7 +64,8 @@ public class PipelineHealthService(
             PendingInfo(pendingVersions, activation, pipelineId),
             secretExpiries.Expiring(pipelineId),
             ci?.Get(pipelineId),
-            disabled);
+            disabled,
+            running.Where(r => r.Pause is not null).Select(views.Summarize).ToArray());
     }
 
     /// <summary>The pending version of a pipeline as the health and binding views show it.</summary>

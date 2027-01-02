@@ -45,7 +45,9 @@ public record Run(
     RunPause? Pause = null) : IHasId<Id<Run>>;
 
 /// <summary>A run's pause: the stage it was deploying when paused (<see cref="Stage"/>, a plan stage index) finishes, later ones wait.</summary>
-public record RunPause(DateTimeOffset At, int Stage, string? By = null);
+/// <param name="By">The user who paused it.</param>
+/// <param name="Rollback">The rollback run that paused it.</param>
+public record RunPause(DateTimeOffset At, int Stage, string? By = null, Id<Run>? Rollback = null);
 
 [JsonConverter(typeof(JsonStringEnumConverter<RunStatus>))]
 public enum RunStatus

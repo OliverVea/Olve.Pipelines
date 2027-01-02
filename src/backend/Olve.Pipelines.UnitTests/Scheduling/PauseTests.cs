@@ -26,13 +26,19 @@ public class PauseTests
         await Assert.That(paused.Pause).IsNotNull();
         await Assert.That(paused.Pause!.By).IsEqualTo("oliver");
         await Assert.That(s.Latest(run, "deploy-beta")).IsNull();
-        await Assert.That(s.D.Views.Summarize(paused).PausedAt).IsEqualTo(paused.Pause.At);
+        var summary = s.D.Views.Summarize(paused);
+        await Assert.That(summary.PausedAt).IsEqualTo(paused.Pause.At);
+        await Assert.That(summary.PausedBy).IsEqualTo("oliver");
+        await Assert.That(summary.PausedStage).IsEqualTo(1);
+        await Assert.That(summary.PausedByRollback).IsNull();
+        await Assert.That(s.D.Health.Get(paused.PipelineId).PausedRuns!.Select(r => r.Number)).IsEquivalentTo([paused.Number]);
 
         s.D.Scheduler.Advance(run.Id);
         await Assert.That(s.Latest(run, "deploy-beta")).IsNull();
 
         await Assert.That(s.D.Pauses.Unpause(run.Id)).Succeeded();
         await Assert.That(s.Get(run).Pause).IsNull();
+        await Assert.That(s.D.Health.Get(paused.PipelineId).PausedRuns).IsEmpty();
         await Assert.That(s.Active(run)).IsEquivalentTo(["deploy-beta"]);
         s.Succeed(run, "deploy-beta");
         s.Succeed(run, "summary");

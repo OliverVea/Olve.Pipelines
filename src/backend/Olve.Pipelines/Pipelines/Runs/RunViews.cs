@@ -24,7 +24,10 @@ public record RunSummary(
     int? ConfigSnapshot = null,
     string? PushSha = null,
     Rollbacks.RollbackInfo? Rollback = null,
-    DateTimeOffset? PausedAt = null);
+    DateTimeOffset? PausedAt = null,
+    string? PausedBy = null,
+    int? PausedStage = null,
+    int? PausedByRollback = null);
 
 /// <summary>
 /// One run in full: its input, pinned version, links, and the stage layout of the

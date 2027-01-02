@@ -78,6 +78,7 @@ public static class PipelineViews
         Activation = ToApi(h.Activation),
         BlockedSteps = h.BlockedSteps,
         HeldRuns = [.. h.HeldRuns.Select(ToApi)],
+        PausedRuns = [.. (h.PausedRuns ?? []).Select(ToApi)],
         Pending = h.Pending is null ? null : ToApi(h.Pending),
         ExpiringSecrets = [.. (h.ExpiringSecrets ?? []).Select(e => new Api.ExpiringSecret { Name = e.Name, ExpiresAt = e.ExpiresAt, Expired = e.Expired })],
         Ci = h.Ci is { } ci ? new Api.CiHealth { Open = ci.Open, Failing = ci.Failing, Running = ci.Running } : null,
@@ -127,6 +128,9 @@ public static class PipelineViews
         PushSha = r.PushSha,
         Rollback = Rollbacks.RollbackViews.ToApi(r.Rollback),
         PausedAt = r.PausedAt,
+        PausedBy = r.PausedBy,
+        PausedStage = r.PausedStage,
+        PausedByRollback = r.PausedByRollback,
     };
 
     public static Api.RunStatus ToApi(RunStatus s) => s switch

@@ -13,29 +13,20 @@ export type LoadedVersion = {
 };
 
 export type Activation =
-  | { kind: 'active'; version: number; since: Date | null }
-  | {
-      kind: 'draining';
-      from: number;
-      to: number;
-      cancelRunning: boolean;
-      since: Date | null;
-    }
+  | { kind: 'active'; version: number }
+  | { kind: 'draining'; from: number; to: number; cancelRunning: boolean }
   | { kind: 'none' };
 
 /** Normalise the API's polymorphic `PipelineActivation` (`active` / `draining`). */
 export function toActivation(a: unknown): Activation {
   const o = (a ?? {}) as Record<string, unknown>;
-  const since = o.since ? new Date(o.since as string | Date) : null;
-  if (o.type === 'active')
-    return { kind: 'active', version: Number(o.versionNumber), since };
+  if (o.type === 'active') return { kind: 'active', version: Number(o.versionNumber) };
   if (o.type === 'draining')
     return {
       kind: 'draining',
       from: Number(o.fromVersionNumber),
       to: Number(o.toVersionNumber),
       cancelRunning: Boolean(o.cancelRunning),
-      since,
     };
   return { kind: 'none' };
 }

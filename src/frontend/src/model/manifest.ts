@@ -93,14 +93,7 @@ export type SelectStage = {
 };
 export type Stage = StepsStage | WhenStage | SelectStage;
 
-export type Trigger = {
-  kind: 'push' | 'poll' | string;
-  name?: string;
-  url?: string;
-  intervalSeconds?: number;
-  valuePath?: string;
-  secrets?: string[];
-};
+export type Trigger = { kind: 'push'; name: 'push' };
 
 export type Manifest = {
   apiVersion: string;

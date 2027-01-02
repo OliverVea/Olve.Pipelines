@@ -52,7 +52,7 @@ public class PauseTests
 
         var done = s.Get(run);
         await Assert.That(done.Status).IsEqualTo(RunStatus.Succeeded);
-        await Assert.That(s.D.Views.Summarize(done).PausedAt).IsNull();
+        await Assert.That(s.D.Views.Summarize(done).PausedAt).IsEqualTo(done.Pause!.At);
     }
 
     [Test]
@@ -71,6 +71,7 @@ public class PauseTests
         var failed = s.Get(run);
         await Assert.That(failed.Status).IsEqualTo(RunStatus.Failed);
         await Assert.That(failed.Pause).IsNotNull();
+        await Assert.That(s.D.Views.Summarize(failed).PausedAt).IsEqualTo(failed.Pause!.At);
 
         await Assert.That(s.D.Continuations.RerunStep(run.Id, "build", continueAfter: true)).Succeeded();
         s.Succeed(run, "build");
@@ -121,6 +122,7 @@ public class PauseTests
         s.Fail(run, "build");
 
         await Assert.That(s.D.Pauses.Unpause(run.Id)).Succeeded();
+        await Assert.That(s.D.Views.Summarize(s.Get(run)).PausedAt).IsNull();
         await Assert.That(s.D.Continuations.RerunStep(run.Id, "build", continueAfter: true)).Succeeded();
         s.Succeed(run, "build");
         await Assert.That(s.Active(run)).IsEquivalentTo(["deploy-beta"]);

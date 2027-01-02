@@ -714,7 +714,7 @@ ternaries, arithmetic, template strings, calls, spread and optional chaining are
 ```
 
 A declarative match on **literal-like fields of the pipeline input** (enums, booleans, literals;
-a value or an array of values). Conditions are data, so the UI shows a run plan before a run starts.
+a value or an array of values). Conditions are data: the service matches them without running pipeline code.
 Blocks nest.
 
 - A step whose `when` doesn't match is **not part of the run**: it gets no attempt and no output, and

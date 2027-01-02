@@ -15,8 +15,7 @@ export type FormResult = { ok: true; value: Record<string, unknown> } | { ok: fa
 
 /**
  * Form generated from an input model's JSON Schema. Values are validated as you
- * type (after a field has been touched) and on {@link collect}. Fires
- * `input-change` {value} with the currently-valid fields, for plan previews.
+ * type (after a field has been touched) and on {@link collect}.
  *
  * With `initial` set (trigger again), fields start from those values and
  * {@link collect} returns the whole input with the edits over it.
@@ -128,7 +127,6 @@ export class InputForm extends LitElement {
       }
       this._text = text;
       this._touched = new Set();
-      queueMicrotask(() => this._emit());
     }
   }
 
@@ -268,17 +266,6 @@ export class InputForm extends LitElement {
   private _set(name: string, v: string) {
     this._text = { ...this._text, [name]: v };
     this._touch(name);
-    this._emit();
-  }
-
-  private _emit() {
-    const value: Record<string, unknown> = { ...(this.initial ?? {}) };
-    for (const f of this._fields) {
-      const r = parseField(f, this._text[f.name] ?? '');
-      if (r.ok && !r.empty) value[f.name] = r.value;
-      else if (r.ok && r.empty && !this.initial) delete value[f.name];
-    }
-    this.dispatchEvent(new CustomEvent('input-change', { detail: { value } }));
   }
 }
 

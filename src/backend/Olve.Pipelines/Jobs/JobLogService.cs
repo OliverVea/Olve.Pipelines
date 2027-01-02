@@ -41,7 +41,7 @@ public class JobLogService(
             Obsolete => Note(attempt, "was made obsolete by a newer attempt before it ran"),
             Cancelled { StartedAt: null } => Note(attempt, "was cancelled before it started"),
             Failed { Reason: { } reason } => Note(attempt, $"failed without a log: {reason}"),
-            _ => new ResultProblem("Logs not available for attempt '{0}'.", attemptId),
+            _ => new NotFoundProblem("Logs not available for attempt '{0}'.", attemptId),
         };
     }
 

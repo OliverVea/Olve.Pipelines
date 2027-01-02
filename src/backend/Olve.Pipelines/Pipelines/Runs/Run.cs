@@ -20,6 +20,7 @@ namespace Olve.Pipelines.Pipelines.Runs;
 /// <param name="ConfigSnapshot">The config snapshot pinned at run start (<c>config #N</c>); null when the version declares no config.
 /// Continues and step reruns keep it; only a new run picks up newer config.</param>
 /// <param name="Config">The run's effective config (JSON): the pinned snapshot with the pinned version's defaults applied.</param>
+/// <param name="Pause">While Running: the run is paused and starts no stage after <see cref="RunPause.Stage"/>.</param>
 /// <param name="Rollback">Set on a rollback run: it redeploys older builds after a cut instead of walking the plan (see <see cref="Rollbacks.RollbackScheduler"/>).</param>
 public record Run(
     Id<Run> Id,
@@ -39,7 +40,11 @@ public record Run(
     DateTimeOffset? ResumedAt = null,
     int? ConfigSnapshot = null,
     string? Config = null,
-    Rollbacks.RollbackInfo? Rollback = null) : IHasId<Id<Run>>;
+    Rollbacks.RollbackInfo? Rollback = null,
+    RunPause? Pause = null) : IHasId<Id<Run>>;
+
+/// <summary>A run's pause: the stage it was deploying when paused (<see cref="Stage"/>, a plan stage index) finishes, later ones wait.</summary>
+public record RunPause(DateTimeOffset At, int Stage, string? By = null);
 
 [JsonConverter(typeof(JsonStringEnumConverter<RunStatus>))]
 public enum RunStatus

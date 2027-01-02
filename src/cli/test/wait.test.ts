@@ -261,6 +261,45 @@ describe('wait', () => {
     expect(asked.code).toBe(0);
   });
 
+  test('a paused run waits while its stage deploys, then exits 4 once it stops at the barrier', async () => {
+    const pausedAt = '2026-10-28T10:05:00Z';
+    let polls = 0;
+    const { fetch } = fakeFetch((req) => {
+      if (onPath(req, '/api/pipelines')) return { body: slice([alpha]) };
+      if (req.path.startsWith('/api/events')) return events;
+      polls += 1;
+      const build = stepView('build', {
+        status: polls < 2 ? 'in-progress' : 'succeeded',
+      });
+      const stages: RunStage[] = [
+        { index: 0, when: [], steps: [build] },
+        { index: 1, when: [], steps: [stepView('deploy')] },
+      ];
+      return { body: run(7, 'Running', { pausedAt, stages }) };
+    });
+    const whole = await pl(['wait', 'run', 'alpha#7'], { fetch });
+    expect(polls).toBeGreaterThan(1);
+    expect(whole.code).toBe(4);
+    expect(whole.stdout).toBe('alpha#7  paused\n');
+
+    let finishing = 0;
+    const { fetch: lastStage } = fakeFetch((req) => {
+      if (onPath(req, '/api/pipelines')) return { body: slice([alpha]) };
+      if (req.path.startsWith('/api/events')) return events;
+      finishing += 1;
+      const steps = [stepView('build', { status: 'succeeded' })];
+      return {
+        body: run(7, finishing < 2 ? 'Running' : 'Succeeded', {
+          pausedAt: finishing < 2 ? pausedAt : null,
+          stages: [{ index: 0, when: [], steps }],
+        }),
+      };
+    });
+    const last = await pl(['wait', 'run', 'alpha#7'], { fetch: lastStage });
+    expect(last.code).toBe(0);
+    expect(last.stdout).toBe('alpha#7  Succeeded\n');
+  });
+
   test('wait push finds the run the push trigger recorded for the sha, however old', async () => {
     const queries: string[] = [];
     const { fetch } = fakeFetch((req) => {

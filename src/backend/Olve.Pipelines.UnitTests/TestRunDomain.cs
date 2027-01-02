@@ -90,6 +90,7 @@ internal sealed class TestRunDomain
     public RunContinuationService Continuations => Services.GetRequiredService<RunContinuationService>();
     public ExternalInputService Inputs => Services.GetRequiredService<ExternalInputService>();
     public RunCancellationService Cancellations => Services.GetRequiredService<RunCancellationService>();
+    public RunPauseService Pauses => Services.GetRequiredService<RunPauseService>();
     public StepBlockService GateService => Services.GetRequiredService<StepBlockService>();
     public AttemptLaunchService Launches => Services.GetRequiredService<AttemptLaunchService>();
 
@@ -159,6 +160,7 @@ internal sealed class TestRunDomain
         services.AddTransient<RunContinuationService>();
         services.AddTransient<ExternalInputService>();
         services.AddTransient<RunCancellationService>();
+        services.AddTransient<RunPauseService>();
         services.AddTransient<AttemptLaunchService>();
         services.AddTransient<RunSchedulingHandler>();
         services.AddSingleton<JobDispatchSignal>();

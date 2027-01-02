@@ -47,6 +47,7 @@ automatically (a new attempt in a fresh pod) until it has failed 1 + n times in 
 - **Explicit actions always create work.** `pl trigger`, the UI form, reruns and continues are never
   de-duplicated.
 - **Blocked steps.** A blocked step holds a run that reaches it — see [Blocking Steps](blocking-steps.md).
+- **Paused runs.** A paused run starts no stage after the one it was deploying (see Pause below).
 - **Switching versions.** Runs carry on with the version they pinned; new runs start on the active
   version — see [Switch and rollback](binding-and-reconcile.md#switch-and-rollback).
 
@@ -75,6 +76,7 @@ shows the latest attempt whatever its status; output and files use the latest su
 | List runs | `pl run list <pipeline>` | Runs tab: each run's newest commit; open a row for all its changes |
 | Inspect a run | `pl run get <pipeline>#<run>` — input, version and config snapshot (`v8, config #5`), what started it, its changes, stages, each step's status/reason, blocked/held and links (`→ <url>`) | Run view: version, trigger (its event and timeline), critical path, input, changes |
 | Cancel | `pl run cancel <pipeline>#<run>` | Run view → Cancel |
+| Pause, unpause | `pl run pause <pipeline>#<run>`, `pl run unpause <pipeline>#<run>` | — |
 | Rerun the whole run | `pl run rerun <pipeline>#<run>` | Run view → Trigger again: the pipeline's trigger form, filled in with the run's input |
 | Continue with changed input | `pl run continue <pipeline>#<run> --field deployTo=prod` | — |
 | Rerun one step | `pl step rerun <pipeline>#<run>/<step>` | Run view → step → Rerun |
@@ -94,6 +96,16 @@ shows the latest attempt whatever its status; output and files use the latest su
   doesn't match the run's input).
 - **Cancel** cancels the run and its scheduled *and in-progress* attempts (their Jobs are deleted). On a run that already finished but still has active attempts (e.g. a superseded
   run's deploy), only those attempts are cancelled.
+- **Pause** holds one run, where a step block holds every run reaching a step. Only a running run
+  that is deploying a stage (a step of it is scheduled, waiting or running) can be paused. That
+  stage carries on: its steps finish, automatic retries included, and a failure still fails the
+  run. But the run starts no later stage, even when the stage succeeded; a run paused in its last
+  stage just succeeds. **Unpause** lets it carry on where it stopped. A paused run is superseded as
+  usual: when a newer run starts a step of its next stage, or wins latest-wins for a step of its
+  current stage that hasn't started, it ends `Superseded` and the pause ends with it, as it does
+  when the run fails or is cancelled. A paused run held at a blocked step needs both lifted;
+  `pl run continue` refuses it until it is unpaused. `pl run get` and
+  `pl run list` note `paused`; `pl wait` exits 4 once a paused run has stopped at the barrier.
 - **Rerun run** creates a new run with the same input on the version a run started now would use,
   linked via `rerunOf`. The input is re-validated against that version; the new run pins the current
   config snapshot. *Trigger again* does the same from the trigger form, where the input can change

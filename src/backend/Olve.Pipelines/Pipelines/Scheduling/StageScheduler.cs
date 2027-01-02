@@ -17,6 +17,8 @@ namespace Olve.Pipelines.Pipelines.Scheduling;
 /// <b>excluded</b>: not part of this run, with no attempt (<c>when deployTo ∉ [prod]</c>);</item>
 /// <item><b>inputs</b> — a required input referencing a skipped/unproduced output skips the step with a
 /// chained reason; optional ones are left out;</item>
+/// <item><b>paused</b> — a paused run (<see cref="Run.Pause"/>) starts nothing in a stage after the one it was deploying
+/// when paused; it is superseded there when a newer run already started the step;</item>
 /// <item><b>blocked</b> — a blocked step gets no attempt and holds the run (<see cref="Run.HeldAt"/>); a rollback run
 /// (<see cref="Rollbacks.RollbackScheduler"/>) ignores step blocks;</item>
 /// <item>otherwise it schedules an attempt carrying the assembled input and its hash.</item>
@@ -45,6 +47,13 @@ public class StageScheduler(
     ILogger<StageScheduler> logger)
 {
     public void Advance(Id<Run> runId) => schedulingLock.Advance(runId, () => AdvanceOnce(runId));
+
+    /// <summary>Advances the paused Running runs of a pipeline older than <paramref name="number"/>: a newer run may have overtaken them.</summary>
+    public void AdvancePausedBefore(Id<Pipeline> pipelineId, int number) => schedulingLock.Run(() =>
+    {
+        foreach (var run in runs.ListByPipeline(pipelineId).Where(r => r.Status is RunStatus.Running && r.Pause is not null && r.Number < number).OrderBy(r => r.Number))
+            Advance(run.Id);
+    });
 
     /// <summary>Advances every Running run of a pipeline, oldest first (blocked-step changes, startup).</summary>
     public void AdvanceRunning(Id<Pipeline> pipelineId) => schedulingLock.Run(() =>
@@ -143,6 +152,18 @@ public class StageScheduler(
                     continue;
                 if (IsSettled(latest, decision, run) && !RetryDue(run, unit, decision, log: true))
                     continue;
+
+                if (run.Pause is { } pause && stage.Index > pause.Stage)
+                {
+                    if (decision is StepDecision.Schedule && OvertakenBy(run, unit.Name) is { } overtaker)
+                    {
+                        SupersedeOvertaken(run, overtaker, unit.Name);
+                        return;
+                    }
+
+                    waiting = true;
+                    continue;
+                }
 
                 // A blocked matrix step holds every cell. A rollback run never comes here (RollbackScheduler drives it): it
                 // ignores step blocks, so the blocks a rollback sets on its cut stage hold normal runs only.

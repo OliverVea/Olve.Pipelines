@@ -45,7 +45,8 @@ public class RunViewService(
         run.RerunOf is { } r && runs.TryGet(r, out var original) ? original.Number : null,
         run.ConfigSnapshot,
         run.Trigger.Origin?.PushSha,
-        run.Rollback);
+        run.Rollback,
+        run.Pause?.At);
 
     public Result<RunDetail> Get(Id<Pipeline> pipelineId, int number)
     {

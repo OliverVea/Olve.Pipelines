@@ -224,6 +224,8 @@ public class ErrorMessageTests
         // an id that doesn't resolve
         ["rerun step of no run"] = NotFound($"Run '{NoRun}' not found.", () => Wired(d => d.Continuations.RerunStep(NoRun, "build", false).Problems)),
         ["continue no run"] = NotFound($"Run '{NoRun}' not found.", () => Wired(d => d.Continuations.ContinueRun(NoRun, "{}").Problems)),
+        ["pause no run"] = NotFound($"Run '{NoRun}' not found.", () => Wired(d => d.Pauses.Pause(NoRun).Problems)),
+        ["unpause no run"] = NotFound($"Run '{NoRun}' not found.", () => Wired(d => d.Pauses.Unpause(NoRun).Problems)),
         ["cancel no run"] = NotFound($"Run '{NoRun}' not found.", () => Wired(d => d.Cancellations.Cancel(NoRun).Problems)),
         ["cancel a step of no run"] = NotFound($"Run '{NoRun}' not found.", () => Wired(d => d.Cancellations.CancelStep(NoRun, "build").Problems)),
         ["rerun no run"] = NotFound($"Run '{NoRun}' not found.", () => Wired(d => d.Starts.RerunRun(NoRun).Problems)),
@@ -260,6 +262,30 @@ public class ErrorMessageTests
         ["continue with an array for input"] = Plain("Run input must be a JSON object.", () => Cancelled((s, run) => s.D.Continuations.ContinueRun(run.Id, "[]").Problems)),
         ["continue a run with malformed input"] = Plain("Run #1 has malformed input.", () => Malformed((s, run) => s.D.Continuations.ContinueRun(run.Id, "{}").Problems)),
         ["rerun a step of a run with malformed input"] = Plain("Run #1 has malformed input.", () => Malformed((s, run) => s.D.Continuations.RerunStep(run.Id, "checkout", false).Problems)),
+        ["pause a finished run"] = Conflict("Run #1 is not deploying: it is Cancelled.", () => Cancelled((s, run) => s.D.Pauses.Pause(run.Id).Problems)),
+        ["unpause a finished run"] = Conflict("Run #1 is not deploying: it is Cancelled.", () => Cancelled((s, run) => s.D.Pauses.Unpause(run.Id).Problems)),
+        ["pause a run held at a blocked step"] = Conflict("Run #1 is not deploying: no step is running; it is held at blocked step 'checkout'.", () =>
+        {
+            var s = new SchedulerScenario();
+            if (s.D.GateService.Block(s.Pipeline.Id, "checkout").TryPickProblems(out var blockProblems)) return blockProblems;
+            return s.D.Pauses.Pause(s.Start(SchedulerScenario.Input()).Id).Problems;
+        }),
+        ["continue a paused run"] = Conflict("Run #1 is paused; unpause it first.", () => Started((s, run) =>
+        {
+            s.D.Runs.Set(run with { Pause = new RunPause(run.CreatedAt, 0) });
+            return s.D.Continuations.ContinueRun(run.Id, run.Input).Problems;
+        })),
+        ["rerun a step of a later stage in a paused run"] = Conflict("Step 'deploy-beta' can be rerun only once run #1 has finished or the step's latest attempt failed.", () => Started((s, run) =>
+        {
+            TestRunDomain.Pick(s.D.Pauses.Pause(run.Id));
+            return s.D.Continuations.RerunStep(run.Id, "deploy-beta", true).Problems;
+        })),
+        ["pause a rollback run"] = Conflict("Run #1 is a rollback run, which can't be paused.", () => Started((s, run) =>
+        {
+            var cut = new Olve.Pipelines.Pipelines.Rollbacks.StageRef(Id.New<Olve.Pipelines.Pipelines.Stages.Stage>(), s.Version.Id, s.Version.Number, "beta", null, ["deploy-beta"]);
+            s.D.Runs.Set(run with { Rollback = new Olve.Pipelines.Pipelines.Rollbacks.RollbackInfo(cut, [], []) });
+            return s.D.Pauses.Pause(run.Id).Problems;
+        })),
         ["rerun a step whose input is missing"] = Conflict("Step 'deploy-beta' cannot run in run #1: input 'artifact' needs build, which has no successful attempt.", () => Cancelled((s, run) => s.D.Continuations.RerunStep(run.Id, "deploy-beta", false).Problems)),
         ["rerun a step whose input is too large"] = Conflict($"Step 'deploy-beta' cannot run in run #1: input.json exceeds {AttemptService.MaxInputJsonBytes} bytes.", () =>
         {

@@ -9,7 +9,6 @@ import {
   cells,
   fileRef,
   implement,
-  keepRunning,
   model,
   pipeline,
   step,
@@ -114,7 +113,7 @@ describe('manifest', () => {
     });
     expect(p.input).toEqual({ binaries: { ref: 'build-cli' } });
   });
-  test('failure defaults to keepRunning; exclude and maxParallel are omitted when unset', () => {
+  test('failure defaults to keepRunning (every cell runs); exclude and maxParallel are omitted when unset', () => {
     const m = describePipeline(base().stage(mx({ name: 'a' })), { harness }) as any;
     expect(stepsOf(m)[0].matrix).toEqual({
       axes: [{ name: 'os', values: ['linux', 'windows'] }],
@@ -231,20 +230,12 @@ describe('describe-time checks', () => {
         base().stage(
           mx({ name: 'a' }, { axes: { os: ['linux'] }, failure: { kind: 'failFast' } }),
         ),
-      [`${at}: matrix failure must be keepRunning() or cascadeFailure()`],
+      [`${at}: matrix failure must be cascadeFailure() or unset`],
     ],
     [
       'maxParallel',
       () => base().stage(mx({ name: 'a' }, { axes: { os: ['linux'] }, maxParallel: 0 })),
       [`${at}: matrix maxParallel must be a positive integer`],
-    ],
-    [
-      'a matrix failure handler',
-      () =>
-        base()
-          .stage(s({ name: 'x' }))
-          .onFailure(mx({ name: 'a' })),
-      [`${at}: a failure handler cannot be a matrix step`],
     ],
     [
       'a plain input from a matrix step',
@@ -437,7 +428,6 @@ describe('testHandler', () => {
   });
 });
 
-test('keepRunning() and cascadeFailure() are their kinds', () => {
-  expect(keepRunning()).toEqual({ kind: 'keepRunning' });
+test('cascadeFailure() is its kind', () => {
   expect(cascadeFailure()).toEqual({ kind: 'cascadeFailure' });
 });

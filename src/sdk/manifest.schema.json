@@ -149,36 +149,10 @@
           "type": "string"
         },
         "failureHandlers": {
-          "items": {
-            "additionalProperties": false,
-            "properties": {
-              "step": {
-                "$ref": "#/$defs/Step",
-                "description": "The handler step. Not part of any stage; its inputs are all FailureContext ({ref: 'failure'})."
-              },
-              "steps": {
-                "anyOf": [
-                  {
-                    "items": {
-                      "description": "Step name: lower-case kebab, 1-63 chars. The step's identity.",
-                      "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$",
-                      "type": "string"
-                    },
-                    "type": "array"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "description": "Steps whose failure triggers the handler (null = any step)."
-              }
-            },
-            "required": [
-              "step",
-              "steps"
-            ],
-            "type": "object"
-          },
+          "description": "Always empty; servers that still read it require the key.",
+          "items": false,
+          "maxItems": 0,
+          "prefixItems": [],
           "type": "array"
         },
         "harness": {
@@ -642,19 +616,6 @@
                       "additionalProperties": false,
                       "properties": {
                         "kind": {
-                          "const": "person",
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "kind"
-                      ],
-                      "type": "object"
-                    },
-                    {
-                      "additionalProperties": false,
-                      "properties": {
-                        "kind": {
                           "const": "callback",
                           "type": "string"
                         }
@@ -824,7 +785,7 @@
         },
         "rollback": {
           "const": true,
-          "description": "The step defines its own rollback action (the harness's 'rollback <step>' mode): a rollback past the step runs it, with the target build's recorded input plus '$rollback' (the target's and the current build's recorded outputs), instead of rerunning the step. Never on a failure handler. Omitted = a rollback reruns the step with the target's recorded input. An instance older than this field rejects it at reconcile.",
+          "description": "The step defines its own rollback action (the harness's 'rollback <step>' mode): a rollback past the step runs it, with the target build's recorded input plus '$rollback' (the target's and the current build's recorded outputs), instead of rerunning the step. Omitted = a rollback reruns the step with the target's recorded input. An instance older than this field rejects it at reconcile.",
           "type": "boolean"
         },
         "secrets": {
@@ -854,153 +815,23 @@
       "type": "object"
     },
     "Trigger": {
-      "oneOf": [
-        {
-          "additionalProperties": false,
-          "description": "GitHub push. Event = the webhook payload.",
-          "properties": {
-            "kind": {
-              "const": "push",
-              "type": "string"
-            },
-            "name": {
-              "const": "push",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "name"
-          ],
-          "type": "object"
+      "additionalProperties": false,
+      "description": "GitHub push. Event = the webhook payload.",
+      "properties": {
+        "kind": {
+          "const": "push",
+          "type": "string"
         },
-        {
-          "additionalProperties": false,
-          "description": "Background poller.",
-          "properties": {
-            "headers": {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "description": "Values may contain '$SECRET:NAME' (NAME ∈ secrets).",
-              "propertyNames": {
-                "type": "string"
-              },
-              "type": "object"
-            },
-            "intervalSeconds": {
-              "exclusiveMinimum": 0,
-              "maximum": 9007199254740991,
-              "type": "integer"
-            },
-            "kind": {
-              "const": "poll",
-              "type": "string"
-            },
-            "name": {
-              "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$",
-              "type": "string"
-            },
-            "secrets": {
-              "items": {
-                "description": "Secret name; also the env var name in the step container.",
-                "pattern": "^[A-Z_][A-Z0-9_]*$",
-                "type": "string"
-              },
-              "type": "array"
-            },
-            "url": {
-              "type": "string"
-            },
-            "valuePath": {
-              "description": "Dot path into the JSON response; a change triggers map-trigger with {\"value\": <string>}.",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "name",
-            "url",
-            "headers",
-            "secrets",
-            "valuePath",
-            "intervalSeconds"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "description": "Inbound HTTP delivery to /api/hooks/<pipeline id>/<name>. Event = {headers, body}; a null mapping ignores it.",
-          "properties": {
-            "kind": {
-              "const": "webhook",
-              "type": "string"
-            },
-            "name": {
-              "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$",
-              "type": "string"
-            },
-            "verify": {
-              "oneOf": [
-                {
-                  "additionalProperties": false,
-                  "properties": {
-                    "header": {
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "prefix": {
-                      "description": "Text before the hex digest in the header, e.g. 'sha256='.",
-                      "type": "string"
-                    },
-                    "scheme": {
-                      "const": "hmac-sha256",
-                      "type": "string"
-                    },
-                    "secret": {
-                      "description": "Secret name; also the env var name in the step container.",
-                      "pattern": "^[A-Z_][A-Z0-9_]*$",
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "scheme",
-                    "secret",
-                    "header",
-                    "prefix"
-                  ],
-                  "type": "object"
-                },
-                {
-                  "additionalProperties": false,
-                  "properties": {
-                    "scheme": {
-                      "const": "bearer",
-                      "type": "string"
-                    },
-                    "secret": {
-                      "description": "Secret name; also the env var name in the step container.",
-                      "pattern": "^[A-Z_][A-Z0-9_]*$",
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "scheme",
-                    "secret"
-                  ],
-                  "type": "object"
-                }
-              ]
-            }
-          },
-          "required": [
-            "kind",
-            "name",
-            "verify"
-          ],
-          "type": "object"
+        "name": {
+          "const": "push",
+          "type": "string"
         }
-      ]
+      },
+      "required": [
+        "kind",
+        "name"
+      ],
+      "type": "object"
     },
     "__schema0": {
       "anyOf": [

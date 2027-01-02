@@ -41,7 +41,7 @@ import {
   writeSiteChart,
 } from './static-site-assets.ts';
 
-export interface StaticSiteDef<N extends string, K extends string = never> {
+export interface StaticSiteDef<N extends string> {
   /** Prefix of the step names: `<name>-image`, `<name>-preview`, `<name>-preview-remove`. */
   name: LiteralName<N>;
   /**
@@ -51,45 +51,16 @@ export interface StaticSiteDef<N extends string, K extends string = never> {
   repository?: Configurable<string>;
   /** kaniko `--registry-map` for the Caddy base image, as in `imageBuild`. */
   registryMap?: Configurable<Record<string, string> | undefined>;
-  /** Login for the registry of `repository`, as in `imageBuild`. */
-  registryAuth?: RegistryAuth<K> | ConfigRef<RegistryAuthConfig | undefined>;
-  /** Secrets a config-referenced `registryAuth` may name. */
-  secrets?: readonly Secret<K>[];
   /** Adds `'wasm-unsafe-eval'` to the CSP's `script-src` (a WebAssembly app). Default false. */
   wasm?: boolean;
-  /** Answer unknown paths with `/index.html` (a single-page app's client-side routes). Default false. */
-  spa?: boolean;
-  /** The site's directory inside `Site.root` (e.g. `site` when the root is a source tree). Default: the root. */
-  dir?: string;
   /** The image step's timeout. */
   timeoutSeconds?: number;
 }
-
-/** An ingress for a deploy: rendered when `host` is set; `tlsSecret` names the certificate Secret. */
-export const siteIngress = () =>
-  z.object({
-    host: z.string().describe('The host the Ingress routes to the site.'),
-    tlsSecret: z
-      .string()
-      .optional()
-      .describe("The TLS certificate's Secret in the release namespace; unset = no TLS."),
-    className: z
-      .string()
-      .optional()
-      .describe("The IngressClass; unset = the cluster's default."),
-    annotations: z
-      .record(z.string(), z.string())
-      .optional()
-      .describe('Annotations on the Ingress (cert-manager, external-dns).'),
-  });
-export type SiteIngress = z.output<ReturnType<typeof siteIngress>>;
 
 interface SiteDeployCommon<D extends string> {
   name: LiteralName<D>;
   /** What the step does, shown in the UI. Default: a sentence about the deploy. */
   description?: string;
-  /** An Ingress for the release, usually a config reference (`WEB.prod.ingress`); absent = none. */
-  ingress?: Configurable<SiteIngress | undefined>;
   /** After the rollout, GET `<target url><healthPath>` until it returns 2xx. */
   healthPath?: string;
   rolloutTimeoutSeconds?: number;
@@ -168,9 +139,9 @@ export interface SitePreview<N extends string, K extends string> {
   remove: Implementation<Step<`${N}-preview-remove`, RemoveInput, null, K>>;
 }
 
-export interface StaticSite<N extends string, K extends string> {
+export interface StaticSite<N extends string> {
   /** Builds the site's image with kaniko and pushes it: `Site` in, `PushedImage` out. */
-  image: Implementation<Step<`${N}-image`, SiteImageInput, typeof PushedImage, K>>;
+  image: Implementation<Step<`${N}-image`, SiteImageInput, typeof PushedImage, never>>;
   /** A Helm deploy of the image with the bundled chart. `sshKey` goes with an ssh target. */
   deploy<const D extends string>(
     def: SiteDeployInClusterDef<D>,
@@ -213,15 +184,6 @@ export function previewRelease(prefix: string, pull: number): string {
   return release;
 }
 
-function checkDir(name: string, dir: string): string {
-  const clean = dir.replace(/^\.\/+/, '').replace(/\/+$/, '');
-  if (clean.startsWith('/') || clean.split('/').includes('..'))
-    throw new Error(
-      `staticSite '${name}': dir '${dir}' must be a relative path inside the site root`,
-    );
-  return clean === '.' ? '' : clean;
-}
-
 const helmEnv = (ctx: Pick<Ctx, 'tmpDir'>, extra: Record<string, string> = {}) => {
   const home = join(ctx.tmpDir, 'helm-home');
   return {
@@ -244,20 +206,14 @@ function writeKubeconfig(ctx: Pick<Ctx, 'tmpDir'>, value: string): string {
  * A static site: `image` builds a directory of files (`Site`) into a Caddy-on-scratch image and pushes it,
  * `deploy` installs it on a Helm target with the bundled chart, `preview` deploys a pull request's copy.
  */
-export function staticSite<const N extends string, const K extends string = never>(
-  def: StaticSiteDef<N, K>,
-): StaticSite<N, K> {
-  const dir = checkDir(def.name, def.dir ?? '');
+export function staticSite<const N extends string>(def: StaticSiteDef<N>): StaticSite<N> {
   const wasm = def.wasm === true;
-  const spa = def.spa === true;
   const makeImage = (repository: Configurable<string>) => {
     const builder = imageBuilder({
       name: `${def.name}-image`,
       repository: repository,
       push: true,
       ...(def.registryMap !== undefined ? { registryMap: def.registryMap } : {}),
-      ...(def.registryAuth !== undefined ? { registryAuth: def.registryAuth } : {}),
-      ...(def.secrets !== undefined ? { secrets: def.secrets } : {}),
     });
     const imageContract = step({
       name: `${def.name}-image` as LiteralName<`${N}-image`>,
@@ -267,28 +223,24 @@ export function staticSite<const N extends string, const K extends string = neve
       image: KANIKO_IMAGE,
       input: { site: Site },
       output: PushedImage,
-      secrets: builder.secrets as readonly Secret<K>[],
       timeoutSeconds: def.timeoutSeconds,
       retries: DEFAULT_RETRIES,
       settings: {
         ...builder.settings,
-        site: { ...(dir ? { dir } : {}), wasm, spa },
+        site: { wasm },
       },
     });
     const image = implement(
       imageContract,
       async ({ site }, ctx: Ctx) =>
         builder.build(ctx, async () => {
-          const root = await ctx.files.fetch(site.root);
-          const from = dir ? join(root, dir) : root;
-          if (!existsSync(from) || !statSync(from).isDirectory())
-            throw new Error(`'${dir}' is not a directory of the site root`);
+          const from = await ctx.files.fetch(site.root);
           if (!existsSync(join(from, 'index.html')))
-            throw new Error(`the site has no index.html${dir ? ` (in '${dir}')` : ''}`);
+            throw new Error('the site has no index.html');
           mkdirSync(ctx.tmpDir, { recursive: true });
           const context = mkdtempSync(join(ctx.tmpDir, 'site-'));
           writeFileSync(join(context, 'Dockerfile'), siteDockerfile());
-          writeFileSync(join(context, 'Caddyfile'), siteCaddyfile({ wasm, spa }));
+          writeFileSync(join(context, 'Caddyfile'), siteCaddyfile({ wasm }));
           cpSync(from, join(context, 'wwwroot'), { recursive: true });
           return context;
         }) as never,
@@ -306,7 +258,6 @@ export function staticSite<const N extends string, const K extends string = neve
         description: d.description ?? 'Deploys the static site with Helm.',
         chart: SITE_CHART_NAME,
         target: d.target,
-        ...(d.ingress !== undefined ? { inlineValues: [{ ingress: d.ingress }] } : {}),
         images: { image: 'image' },
         ...(d.healthPath !== undefined ? { healthPath: d.healthPath } : {}),
         ...(d.rolloutTimeoutSeconds !== undefined
@@ -315,7 +266,6 @@ export function staticSite<const N extends string, const K extends string = neve
         ...(d.timeoutSeconds !== undefined ? { timeoutSeconds: d.timeoutSeconds } : {}),
       },
       d.sshKey,
-      undefined,
       { name: SITE_CHART_NAME, write: writeSiteChart },
     );
 
@@ -486,7 +436,7 @@ export function staticSite<const N extends string, const K extends string = neve
         apiToken: p.apiToken.name,
         ...(p.link !== undefined ? { link: p.link } : {}),
         ...(production ? {} : { branch }),
-        site: { ...(dir ? { dir } : {}), wasm, spa },
+        site: { wasm },
       },
     });
     return implement(contract, async ({ site }, ctx: Ctx) => {
@@ -498,12 +448,9 @@ export function staticSite<const N extends string, const K extends string = neve
       if (!token?.trim())
         throw new Error(`secret ${p.apiToken.name} (apiToken) is not set`);
 
-      const root = await ctx.files.fetch(site.root);
-      const from = dir ? join(root, dir) : root;
-      if (!existsSync(from) || !statSync(from).isDirectory())
-        throw new Error(`'${dir}' is not a directory of the site root`);
+      const from = await ctx.files.fetch(site.root);
       if (!existsSync(join(from, 'index.html')))
-        throw new Error(`the site has no index.html${dir ? ` (in '${dir}')` : ''}`);
+        throw new Error('the site has no index.html');
       if (existsSync(join(from, '_headers')))
         throw new Error(
           "the site has its own _headers: the step writes it (set the headers with the step's options)",
@@ -517,7 +464,7 @@ export function staticSite<const N extends string, const K extends string = neve
           !(/\.(br|gz)$/.test(src) && existsSync(src.replace(/\.(br|gz)$/, ''))),
       });
       writeFileSync(join(upload, '_headers'), pagesHeaders({ wasm }));
-      if (!spa && !existsSync(join(upload, '404.html')))
+      if (!existsSync(join(upload, '404.html')))
         writeFileSync(join(upload, '404.html'), PAGES_NOT_FOUND);
 
       const project = await ensurePagesProject(ctx, v.accountId, v.project, token);

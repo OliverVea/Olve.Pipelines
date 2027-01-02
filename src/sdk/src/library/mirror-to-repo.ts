@@ -52,8 +52,6 @@ export interface MirrorToRepoDef<N extends string, K extends string> {
   deployKey: Secret<K>;
   /** The commit's author (and committer). */
   author: { name: string; email: string };
-  /** github.com's public key, as `ssh-keyscan` prints it. Default: GitHub's published ed25519 key. */
-  hostKey?: string;
   /**
    * A branch of `repository` holding the public repository's own files (README, LICENSE, its `.pipelines/`).
    * Its files are laid under the snapshot's and scanned with them; a file in both fails the step.
@@ -100,7 +98,7 @@ export function mirrorToRepo(def: MirrorToRepoDef<string, string>): any {
     throw fail(`base '${def.base}' must be a branch name`);
   if (def.base === 'main')
     throw fail("base can't be main: that is the branch the snapshot replaces");
-  const known = knownHosts(def.hostKey ?? GITHUB_HOST_KEY);
+  const known = knownHosts(GITHUB_HOST_KEY);
   const rules = def.rules === undefined ? undefined : relativePath(def.rules);
   if (rules === '')
     throw fail(
@@ -128,7 +126,6 @@ export function mirrorToRepo(def: MirrorToRepoDef<string, string>): any {
       repository: def.repository,
       deployKey: def.deployKey.name,
       author: { name: def.author.name, email: def.author.email },
-      ...(def.hostKey !== undefined ? { hostKey: def.hostKey } : {}),
       ...(def.base !== undefined ? { base: def.base } : {}),
       ...(rules !== undefined ? { rules } : {}),
       ...(canaries.length ? { canaries: Object.fromEntries(canaries) } : {}),

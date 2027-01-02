@@ -474,10 +474,6 @@ describe('steps.mirrorToRepo', () => {
       "mirrorToRepo 'publish': canary 'private-host' needs a rule id and a sample line",
     ],
     [
-      { hostKey: 'github.com' },
-      "hostKey: 'github.com' is not a public key; give it as ssh-keyscan prints it, e.g. 'ssh-ed25519 AAAA…'",
-    ],
-    [
       { base: 'main' },
       "mirrorToRepo 'publish': base can't be main: that is the branch the snapshot replaces",
     ],

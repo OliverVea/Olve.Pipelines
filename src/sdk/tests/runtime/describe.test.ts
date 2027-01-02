@@ -5,16 +5,12 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  bearer,
   callback,
   config,
   external,
-  FailureContext,
   fromInput,
-  hmacSha256,
   model,
   optional,
-  person,
   pipeline,
   poll,
   secret,
@@ -88,7 +84,6 @@ const s = (def: any) =>
   stubStep({ description: '', image: 'alpine', ...def } as never) as any;
 const plain = s({ name: 'p', input: { tag: z.string() } });
 const opt = s({ name: 'o', input: { art: optional(Art) } });
-const fh = s({ name: 'fh', input: { ctx: FailureContext } });
 
 const T = secret('TOKEN', 't');
 const S = secret('S_KEY', 's');
@@ -182,26 +177,15 @@ describe('example manifest', async () => {
     ]);
     expect(s2.steps[0].input).toEqual({ artifact: { ref: 'build' } });
   });
-  test('when blocks, optional inputs, failure handlers, triggers', () => {
+  test('when blocks, optional inputs, triggers', () => {
     const w = (m.stages as any[])[3];
     expect(w.when).toEqual({ deployTo: ['prod'] });
     expect(w.stages[1].when).toEqual({ publishCli: [true] });
     const summary = (m.stages as any[])[4].steps[0];
     expect(summary.inputTypes.prod).toEqual({ model: 'ProdDeployment', optional: true });
     expect(summary.output).toBeNull();
-    expect(m.failureHandlers[0]!.step.input).toEqual({ failure: { ref: 'failure' } });
-    expect(m.failureHandlers[0]!.steps).toEqual(['deploy-prod', 'deploy-beta']);
-    expect(m.triggers.map((t) => t.name)).toEqual(['push', 'poll', 'release']);
-    expect(m.triggers[2]).toEqual({
-      kind: 'webhook',
-      name: 'release',
-      verify: {
-        scheme: 'hmac-sha256',
-        secret: 'RELEASE_HOOK_SECRET',
-        header: 'X-Hub-Signature-256',
-        prefix: 'sha256=',
-      },
-    });
+    expect(m.triggers).toEqual([{ kind: 'push', name: 'push' }]);
+    expect(m.failureHandlers).toEqual([]);
   });
   test('models: fileRef marker, strict output view, input view only where it differs', () => {
     const art = m.models.BuildArtifact! as any;
@@ -218,11 +202,7 @@ describe('example manifest', async () => {
     expect(JSON.stringify(m)).not.toMatch(/scripts\/|\$bunfs|\/home\//);
   });
   test('secrets sorted, harness included', () => {
-    expect(m.secrets.map((s) => s.name)).toEqual([
-      'GITHUB_TOKEN',
-      'RELEASE_HOOK_SECRET',
-      'SSH_PRIVATE_KEY',
-    ]);
+    expect(m.secrets.map((s) => s.name)).toEqual(['GITHUB_TOKEN', 'SSH_PRIVATE_KEY']);
     expect(m.harness).toEqual(cfg.harness);
   });
 });
@@ -291,62 +271,6 @@ describe('manifest', () => {
     expect(m.stages[1].systemName).toBe('beta');
     expect('displayName' in m.stages[1]).toBe(false);
     expect('systemName' in m.stages[2]).toBe(false);
-  });
-  test('triggers', () => {
-    const U = secret('A_TOKEN', 'a');
-    const m = manifestOf(
-      anyBase()
-        .stage(make)
-        .onPoll(
-          {
-            url: 'https://x',
-            secrets: [T, U],
-            headers: { Authorization: 'Bearer $SECRET:TOKEN' },
-            valuePath: 'sha',
-            intervalSeconds: 60,
-          },
-          (v: string) => ({ sha: v, n: 1 }),
-        )
-        .onWebhook({ name: 'hook', verify: bearer(T) }, () => null),
-    );
-    expect(m.triggers).toEqual([
-      {
-        kind: 'poll',
-        name: 'poll',
-        url: 'https://x',
-        headers: { Authorization: 'Bearer $SECRET:TOKEN' },
-        secrets: ['A_TOKEN', 'TOKEN'],
-        valuePath: 'sha',
-        intervalSeconds: 60,
-      },
-      { kind: 'webhook', name: 'hook', verify: { scheme: 'bearer', secret: 'TOKEN' } },
-    ]);
-  });
-  test('failure handlers: one handler in several scopes, unscoped', () => {
-    const scoped = manifestOf(
-      anyBase()
-        .stage(make)
-        .stage(use)
-        .onFailure(fh, { steps: [make] })
-        .onFailure(fh, { steps: [use] }),
-    );
-    expect(scoped.failureHandlers.map((h: any) => h.steps)).toEqual([['make'], ['use']]);
-    const unscoped = manifestOf(base().stage(make).onFailure(fh));
-    expect(unscoped.failureHandlers[0].steps).toBeNull();
-  });
-  // The C# FailureContextBuilder tests validate against this fixture's schema.
-  test('FailureContext matches the backend test fixture', () => {
-    const fixture = JSON.parse(
-      readFileSync(
-        join(
-          SDK,
-          '../backend/Olve.Pipelines.UnitTests/Manifests/Fixtures/test-fixture.manifest.json',
-        ),
-        'utf8',
-      ),
-    );
-    const m = manifestOf(base().stage(make).onFailure(fh));
-    expect(m.models.FailureContext).toEqual(fixture.models.FailureContext);
   });
   test('a model has an input view only where it differs beyond strictness', () => {
     const R = model(
@@ -419,28 +343,6 @@ describe('describe-time checks', () => {
         ),
     ],
     [
-      'a failure handler on a same-named FailureContext copy',
-      () =>
-        base()
-          .stage(make)
-          .onFailure(
-            s({
-              name: 'fh',
-              input: { ctx: model('FailureContext', FailureContext.schema) },
-            }),
-          ),
-    ],
-    [
-      'a poll trigger without secrets',
-      () =>
-        base()
-          .stage(make)
-          .onPoll({ url: 'u', valuePath: 'sha', intervalSeconds: 60 }, (v) => ({
-            sha: v,
-            n: 1,
-          })),
-    ],
-    [
       'external inputs: a dotted key, mixed sources, an http poll every 10 s',
       () => {
         const V = model('Verdict', z.object({ ok: z.boolean() }));
@@ -453,8 +355,11 @@ describe('describe-time checks', () => {
           s({
             name: 'ok',
             input: {
-              'x.y': external(V, { title: '?' }),
-              mixed: external(V, { title: '?', from: [person(), callback()] }),
+              'x.y': external(V, { from: [every10], title: '?' }),
+              mixed: external(V, {
+                title: '?',
+                from: [callback(), poll({ url: 'https://x/{run.id}', valuePath: 'v' })],
+              }),
               h: external(V, { title: '?', from: [every10] }),
             },
           }),
@@ -504,8 +409,6 @@ describe('describe-time checks', () => {
     `${at}: '${ref}' is only maybe-available (produced inside a when block); map it whole into an optional(...) input`;
   const whenReturn =
     'a when block must return the pipeline it was given (p => p.stage(...))';
-  const pollCfg = { url: 'u', valuePath: 'sha', intervalSeconds: 60 };
-  const toInput = (v: string) => ({ sha: v, n: 1 });
   const V = model('Verdict', z.object({ ok: z.boolean() }));
 
   const refused: [string, () => unknown, unknown][] = [
@@ -532,7 +435,13 @@ describe('describe-time checks', () => {
     ],
     [
       'an external input model name',
-      () => base().stage(s({ name: 's', input: { e: external(Bad, { title: '?' }) } })),
+      () =>
+        base().stage(
+          s({
+            name: 's',
+            input: { e: external(Bad, { from: [callback()], title: '?' }) },
+          }),
+        ),
       [`step 's' external input 'e': ${modelName}`],
     ],
     [
@@ -585,14 +494,6 @@ describe('describe-time checks', () => {
     [
       'a staged step without an implementation',
       () => base().stage(step({ name: 'bare', description: '', image: 'alpine' })),
-      ["step 'bare' has no implementation (stage implement(step({...}), fn))"],
-    ],
-    [
-      'a failure handler without an implementation',
-      () =>
-        base()
-          .stage(make)
-          .onFailure(step({ name: 'bare', description: '', image: 'alpine' })),
       ["step 'bare' has no implementation (stage implement(step({...}), fn))"],
     ],
     [
@@ -669,11 +570,6 @@ describe('describe-time checks', () => {
       'the reserved name input',
       () => base().stage(s({ name: 'input' })),
       ["stage: 'input' is reserved and cannot be a step name"],
-    ],
-    [
-      'the reserved name failure',
-      () => base().stage(s({ name: 'failure' })),
-      ["stage: 'failure' is reserved and cannot be a step name"],
     ],
     [
       'a step name that is not kebab',
@@ -938,9 +834,12 @@ describe('describe-time checks', () => {
           s({
             name: 'bad',
             input: {
-              'c.d': external(V, { title: '?', from: [person(), callback()] }),
-              t: external(V, { title: ' ' }),
-              u: external(V, { title: undefined as any }),
+              'c.d': external(V, {
+                title: '?',
+                from: [callback(), poll({ url: 'https://x/{run.id}', valuePath: 'v' })],
+              }),
+              t: external(V, { from: [callback()], title: ' ' }),
+              u: external(V, { from: [callback()], title: undefined as any }),
               f: external(V, { title: '?', from: [] }),
               v: external(V, {
                 title: '?',
@@ -966,11 +865,27 @@ describe('describe-time checks', () => {
             name: 'bad',
             input: {
               req: Req,
-              other: external(V, { title: '?' }),
-              unknown: external(V, { title: '?', link: { input: 'nope' } }),
-              external: external(V, { title: '?', link: { input: 'other' } }),
-              path: external(V, { title: '?', link: { input: 'req', path: 'a..b' } }),
-              label: external(V, { title: '?', link: { input: 'req', label: '' } }),
+              other: external(V, { from: [callback()], title: '?' }),
+              unknown: external(V, {
+                from: [callback()],
+                title: '?',
+                link: { input: 'nope' },
+              }),
+              external: external(V, {
+                from: [callback()],
+                title: '?',
+                link: { input: 'other' },
+              }),
+              path: external(V, {
+                from: [callback()],
+                title: '?',
+                link: { input: 'req', path: 'a..b' },
+              }),
+              label: external(V, {
+                from: [callback()],
+                title: '?',
+                link: { input: 'req', label: '' },
+              }),
             },
           }),
         ),
@@ -1149,44 +1064,6 @@ describe('describe-time checks', () => {
       ["duplicate step name 'n1'"],
     ],
 
-    // failure handlers
-    [
-      'a failure handler that is not a step',
-      () => anyBase().stage(make).onFailure('x'),
-      ['onFailure: handler is not a step'],
-    ],
-    [
-      'a failure handler name',
-      () =>
-        anyBase()
-          .stage(make)
-          .onFailure(s({ name: 'Bad' })),
-      [`onFailure: step name 'Bad' must be lower-case kebab (${kebab})`],
-    ],
-    [
-      'a failure handler named like a stage step',
-      () =>
-        anyBase()
-          .stage(make)
-          .onFailure(s({ name: 'make', input: { ctx: FailureContext } })),
-      ["duplicate step name 'make'"],
-    ],
-    [
-      'a failure handler input that is not FailureContext',
-      () => anyBase().stage(make).onFailure(use),
-      [
-        "step 'use': a failure handler's inputs must all be FailureContext (input 'art' is not)",
-      ],
-    ],
-    [
-      'a failure handler scope outside the pipeline',
-      () =>
-        anyBase()
-          .stage(make)
-          .onFailure(fh, { steps: [s({ name: 'ghost' })] }),
-      ["onFailure(fh): 'ghost' is not a step of this pipeline"],
-    ],
-
     // triggers
     [
       'two push triggers',
@@ -1195,68 +1072,6 @@ describe('describe-time checks', () => {
           .onPush(() => ({}))
           .onPush(() => ({})),
       ["duplicate trigger 'push' (onPush may be used once)"],
-    ],
-    [
-      'two polls with the default name',
-      () =>
-        base()
-          .onPoll(pollCfg, toInput)
-          .onPoll({ ...pollCfg, url: 'u2' }, toInput),
-      ["duplicate trigger 'poll' (give each onPoll and onWebhook a distinct name)"],
-    ],
-    [
-      'a poll and a webhook with one name',
-      () =>
-        base()
-          .onPoll({ ...pollCfg, name: 'x' }, toInput)
-          .onWebhook({ name: 'x', verify: bearer(T) }, () => null),
-      ["duplicate trigger 'x' (give each onPoll and onWebhook a distinct name)"],
-    ],
-    [
-      'a poll header naming an undeclared secret',
-      () =>
-        base().onPoll(
-          { ...pollCfg, secrets: [T], headers: { A: '$SECRET:OTHER' } as any },
-          toInput,
-        ),
-      [
-        "poll 'poll': header 'A' references secret 'OTHER', which is not in the poll's secrets",
-      ],
-    ],
-    [
-      'a poll name',
-      () => base().onPoll({ ...pollCfg, name: 'Bad' }, toInput),
-      ["poll trigger name 'Bad' must be lower-case kebab"],
-    ],
-    [
-      'a poll interval',
-      () => base().onPoll({ ...pollCfg, intervalSeconds: 0 }, toInput),
-      ["poll 'poll': intervalSeconds must be a positive integer"],
-    ],
-    [
-      'a poll secret name',
-      () => base().onPoll({ ...pollCfg, secrets: [secret('lower', 'x')] }, toInput),
-      ["poll 'poll': secret name 'lower' must match /^[A-Z_][A-Z0-9_]*$/"],
-    ],
-    [
-      'a webhook name',
-      () => base().onWebhook({ name: 'Bad', verify: bearer(T) }, () => null),
-      ["webhook trigger name 'Bad' must be lower-case kebab"],
-    ],
-    [
-      'a webhook secret name',
-      () =>
-        base().onWebhook({ name: 'h', verify: bearer(secret('lower', 'x')) }, () => null),
-      ["webhook 'h': secret name 'lower' must match /^[A-Z_][A-Z0-9_]*$/"],
-    ],
-    [
-      'an empty signature header',
-      () =>
-        base().onWebhook(
-          { name: 'h', verify: hmacSha256({ secret: T, header: '' }) },
-          () => null,
-        ),
-      ["webhook 'h': the signature header must not be empty"],
     ],
   ];
   test.each(refused)('refuses %s', (_name, p, expected) =>
@@ -1390,20 +1205,15 @@ describe('step images', () => {
       () =>
         base()
           .stage(make)
-          .stage(runIn({ art: Art, img: external(PushedImage, { title: 'Image?' }) })),
+          .stage(
+            runIn({
+              art: Art,
+              img: external(PushedImage, { from: [callback()], title: 'Image?' }),
+            }),
+          ),
       [
         "step 'run': imageFrom 'img' is an external input; the image must be known when the Job is created",
       ],
-    ],
-    [
-      'a failure handler',
-      () =>
-        base()
-          .stage(make)
-          .onFailure(
-            s({ name: 'fh', image: fromInput('ctx'), input: { ctx: FailureContext } }),
-          ),
-      ["failure handler 'fh': imageFrom is not allowed on a failure handler"],
     ],
   ])('refuses %s', (_name, p, expected) => expect(problems(p())).toEqual(expected));
 

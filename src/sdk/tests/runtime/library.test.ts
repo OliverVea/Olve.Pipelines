@@ -38,7 +38,6 @@ import {
 } from '../../src/library/helm-deploy-ssh.ts';
 import {
   BUILD_RECIPE,
-  buildRecipe,
   contentTagOf,
   dockerConfigJson,
   KANIKO_BUILD_FLAGS,
@@ -1578,26 +1577,6 @@ describe('steps.helmDeployOverSsh', () => {
       `GET ${def.healthUrl}`,
     ]);
   });
-
-  test.each([
-    ['no link', {}, undefined],
-    [
-      'a link',
-      { link: 'https://pipelines-beta.example.com' },
-      [{ url: 'https://pipelines-beta.example.com' }],
-    ],
-  ])('links to what it deployed: %s', async (_, extra, links) => {
-    const step = steps.helmDeployOverSsh({ ...def, ...extra, healthUrl: undefined });
-    expect((step as any).settings.link).toBe((extra as { link?: string }).link);
-    const r = await testHandler(
-      step,
-      { source, image },
-      { secrets: { SSH_PRIVATE_KEY: 'k' }, ctx: fakes().ctx },
-    );
-    expect(r.status).toBe('succeeded');
-    expect(r.links).toEqual(links as never);
-  });
-
   test("a target's link", async () => {
     const step = steps.helmDeployOverSsh({
       name: 'deploy-beta',
@@ -1884,58 +1863,6 @@ describe('steps.helmDeployOverSsh: several images, registry images, rollouts', (
     expect(f.calls).toContain('retry 6x5');
   });
 
-  test('imageRefs: registry images next to tarball images, set as repository/tag/digest without a pull', async () => {
-    const step = steps.helmDeployOverSsh({
-      name: 'deploy-beta',
-      description: '',
-      host: 'u@h',
-      hostKey: HOST_KEY,
-      sshKey: KEY,
-      release: 'app',
-      namespace: 'apps-beta',
-      chart: 'helm',
-      imageRefs: { harness: 'harness.image' },
-    });
-    expect(Object.keys(step.input)).toEqual(['source', 'image', 'harness']);
-    expect(step.input.image.name).toBe('BuiltImage');
-    expect(step.input.harness.name).toBe('PushedImage');
-    expect(settingsOf(step)).toMatchObject({ imageRefs: { harness: 'harness.image' } });
-    const f = fakes();
-    const harness = {
-      repository: 'ghcr.io/olivervea/olve-pipelines-harness-base',
-      tag: 'src-0123456789ab',
-      digest: 'sha256:' + 'cd'.repeat(32),
-    };
-    const r = await testHandler(
-      step,
-      { source, image: built('docker.io/library/app', 'app.tar'), harness },
-      { secrets: { SSH_PRIVATE_KEY: 'k' }, ctx: f.ctx },
-    );
-    expect(r).toMatchObject({
-      status: 'succeeded',
-      output: { image: 'docker.io/library/app:2026.10.22.3' },
-    });
-    const remote = sshCmd(f.calls);
-    expect(remote.some((c) => c.includes(' pull '))).toBe(false);
-    expect(remote[1]).toContain(
-      '--set image.pullPolicy=Never --set-string harness.image.repository=ghcr.io/olivervea/olve-pipelines-harness-base ' +
-        `--set-string harness.image.tag=src-0123456789ab --set-string harness.image.digest=sha256:${'cd'.repeat(32)}`,
-    );
-    expect(() =>
-      steps.helmDeployOverSsh({
-        name: 'd',
-        description: '',
-        host: 'u@h',
-        hostKey: HOST_KEY,
-        sshKey: KEY,
-        release: 'a',
-        namespace: 'n',
-        chart: 'helm',
-        imageRefs: { image: 'x' },
-      }),
-    ).toThrow('both in images and imageRefs');
-  });
-
   test('images: {} deploys the chart alone: no image inputs, imports, flags or default rollout', async () => {
     const step = steps.helmDeployOverSsh({
       name: 'deploy',
@@ -2197,20 +2124,15 @@ describe('helm deploys: bad image config', () => {
       'source as an imageRef',
       { imageRefs: { source: 'x' } },
       "'source' can't be an image input",
-      ['ssh', 'sshTarget', 'inCluster'],
+      ['sshTarget', 'inCluster'],
     ],
     [
       'a key in both maps',
       { images: { a: 'a' }, imageRefs: { a: 'a' } },
       "'a' is both in images and imageRefs",
-      ['ssh', 'sshTarget', 'inCluster'],
+      ['sshTarget', 'inCluster'],
     ],
-    [
-      'no deployments',
-      { deployments: [] },
-      'deployments must not be empty',
-      ['ssh', 'sshTarget'],
-    ],
+    ['no deployments', { deployments: [] }, 'deployments must not be empty', ['ssh']],
     [
       'a relative healthPath',
       { healthPath: 'api/health' },
@@ -2315,18 +2237,16 @@ describe('httpHealthCheck', () => {
     expect(f.logs.at(-1)).toContain('health OK');
   });
 
-  test('custom attempts, delay and headers; fails with the last error once attempts run out', async () => {
+  test('custom attempts and delay; fails with the last error once attempts run out', async () => {
     const f = fake(99);
     const err = await httpHealthCheck(f.ctx, URL, {
       attempts: 2,
       delaySeconds: 1,
-      headers: { authorization: 'Bearer t' },
     }).catch((e: Error) => e);
     expect(err).toBeInstanceOf(Error);
     expect((err as Error).message).toContain('HTTP 503');
     expect(f.retries).toEqual([{ attempts: 2, delaySeconds: 1 }]);
     expect(f.requests).toHaveLength(2);
-    expect(f.requests[0]!.headers).toEqual({ authorization: 'Bearer t' });
   });
 });
 
@@ -2526,8 +2446,8 @@ describe('steps.imageBuild: build args', () => {
     registryMap: {},
   } as const;
 
-  // Catches: a pipeline without build args building differently, or its manifest changing (a new step version).
-  test('without them, the settings and the kaniko command are as before', async () => {
+  // Catches: a pipeline without a version arg building differently, or its manifest changing (a new step version).
+  test('without it, the settings and the kaniko command are as before', async () => {
     const step = steps.imageBuild(base);
     expect(settingsOf(step)).toEqual({ repository: 'app' });
     const kk = k();
@@ -2535,43 +2455,13 @@ describe('steps.imageBuild: build args', () => {
     expect(argsOf(kk.calls)).toEqual([]);
   });
 
-  test('buildArgs and versionArg reach kaniko; versionArg gets the run version', async () => {
-    const step = steps.imageBuild({
-      ...base,
-      buildArgs: { CHANNEL: 'beta' },
-      versionArg: 'VERSION',
-    });
-    expect(settingsOf(step)).toEqual({
-      repository: 'app',
-      buildArgs: { CHANNEL: 'beta' },
-      versionArg: 'VERSION',
-    });
+  test('versionArg reaches kaniko with the run version', async () => {
+    const step = steps.imageBuild({ ...base, versionArg: 'VERSION' });
+    expect(settingsOf(step)).toEqual({ repository: 'app', versionArg: 'VERSION' });
     const kk = k();
     const r = await testHandler(step, { source }, { ctx: kk.ctx });
     expect(r.status).toBe('succeeded');
-    expect(argsOf(kk.calls)).toEqual([
-      '--build-arg=CHANNEL=beta',
-      '--build-arg=VERSION=0.0.0-test',
-    ]);
-  });
-
-  test('buildArgs may come from config', async () => {
-    const BUILD = config(
-      'build',
-      'Build args.',
-      z.object({ args: z.record(z.string(), z.string()) }),
-    );
-    const step = steps.imageBuild({ ...base, buildArgs: BUILD.args });
-    const kk = k();
-    await testHandler(
-      step,
-      { source },
-      {
-        ctx: kk.ctx,
-        config: { build: { args: { CHANNEL: 'prod' } } },
-      },
-    );
-    expect(argsOf(kk.calls)).toEqual(['--build-arg=CHANNEL=prod']);
+    expect(argsOf(kk.calls)).toEqual(['--build-arg=VERSION=0.0.0-test']);
   });
 
   test.each<[string, Record<string, unknown>, string]>([
@@ -2586,30 +2476,12 @@ describe('steps.imageBuild: build args', () => {
       "imageBuild 'build': versionArg changes every run, so it can't go with contentTag",
     ],
     [
-      'versionArg also in buildArgs',
-      { buildArgs: { VERSION: 'x' }, versionArg: 'VERSION' },
-      "imageBuild 'build': versionArg 'VERSION' is also in buildArgs; give it once",
-    ],
-    [
       'an invalid ARG name',
-      { buildArgs: { 'NOT-AN-ARG': 'x' } },
+      { versionArg: 'NOT-AN-ARG' },
       "imageBuild 'build': build arg 'NOT-AN-ARG' is not a valid ARG name",
     ],
   ])('refused: %s', (_, def, error) => {
     expect(() => steps.imageBuild({ ...base, ...def } as never)).toThrow(error);
-  });
-
-  // Catches: a content-tagged image reused across different build args, or every existing tag changing.
-  test('contentTag: build args change the tag; none leaves it as it was', () => {
-    const dir = tmp('content-tag-args');
-    writeFileSync(join(dir, 'Dockerfile'), 'FROM scratch\n');
-    const tagOf = (args?: Record<string, string>) =>
-      contentTagOf(dir, tmp('content-tag-args-work'), buildRecipe(args));
-    expect(buildRecipe()).toBe(BUILD_RECIPE);
-    expect(buildRecipe({})).toBe(BUILD_RECIPE);
-    expect(tagOf({ A: '1' })).not.toBe(tagOf());
-    expect(tagOf({ A: '1' })).not.toBe(tagOf({ A: '2' }));
-    expect(tagOf({ A: '1', B: '2' })).toBe(tagOf({ B: '2', A: '1' }));
   });
 });
 

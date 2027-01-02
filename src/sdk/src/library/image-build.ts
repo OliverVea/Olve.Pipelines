@@ -116,8 +116,6 @@ export interface ImageBuildDef<N extends string, K extends string = never> {
   secrets?: readonly Secret<K>[];
   /** `false` skips the step (`ctx.skip`), e.g. `enabled: PUBLISH.harness.push`. Default true. */
   enabled?: Configurable<boolean | undefined>;
-  /** kaniko `--build-arg`s: the Dockerfile's `ARG`s, by name. With `contentTag` they are part of the tag's hash. */
-  buildArgs?: Configurable<Record<string, string> | undefined>;
   /**
    * A build arg that gets the run's version (`2026.12.08.5`), e.g. `versionArg: 'VERSION'` for `ARG VERSION`, so
    * the image can report the version it was deployed as. It changes every run, so not with `contentTag`.
@@ -510,7 +508,7 @@ export function imageBuilder(
   const push = def.push === true;
   const contentTag = push && def.contentTag === true;
   const context = checkRelative('context', def.context ?? '');
-  checkBuildArgs(def.name, def.buildArgs, def.versionArg, contentTag);
+  checkVersionArg(def.name, def.versionArg, contentTag);
   const authSecret =
     def.registryAuth && !isConfigRef(def.registryAuth) ? def.registryAuth : undefined;
   if (isLiteral([def.repository, def.registryAuth, def.insecureRegistry]))
@@ -549,7 +547,6 @@ export function imageBuilder(
       ? { insecureRegistry: def.insecureRegistry }
       : {}),
     ...(def.enabled !== undefined ? { enabled: def.enabled } : {}),
-    ...(def.buildArgs !== undefined ? { buildArgs: def.buildArgs } : {}),
     ...(def.versionArg !== undefined ? { versionArg: def.versionArg } : {}),
   };
   return {
@@ -613,7 +610,6 @@ export function imageBuilder(
           insecureRegistry: def.insecureRegistry,
           registryAuth: def.registryAuth,
           enabled: def.enabled,
-          buildArgs: def.buildArgs,
         },
         ctx.config ?? {},
       );
@@ -627,12 +623,7 @@ export function imageBuilder(
       );
       checkRegistryHost(def.name, repository, push, auth !== undefined, insecure);
       const host = registryHost(repository);
-      const fixedArgs = (d.buildArgs as Record<string, string> | undefined) ?? {};
-      checkBuildArgs(def.name, fixedArgs, def.versionArg, contentTag);
-      const buildArgs = {
-        ...fixedArgs,
-        ...(def.versionArg ? { [def.versionArg]: ctx.run.version } : {}),
-      };
+      const buildArgs = def.versionArg ? { [def.versionArg]: ctx.run.version } : {};
 
       const tree = await getTree();
       const contextDir = context ? join(tree, context) : tree;
@@ -647,7 +638,7 @@ export function imageBuilder(
         );
 
       const tag = contentTag
-        ? contentTagOf(contextDir, ctx.tmpDir, buildRecipe(fixedArgs))
+        ? contentTagOf(contextDir, ctx.tmpDir, BUILD_RECIPE)
         : imageTag(ctx.run);
       if (contentTag) {
         const digest = await registryDigest(ctx.http, repository, tag, access);
@@ -723,31 +714,17 @@ export function imageBuilder(
   };
 }
 
-/** The recipe a content tag hashes: build args join it only when there are some, so other tags stay as they were. */
-export function buildRecipe(buildArgs: Readonly<Record<string, string>> = {}): string {
-  if (Object.keys(buildArgs).length === 0) return BUILD_RECIPE;
-  const sorted = Object.fromEntries(
-    Object.entries(buildArgs).sort(([a], [b]) => (a < b ? -1 : 1)),
-  );
-  return JSON.stringify({ ...JSON.parse(BUILD_RECIPE), buildArgs: sorted });
-}
-
 const ARG_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
-function checkBuildArgs(
+function checkVersionArg(
   name: string,
-  buildArgs: unknown,
   versionArg: string | undefined,
   contentTag: boolean,
 ): void {
-  const names = buildArgs && !isConfigRef(buildArgs) ? Object.keys(buildArgs) : [];
-  for (const arg of [...names, ...(versionArg !== undefined ? [versionArg] : [])])
-    if (!ARG_NAME.test(arg))
-      throw new Error(`imageBuild '${name}': build arg '${arg}' is not a valid ARG name`);
   if (versionArg === undefined) return;
-  if (names.includes(versionArg))
+  if (!ARG_NAME.test(versionArg))
     throw new Error(
-      `imageBuild '${name}': versionArg '${versionArg}' is also in buildArgs; give it once`,
+      `imageBuild '${name}': build arg '${versionArg}' is not a valid ARG name`,
     );
   if (contentTag)
     throw new Error(

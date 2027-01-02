@@ -23,10 +23,8 @@ import {
 } from './manifest-schema.ts';
 import { DescribeContext } from './context.ts';
 import { checkStageNames, describeStages } from './stages.ts';
-import { describeFailureHandlers } from './failure-handlers.ts';
 import { describeTriggers } from './triggers.ts';
 
-export { FAILURE_ROOT } from './context.ts';
 export { schemaViews } from './schemas.ts';
 export { recordedConfigRefs, secretRefsOf, subSchemas } from './config-schema.ts';
 
@@ -69,14 +67,10 @@ export function describePipeline(pipeline: unknown, opts: DescribeOptions): Mani
     new Map([['input', { model: inputModel.name, maybe: false }]]),
   );
   checkStageNames(ctx.problems, stages);
-  const failureHandlers = describeFailureHandlers(ctx, data.failureHandlers);
   const triggers = describeTriggers(ctx, data.triggers);
   const retention = describeRetention(ctx, data.retention);
   const imagePull = describeImagePull(ctx, data.imagePull);
-  const ci =
-    opts.ci === undefined
-      ? undefined
-      : describeCi(ctx, opts.ci, stages, failureHandlers, data);
+  const ci = opts.ci === undefined ? undefined : describeCi(ctx, opts.ci, stages, data);
 
   if (ctx.problems.length) throw new DescribeError(ctx.problems);
 
@@ -95,7 +89,7 @@ export function describePipeline(pipeline: unknown, opts: DescribeOptions): Mani
     triggers,
     stages,
     ...(ci ? { ci } : {}),
-    failureHandlers,
+    failureHandlers: [],
   });
   const checked = Manifest.safeParse(manifest);
   if (!checked.success)
@@ -160,7 +154,6 @@ function describeCi(
   ctx: DescribeContext,
   ci: unknown,
   pipelineStages: readonly Stage[],
-  failureHandlers: ManifestT['failureHandlers'],
   pipeline: PipelineData,
 ): ManifestT['ci'] {
   if (!isChecks(ci)) {
@@ -190,8 +183,6 @@ function describeCi(
   const pipelineSteps = new Map<string, StepDescriptorT>();
   for (const d of descriptors(pipelineStages))
     if (!pipelineSteps.has(d.name)) pipelineSteps.set(d.name, d);
-  for (const fh of failureHandlers)
-    if (!pipelineSteps.has(fh.step.name)) pipelineSteps.set(fh.step.name, fh.step);
   const pipelineObjects = stepObjects(pipeline);
   for (const d of descriptors(onClose ? [...stages, onClose] : stages)) {
     for (const secret of d.secrets ?? [])
@@ -260,8 +251,6 @@ function stepObjects(data: PipelineData): Map<string, AnyStep> {
       else for (const inner of Object.values(n.cases)) walk(inner);
   };
   walk(data.nodes);
-  for (const fh of data.failureHandlers)
-    if (!out.has(fh.step.name)) out.set(fh.step.name, fh.step);
   return out;
 }
 

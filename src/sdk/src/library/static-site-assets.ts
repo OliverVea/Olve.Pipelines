@@ -30,8 +30,6 @@ ENTRYPOINT ["/caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "c
 export interface CaddyfileOptions {
   /** Adds `'wasm-unsafe-eval'` to the CSP's `script-src`. */
   wasm: boolean;
-  /** Unknown paths are answered with `/index.html`. */
-  spa: boolean;
 }
 
 /**
@@ -80,7 +78,7 @@ export function siteCaddyfile(o: CaddyfileOptions): string {
 
 :${SITE_PORT} {
 	root * /srv
-${o.spa ? '\ttry_files {path} {path}/ /index.html\n' : ''}\tfile_server {
+\tfile_server {
 		precompressed br gzip
 	}
 	header {

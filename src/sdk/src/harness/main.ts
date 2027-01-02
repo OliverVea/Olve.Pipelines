@@ -16,7 +16,6 @@ import { configRefPath, isConfigRef, unionAt } from '../core/config.ts';
 import type { AnyStep } from '../core/steps.ts';
 import { cellName, parseCell } from '../core/matrix.ts';
 import { maskEnvelope, maskPatterns } from './mask.ts';
-import type { WebhookEvent } from '../core/webhooks.ts';
 import { pipelineData, type PipelineData, type StageNode } from '../builder/pipeline.ts';
 import { isChecks } from '../builder/checks.ts';
 import { createCtx, formatLog } from '../ctx/index.ts';
@@ -92,7 +91,6 @@ export function stepsWithCases(data: PipelineData): { step: AnyStep; cases: stri
     }
   };
   walk(data.nodes, []);
-  for (const fh of data.failureHandlers) out.push({ step: fh.step, cases: [] });
   for (const s of data.checks?.onClose ?? []) out.push({ step: s.step, cases: [] });
   return out;
 }
@@ -346,13 +344,6 @@ async function runMode(
   }
 }
 
-function isWebhookEvent(v: unknown): boolean {
-  if (typeof v !== 'object' || v === null || Array.isArray(v) || !('body' in v))
-    return false;
-  const headers = (v as { headers?: unknown }).headers;
-  return typeof headers === 'object' && headers !== null && !Array.isArray(headers);
-}
-
 async function mapTriggerMode(
   cfg: HarnessConfig,
   name: string | undefined,
@@ -383,41 +374,20 @@ async function mapTriggerMode(
   let exec: Execution;
   if (!raw.ok) exec = fail('input', raw.message, EXIT.inputInvalid);
   else if (
-    trigger.kind === 'poll' &&
-    (typeof raw.value !== 'object' ||
-      raw.value === null ||
-      typeof (raw.value as { value?: unknown }).value !== 'string')
-  )
-    exec = fail(
-      'input',
-      `poll trigger '${name}': the event must be {"value": "<string>"}`,
-      EXIT.inputInvalid,
-    );
-  else if (
-    trigger.kind === 'push' &&
-    (typeof raw.value !== 'object' || raw.value === null || Array.isArray(raw.value))
+    typeof raw.value !== 'object' ||
+    raw.value === null ||
+    Array.isArray(raw.value)
   )
     exec = fail(
       'input',
       `push trigger: the event must be the webhook payload object`,
       EXIT.inputInvalid,
     );
-  else if (trigger.kind === 'webhook' && !isWebhookEvent(raw.value))
-    exec = fail(
-      'input',
-      `webhook trigger '${name}': the event must be {"headers": {...}, "body": ...}`,
-      EXIT.inputInvalid,
-    );
   else {
     let mapped: unknown;
     let threw: unknown = undefined;
     try {
-      mapped =
-        trigger.kind === 'poll'
-          ? await trigger.map((raw.value as { value: string }).value)
-          : trigger.kind === 'webhook'
-            ? await trigger.map(raw.value as WebhookEvent)
-            : await trigger.map(raw.value);
+      mapped = await trigger.map(raw.value);
     } catch (e) {
       threw = e ?? new Error('undefined');
     }
@@ -427,11 +397,6 @@ async function mapTriggerMode(
         `trigger '${name}' mapper threw: ${(threw as Error)?.message ?? String(threw)}`,
         EXIT.handlerFailed,
       );
-    else if (mapped === null && trigger.kind === 'webhook')
-      exec = {
-        envelope: { status: 'skipped', reason: `trigger '${name}' ignored the delivery` },
-        exitCode: EXIT.ok,
-      };
     else {
       const r = parseStrict(data.input.schema, mapped, 'input');
       exec = r.ok

@@ -265,8 +265,6 @@ export interface HelmDeploySshTargetDef<
   target: Configurable<SshTargetValue>;
   /** Private key for the target's host. */
   sshKey: Secret<K>;
-  /** Rollouts to wait for (`deploy/<name>` for a bare name). Default: the release name, or none without images. */
-  deployments?: readonly string[];
 }
 
 /**
@@ -301,7 +299,6 @@ export function helmDeployOverSshTarget(
     'helmDeployOverSsh',
     def as unknown as AnyTargetDef,
     def.sshKey,
-    def.deployments,
   ) as never;
 }
 
@@ -332,7 +329,6 @@ export function targetDeploy(
   kind: 'helmDeployInCluster' | 'helmDeployOverSsh',
   def: AnyTargetDef,
   sshKey: Secret | undefined,
-  deployments?: readonly string[],
   bundled?: BundledChart,
 ): Implementation {
   const images: Record<string, string> = { ...(def.images ?? { image: 'image' }) };
@@ -345,8 +341,6 @@ export function targetDeploy(
   for (const [key] of refEntries)
     if (key in images)
       throw new Error(`${kind} '${def.name}': '${key}' is both in images and imageRefs`);
-  if (deployments?.length === 0)
-    throw new Error(`${kind} '${def.name}': deployments must not be empty`);
   if (def.healthPath !== undefined && !def.healthPath.startsWith('/'))
     throw new Error(`${kind} '${def.name}': healthPath must start with '/'`);
   const inCluster = kind === 'helmDeployInCluster';
@@ -379,7 +373,6 @@ export function targetDeploy(
       ...(def.inlineValues?.length ? { inlineValues: def.inlineValues } : {}),
       images: { ...images },
       ...(refEntries.length > 0 ? { imageRefs: { ...imageRefs } } : {}),
-      ...(deployments ? { deployments: [...deployments] } : {}),
       ...(def.rolloutTimeoutSeconds !== undefined
         ? { rolloutTimeoutSeconds: def.rolloutTimeoutSeconds }
         : {}),
@@ -471,7 +464,7 @@ export function targetDeploy(
           digest: f.digest,
         })),
         flags: helm,
-        deployments: deployments ?? (imageEntries.length ? [release] : []),
+        deployments: imageEntries.length ? [release] : [],
         rolloutTimeoutSeconds: rolloutTimeout,
         ...(def.atomic ? { wait: { atomic: true, timeoutSeconds: rolloutTimeout } } : {}),
         secretFiles,

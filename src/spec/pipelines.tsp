@@ -25,9 +25,8 @@ model Pipeline {
   stages: PipelineStageSummary[];
 }
 
-/** One barrier stage with the `when` conditions enclosing it. */
+/** One barrier stage. */
 model PipelineStageSummary {
-  when: RunStageCondition[];
   steps: PipelineStepSummary[];
 }
 
@@ -49,9 +48,6 @@ model PipelineStepSummary {
 
   /** When the latest attempt last changed status; null when the step never ran. */
   at: utcDateTime | null;
-
-  /** The latest attempt's links; null when it reported none or the step never ran. */
-  links?: AttemptLink[] | null;
 }
 
 enum PipelineStatus {
@@ -81,7 +77,6 @@ model PipelineHealth {
   /** The active version or the switch in progress (null = no version yet). */
   activation: PipelineActivation | null;
 
-  draining: boolean;
   blockedSteps: string[];
 
   /** Running runs held at a blocked step. */
@@ -119,6 +114,7 @@ model PipelineDisabled {
   skipped: SkippedTrigger[];
 }
 
+/** `poll` and `webhook` appear only in records kept from pipelines that had those triggers; no trigger skips as them. */
 enum SkippedTriggerKind {
   Push: "push",
   Poll: "poll",
@@ -137,7 +133,7 @@ model SkippedTrigger {
 
   at: utcDateTime;
 
-  /** The pushed commit, or the polled value; null for a webhook event, a queued start, and an event without the field. */
+  /** The pushed commit; null for a queued start and an event without the field. */
   detail: string | null;
 }
 
@@ -196,12 +192,11 @@ union PipelineAvailabilityEvent {
   enabled: PipelineAvailabilityEnabled,
 }
 
-/** Counts of open pull requests into `main` by their latest CI run, and the merge queue's length. */
+/** Counts of open pull requests into `main` by their latest CI run. */
 model CiHealth {
   open: int32;
   failing: int32;
   running: int32;
-  queued: int32;
 }
 
 /** A secret whose value expires soon or has expired. */
@@ -214,20 +209,15 @@ model ExpiringSecret {
 /** New runs start on this version. */
 model PipelineActivationActive {
   type: "active";
-  @format("uuid") versionId: string;
   versionNumber: int32;
-  since: utcDateTime;
 }
 
 /** A switch in progress: `from` starts no new runs while its in-flight jobs finish (or are cancelled). */
 model PipelineActivationDraining {
   type: "draining";
-  @format("uuid") fromVersionId: string;
   fromVersionNumber: int32;
-  @format("uuid") toVersionId: string;
   toVersionNumber: int32;
   cancelRunning: boolean;
-  since: utcDateTime;
 }
 
 @discriminated(#{ envelope: "none", discriminatorPropertyName: "type" })
@@ -238,7 +228,6 @@ union PipelineActivation {
 
 model PendingVersionInfo {
   version: int32;
-  since: utcDateTime;
 
   /** The pending version is the active one, held until its config or secrets are satisfied. */
   held: boolean;
@@ -274,7 +263,7 @@ interface Pipelines {
   @get @route("{pipelineId}/health") health(@path @format("uuid") pipelineId: string): PipelineHealth | NotFound;
 
   /**
-   * No new runs start until it is enabled: push, poll and webhook events are skipped (and not replayed on
+   * No new runs start until it is enabled: push events are skipped (and not replayed on
    * enable); manual starts, run reruns, step reruns and continues are refused. Runs in progress finish; pull
    * request CI and reconcile carry on. Disabling a disabled pipeline replaces its reason and enable-at time.
    */

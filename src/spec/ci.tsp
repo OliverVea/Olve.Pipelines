@@ -39,11 +39,6 @@ model Preview {
 
   /** Every link the steps that deployed it gave (a frontend, an API, …), in step order; empty until a step links one. */
   links: AttemptLink[];
-
-  /** The CI run that last deployed it. */
-  deployedBy: int32;
-
-  deployedAt: utcDateTime;
 }
 
 /** Why the service cancelled a CI run: the pull request closed or merged, or left the queue. */
@@ -180,7 +175,6 @@ model CiRun {
 /** One execution of one step of a CI run; a reused attempt ran no Job and points at the attempt it reuses. */
 model CiAttempt {
   @format("uuid") id: string;
-  runNumber: int32;
   stepName: string;
   number: int32;
   status: AttemptStatus;
@@ -221,10 +215,6 @@ model QueueEntryFields {
   pull: int32;
   title: string;
   branch: string;
-
-  /** The head it was enqueued at; a push to the pull request removes it from the queue. */
-  headSha: string;
-
   enqueuedAt: utcDateTime;
   via: QueueEntryVia;
 
@@ -373,10 +363,6 @@ model CiStepReliability {
   step: string;
 
   attempts: int32;
-
-  /** `ownFailures` + `infrastructureFailures` + `timeouts`. */
-  failures: int32;
-
   ownFailures: int32;
   infrastructureFailures: int32;
   timeouts: int32;

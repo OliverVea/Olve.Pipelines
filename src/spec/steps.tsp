@@ -18,9 +18,6 @@ model StepBlock {
 model BlockedStep {
   /** The step's name, which is also its id. */
   id: string;
-
-  /** The step's name. */
-  step: string;
 }
 
 /** One attempt of a step, across runs. `stepVersionChanged` marks the first row after the step's definition changed. */
@@ -29,10 +26,8 @@ model StepHistoryItem {
   @format("uuid") id: string;
 
   runNumber: int32;
-  runStatus: RunStatus;
   versionNumber: int32;
   versionStamp: string;
-  @format("uuid") attemptId: string;
   attemptNumber: int32;
   status: AttemptState;
 
@@ -128,12 +123,6 @@ model StepReliability {
 
   /** Own failures whose code, config and input never ran again. */
   unverifiedFailures: int32;
-
-  /** `flakyFailures` over `attempts`. */
-  flakyRate: float64;
-
-  /** The runs with a flaky failure, newest first. */
-  flakyRuns: int32[];
 }
 
 /** How reliable a pipeline's steps were over its latest runs. Steps above their usual failure rate come first, then the flakiest. */

@@ -27,7 +27,6 @@ model PipelineVersionSummary {
 /** One version in full; `manifest` is the canonical manifest JSON text. */
 model PipelineVersion {
   ...PipelineVersionSummary;
-  @format("uuid") pipelineId: string;
   manifest: string;
 }
 
@@ -40,8 +39,6 @@ model PipelineVersions {
 
 /** A version as a config snapshot makes it run: each `select` replaced by the case the config picks. */
 model EffectivePipeline {
-  version: int32;
-
   /** The config snapshot it was resolved with (null = the pipeline has no config yet). */
   configSnapshot: int32 | null;
 
@@ -86,15 +83,9 @@ interface Versions {
   @post @route("switch") switch(@path @format("uuid") pipelineId: string, @body body: SwitchVersion): PipelineActivation | NotFound | BadRequest | Conflict | ServiceUnavailable;
 }
 
-enum ManifestIssueSeverity {
-  error,
-  warning,
-}
-
-/** One reconcile check's finding: its code, where in the manifest, and the step it concerns. */
+/** One reconcile check's finding: its code, where in the manifest, and the step it concerns. Its list (`errors` or `warnings`) says how severe it is. */
 model ManifestIssue {
   code: string;
-  severity: ManifestIssueSeverity;
   message: string;
   path: string;
 

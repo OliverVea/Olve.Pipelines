@@ -26,7 +26,7 @@ import {
 import { resolveToolchain } from '../dev/toolchain';
 import { CliError, describe } from '../errors';
 import { coerce } from '../input';
-import type { Command, CommandContext } from '../registry';
+import type { Command, CommandContext, Option } from '../registry';
 
 const DEFAULT_DIR = '.pipelines';
 /** `pl dev validate` when the service's reconcile checks find errors. */
@@ -215,7 +215,32 @@ const fetchFiles = (ctx: CommandContext, dev: Dev, input: JsonObject) =>
     ctx.signal,
   );
 
-const dirOption = '  --dir <path>   Pipeline directory (default: .pipelines)';
+const dirOption: Option = {
+  value: 'path',
+  help: 'Pipeline directory',
+  default: DEFAULT_DIR,
+};
+const fromOption: Option = {
+  value: 'pipeline#run',
+  help: 'Seed the pool from that run: input, outputs, config, files',
+};
+const fieldOption: Option = {
+  value: 'k=v',
+  help: 'Set one pipeline-input field, typed by the input model',
+  repeatable: true,
+};
+const inputOption: Option = { value: 'k=v', help: 'Same as --field', repeatable: true };
+const configFromOption: Option = {
+  value: 'pipeline',
+  help: "Use that pipeline's effective config",
+  default: "the --from run's",
+};
+const secretOption: Option = {
+  value: 'NAME=value',
+  help: 'A secret value',
+  default: 'from the environment',
+  repeatable: true,
+};
 
 type NamedOutcome = { name: string; outcome: StepOutcome };
 
@@ -385,17 +410,11 @@ export const devCommands: Command[] = [
     noun: 'dev',
     verb: 'describe',
     usesApi: false,
-    options: ['dir'],
-    summary: 'Describe the local pipeline from source (manifest + checks)',
-    detail: `pl dev describe [--dir <path>] [--json]
-
-  Runs the SDK's describe on the pipeline source (Bun, no compile) and prints a summary of
-  the manifest: input model, secrets, triggers, stages, \`when\` blocks, failure handlers and
-  the CI checks. It uses the SDK the pipeline's package.json pins (run \`bun install\` in the
-  pipeline directory first). Describe-time problems are printed and the command exits 78.
-
-${dirOption}
-  --json         Print the raw manifest (canonical JSON) instead`,
+    summary: 'Describe the local pipeline from source: a manifest summary and checks',
+    options: {
+      dir: dirOption,
+      json: { help: 'Print the canonical manifest JSON' },
+    },
     async run(ctx) {
       const console = devConsole(ctx);
       const dev = await open(ctx, console);
@@ -407,17 +426,11 @@ ${dirOption}
   {
     noun: 'dev',
     verb: 'validate',
-    options: ['dir'],
-    summary: "Describe locally, then run the service's reconcile checks on the manifest",
-    detail: `pl dev validate [--dir <path>] [--json]
-
-  Runs describe on the pipeline source (like \`pl dev describe\`) and posts the manifest to
-  the service's validation endpoint, which runs the same checks reconcile does — without
-  pushing or persisting anything. Errors exit 78; warnings alone exit 0. Needs a session
-  (\`pl login\`) against the instance whose checks you want.
-
-${dirOption}
-  --json         Print the validation response as JSON`,
+    summary: "Describe locally, then run the service's reconcile checks",
+    options: {
+      dir: dirOption,
+      json: { help: 'Print the validation response' },
+    },
     async run(ctx) {
       const dev = await open(ctx, devConsole(ctx));
       if (!dev) return;
@@ -443,60 +456,25 @@ ${dirOption}
     verb: 'run',
     operands: 1,
     usesApi: false,
-    options: [
-      'cell',
-      'config',
-      'config-from',
-      'dir',
-      'field',
-      'from',
-      'input',
-      'image',
-      'input-file',
-      'secret',
-    ],
-    flags: ['docker'],
-    summary: 'Run one step locally from source (or --docker in its image)',
-    detail: `pl dev run <step> [options]
-
-  Runs one step through the harness path (validate input -> handler -> validate output),
-  from source with Bun, writing to <dir>/.olve/work/. Prints the envelope; the exit code is
-  the harness's (0 ok/skipped, 1 handler threw, 65 input invalid, 66 output invalid, 78
-  pipeline invalid).
-
-  input.json is built from the step's manifest mappings against the local pool
-  (<dir>/.olve/pool.json): \`input.*\` refs read the pipeline input (--field values over the
-  pool's previous input, then the model's defaults); step refs read earlier steps' outputs
-  from previous \`pl dev run\`/\`pl dev pipeline\` runs, so running steps in order chains them.
-  Output files go to <dir>/.olve/files/ for later steps' ctx.files.fetch.
-
-  A matrix step runs every cell in turn (each with OLVE_CELL set), or the cells --cell picks;
-  each cell's result is kept in the pool under its name (build-cli[os=linux,arch=x64]), and a
-  later step's cells(...) input reads them in cell order.
-
-  --from <pipeline>#<run> replaces the pool with a real run's input, the outputs of its
-  steps' latest successful attempts and its config, so the step runs on that run's data.
-  The files a step's input references are downloaded the first time a step needs them
-  (sha256-checked). Later \`pl dev run\`s keep using that pool. Needs a session (\`pl login\`).
-
-${dirOption}
-  --from <pipeline>#<run>  Seed the pool from that run (input, outputs, config, files)
-  --field k=v              Set a pipeline-input field (repeatable; typed by the input model)
-  --input-file <file>      Use this file as input.json verbatim (skips assembly)
-  --cell axis=value,...    A matrix step: run only the cells with these values
-                           (os=linux,arch=x64, or os=linux for every linux cell)
-  --config <file.json>     The config the step gets (a JSON object of config entries)
-  --config-from <pipeline> Use that pipeline's effective config, as its runs get it; also picks
-                           the \`select\` case of a step several cases share (default: the
-                           config of the --from run, if the pool has one)
-  --secret NAME=value      Secret value (repeatable). Default: the step's declared secrets
-                           from the environment; other pipeline secrets are not passed on
-  --docker                 Compile with olve-build and run the binary in the step's image
-                           like the pod (/olve layout, bundled loader, same env). A step with
-                           \`fromInput\` runs in the image its input names (repository:tag@digest)
-  --image <ref>            With --docker: run in this image instead, e.g. one built locally
-  --json                   Print the raw envelope on stdout, one line per cell for a matrix
-                           step (step output goes to stderr)`,
+    summary: 'Run one step locally from source, or in its image with --docker',
+    args: '<step>',
+    options: {
+      dir: dirOption,
+      from: fromOption,
+      field: fieldOption,
+      input: inputOption,
+      'input-file': { value: 'file', help: 'Use this file as input.json, verbatim' },
+      cell: {
+        value: 'axis=value,...',
+        help: 'Run only the matrix cells with these values',
+      },
+      config: { value: 'file.json', help: 'The config the step gets, a JSON object' },
+      'config-from': configFromOption,
+      secret: secretOption,
+      docker: { help: 'Compile it and run it in the step image, like the pod' },
+      image: { value: 'ref', help: 'With --docker: run in this image instead' },
+      json: { help: 'Print the raw envelope, one line per matrix cell' },
+    },
     async run(ctx) {
       const stepName = ctx.args.operand(0)!;
       const inputFile = ctx.args.option('input-file');
@@ -534,43 +512,29 @@ ${dirOption}
     noun: 'dev',
     verb: 'pipeline',
     usesApi: false,
-    options: [
-      'config',
-      'config-from',
-      'dir',
-      'field',
-      'from',
-      'input',
-      'only',
-      'secret',
-      'until',
-    ],
-    flags: ['yes', 'docker'],
     aliases: { y: 'yes' },
     summary: "Run the pipeline's stages locally from source",
-    detail: `pl dev pipeline [options]
-
-  Runs the stages in order from source (steps of a stage, and a matrix step's cells, run one
-  after another locally), chaining outputs through the local pool and evaluating \`when\`
-  blocks against the pipeline input. A step whose \`when\` does not match is skipped, and so is any later step
-  that requires its output. A failed step stops the run (exit = the harness exit code).
-  Before each step that declares secrets (they do real things) it asks for confirmation;
-  without a terminal it refuses unless --yes. Failure handlers are not run.
-
-${dirOption}
-  --from <pipeline>#<run>   Seed the pool from that run (input, outputs, config, files), e.g.
-                      with --only to run some steps locally on that run's data
-  --field k=v         Pipeline-input field (repeatable); the model's defaults fill the rest
-  --config <file.json>      The config every step gets; it also picks each \`select\` case
-  --config-from <pipeline>  Use that pipeline's effective config, as its runs get it
-                      (default: the --from run's config; without any config, every case
-                      of a \`select\` runs)
-  --until <step>      Stop after the stage containing <step>
-  --only <a,b,...>    Run only these steps, reusing the pool's input and outputs for the rest
-  --secret NAME=value Secret value (repeatable); default: from the environment
-  --docker            Run every step compiled, in its image (see \`pl dev run --help\`)
-  --yes, -y           Don't ask before steps that declare secrets
-  --json              Print a JSON summary [{step, status, detail}] on stdout`,
+    options: {
+      dir: dirOption,
+      from: fromOption,
+      field: fieldOption,
+      input: inputOption,
+      config: {
+        value: 'file.json',
+        help: 'The config every step gets; it picks each select case',
+      },
+      'config-from': configFromOption,
+      until: { value: 'step', help: 'Stop after the stage holding this step' },
+      only: {
+        value: 'a,b,...',
+        help: "Run only these steps, reusing the pool's input and outputs",
+        repeatable: true,
+      },
+      secret: secretOption,
+      docker: { help: 'Run every step compiled, in its image' },
+      yes: { help: "Don't ask before steps that declare secrets" },
+      json: { help: 'Print a JSON summary: step, status, detail' },
+    },
     async run(ctx) {
       const secretOverrides = parseSecrets(ctx.args.options('secret'));
       const explicitConfig = await resolveConfig(ctx);

@@ -18,6 +18,8 @@ pl step blocked my-app                 # the pipeline's blocked steps
 pl step unblock my-app/deploy-prod     # held runs resume
 ```
 
+`pl step block` and `pl step unblock` print the pipeline's blocked steps afterwards.
+
 In the UI, each step in the pipeline view has a lock toggle, and the step's panel (click the step) has Block/Unblock.
 A held step shows as `held` in the run view (`pl run get` shows `held` / `blocked` per step).
 

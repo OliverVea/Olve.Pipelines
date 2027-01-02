@@ -24,11 +24,9 @@ import { Output, table } from '../output';
 import {
   ALL_PAGE,
   MAX_INT,
-  PAGING_FLAGS,
-  PAGING_OPTIONS,
+  pagingOptions,
   intOption,
   pageFooter,
-  pagingHelp,
   readPaged,
   type Page,
 } from '../paging';
@@ -179,21 +177,20 @@ export const runCommands: Command[] = [
   {
     noun: 'trigger',
     operands: 1,
-    options: ['field', 'input'],
-    summary: 'Start a manual run with an input; prints the run address',
-    detail: `pl trigger <pipeline> [--input <json|@file|@->] [--field k=v ...]
-
-  Starts a run on the pipeline's current version. The body is the pipeline input: --input
-  gives a whole JSON object (inline, @file, or @- for stdin) and each --field sets one
-  top-level field over it, typed by the version's input model (sha=0123 stays a string).
-  The service fills defaults and validates; problems are listed, no run is started.
-  <pipeline> is a pipeline id or name.
-
-  Prints the run address (<pipeline>#<run>) — use it with \`pl run get\` / \`pl step ...\`.
-
-  Examples:
-    pl trigger olve-pipelines --field deployTo=beta --field sha=65bdc9171d3c0f1e8a2b4c6d8e0f1a2b3c4d5e6f
-    pl trigger olve-pipelines --input '{"deployTo":"beta","sha":"65bdc9171d3c0f1e8a2b4c6d8e0f1a2b3c4d5e6f"}'`,
+    summary: "Start a run on the pipeline's current version and print its address",
+    args: '<pipeline>',
+    options: {
+      input: {
+        value: 'json|@file|@-',
+        help: 'The whole input as a JSON object, a file or stdin',
+      },
+      field: {
+        value: 'k=v',
+        help: 'Set one input field, typed by the input model',
+        repeatable: true,
+      },
+    },
+    examples: ['pl trigger olve-pipelines --field deployTo=beta --field sha=65bdc91'],
     async run(ctx) {
       const { id, label } = await resolvePipeline(ctx.api, ctx.args.operand(0)!);
       const fields = ctx.args.options('field');
@@ -209,17 +206,13 @@ export const runCommands: Command[] = [
     noun: 'run',
     verb: 'list',
     operands: 1,
-    options: ['page', 'page-size', ...PAGING_OPTIONS],
-    flags: [...PAGING_FLAGS],
-    summary: "List a pipeline's runs (newest first)",
-    detail: `pl run list <pipeline> [--limit <n>] [--offset <n>] [--all]
-
-  Newest first, by run number.
-
-${pagingHelp('Runs', 20)}
-
-  --page <n> and --page-size <n> (default 0 and 20) are the older form of --offset and
-  --limit: --offset is page × page-size.`,
+    summary: "List a pipeline's runs, newest first",
+    args: '<pipeline>',
+    options: {
+      ...pagingOptions('Runs', 20),
+      page: { value: 'n', help: 'Older form of --offset: skips page * page-size runs' },
+      'page-size': { value: 'n', help: 'Older form of --limit', default: '20' },
+    },
     async run(ctx) {
       const { id } = await resolvePipeline(ctx.api, ctx.args.operand(0)!);
       const fetchPage = (page: Page) =>
@@ -273,11 +266,8 @@ ${pagingHelp('Runs', 20)}
     noun: 'run',
     verb: 'get',
     operands: 1,
-    summary: 'Show a run: input, version, what it changes, each stage and step',
-    detail: `pl run get <pipeline>#<run>
-
-  Step statuses without an attempt: held (the step is blocked and holds the run here), pending
-  (not reached yet), not-run (the run finished without it).`,
+    summary: 'Show a run: input, version, each stage and step',
+    args: '<pipeline>#<run>',
     async run(ctx) {
       const { id, label, address } = await resolveRun(ctx.api, ctx.args.operand(0)!);
       const n = address.run;
@@ -298,9 +288,8 @@ ${pagingHelp('Runs', 20)}
     noun: 'run',
     verb: 'cancel',
     operands: 1,
-    summary: 'Cancel a run (also its scheduled and in-progress attempts)',
-    detail:
-      "pl run cancel <pipeline>#<run>   Cancels the run; in-progress attempts' Jobs are deleted.",
+    summary: 'Cancel a run and its scheduled and in-progress attempts',
+    args: '<pipeline>#<run>',
     async run(ctx) {
       const { id, label, address } = await resolveRun(ctx.api, ctx.args.operand(0)!);
       const run = await call(
@@ -315,9 +304,8 @@ ${pagingHelp('Runs', 20)}
     noun: 'run',
     verb: 'rerun',
     operands: 1,
-    summary: 'Rerun a whole run: a new run with the same input (prints its address)',
-    detail:
-      'pl run rerun <pipeline>#<run>   A new run with the same input on the current version, linked via rerunOf.',
+    summary: 'Start a new run with the same input on the current version',
+    args: '<pipeline>#<run>',
     async run(ctx) {
       const { id, label, address } = await resolveRun(ctx.api, ctx.args.operand(0)!);
       const start = await call(
@@ -330,15 +318,20 @@ ${pagingHelp('Runs', 20)}
     noun: 'run',
     verb: 'continue',
     operands: 1,
-    options: ['field', 'input'],
-    summary: 'Continue a run, optionally changing input fields (promote what you tested)',
-    detail: `pl run continue <pipeline>#<run> [--field k=v ...] [--input <json|@file|@->]
-
-  Keeps the completed stages and re-evaluates \`when\` for the rest. Changed fields are merged
-  over the run's stored input and validated against its pinned input model; a field a
-  completed step already consumed cannot change (e.g. sha).
-
-  Example: pl run continue olve-pipelines#412 --field deployTo=prod`,
+    summary: 'Continue a run past where it stopped, optionally changing input fields',
+    args: '<pipeline>#<run>',
+    options: {
+      field: {
+        value: 'k=v',
+        help: 'Change one input field, typed by the input model',
+        repeatable: true,
+      },
+      input: {
+        value: 'json|@file|@-',
+        help: 'Fields to change as a JSON object, a file or stdin',
+      },
+    },
+    examples: ['pl run continue olve-pipelines#412 --field deployTo=prod'],
     async run(ctx) {
       const { id, label, address } = await resolveRun(ctx.api, ctx.args.operand(0)!);
       const fields = ctx.args.options('field');
@@ -372,28 +365,24 @@ ${pagingHelp('Runs', 20)}
     noun: 'run',
     verb: 'critical-path',
     operands: 1,
-    options: ['from', 'to', 'step', 'since-version'],
-    flags: ['all'],
-    summary:
-      "The critical path of a range of runs: each step's time on it and share of it",
-    detail: `pl run critical-path <pipeline> [--from <run> | --since-version <v>] [--to <run>] [--step <name>] [--all]
-
-  Stages are barriers, so each stage's critical step is the one that finished last; it is
-  charged from the stage's first attempt to that finish (WAIT: how much of it was spent
-  before the step's first attempt started). Automatic retries count, later reruns don't.
-
-  --from, --to   Run numbers (default: the latest 20 runs; at most 500)
-  --since-version <v>  From the first run on pipeline version v or later (instead of --from)
-  --step <name>  Also list the runs that step was on the critical path in
-  --all          Include failed and cancelled runs (default: succeeded only)
-
-  LEAD is the time from the push (or from when the server noticed it) to the first step:
-  detect (push to webhook or poll), check (branch head and config applied, a reconcile
-  included), map (the map-trigger Job) and start. Automatic runs only.
-
-  AVG OVERHEAD is the average part of a step's time on the path outside its step container
-  once it was picked up (pod start, fetching, image pull, noticing the end, collecting the
-  result; WAIT is separate), over the runs that recorded it; "-" when none did.`,
+    summary: 'Show the critical path of a range of runs: where the time goes',
+    args: '<pipeline>',
+    usage:
+      '<pipeline> [--from <run> | --since-version <v>] [--to <run>] [--step <name>] [--all]',
+    options: {
+      from: {
+        value: 'run',
+        help: 'First run of the range, at most 500 runs',
+        default: 'the latest 20',
+      },
+      'since-version': {
+        value: 'v',
+        help: 'From the first run on pipeline version v or later',
+      },
+      to: { value: 'run', help: 'Last run of the range', default: 'the latest' },
+      step: { value: 'name', help: 'Also list the runs where this step was on the path' },
+      all: { help: 'Include failed and cancelled runs (default: succeeded only)' },
+    },
     async run(ctx) {
       const from = positive(ctx.args.option('from'), 'from');
       const to = positive(ctx.args.option('to'), 'to');

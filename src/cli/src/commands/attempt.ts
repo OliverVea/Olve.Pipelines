@@ -12,13 +12,7 @@ import { CliError } from '../errors';
 import { time } from '../format';
 import { buildInput, type Schema } from '../input';
 import { table } from '../output';
-import {
-  PAGING_FLAGS,
-  PAGING_OPTIONS,
-  pageFooter,
-  pagingHelp,
-  readPaged,
-} from '../paging';
+import { pagingOptions, pageFooter, readPaged } from '../paging';
 import type { Command, CommandContext } from '../registry';
 
 const attemptLine = (label: string, a: Attempt) =>
@@ -88,15 +82,8 @@ async function modelSchema(
 export const attemptCommands: Command[] = [
   {
     noun: 'attempts',
-    flags: [...PAGING_FLAGS],
-    options: [...PAGING_OPTIONS],
-    summary: "What's running: scheduled/in-progress attempts across all pipelines",
-    detail: `pl attempts [--limit <n>] [--offset <n>] [--all]
-
-  Lists every scheduled or in-progress step attempt on the instance, oldest first, by address
-  (<pipeline>#<run>/<step>@<attempt>). Cancel one with \`pl step cancel <pipeline>#<run>/<step>\`.
-
-${pagingHelp('Attempts', 100)}`,
+    summary: 'List the scheduled and in-progress attempts of every pipeline',
+    options: pagingOptions('Attempts', 100),
     async run(ctx) {
       const { slice } = await readPaged(ctx.args, (page) =>
         call(attemptsList({ client: ctx.api, query: { status: 'active', ...page } })),
@@ -126,15 +113,8 @@ ${pagingHelp('Attempts', 100)}`,
   {
     noun: 'input',
     verb: 'list',
-    flags: [...PAGING_FLAGS],
-    options: [...PAGING_OPTIONS],
-    summary: 'Steps waiting for external input, across all pipelines',
-    detail: `pl input list [--limit <n>] [--offset <n>] [--all]
-
-  Every step that waits for an answer, oldest first, by address. Answer one with
-  \`pl input answer <address>\`, or decline it with \`pl input decline <address>\`.
-
-${pagingHelp('Steps', 100)}`,
+    summary: 'List the steps waiting for external input, across all pipelines',
+    options: pagingOptions('Steps', 100),
     async run(ctx) {
       const { slice } = await readPaged(ctx.args, (page) =>
         call(attemptsList({ client: ctx.api, query: { status: 'waiting', ...page } })),
@@ -163,16 +143,23 @@ ${pagingHelp('Steps', 100)}`,
     noun: 'input',
     verb: 'answer',
     operands: 1,
-    options: ['name', 'field', 'value'],
-    summary: "Answer a step's external input",
-    detail: `pl input answer <pipeline>#<run>/<step> [--name <input>] [--value <json|@file|@->] [--field k=v ...]
-
-  Gives the value of an external input of a step that waits for it. --value is the whole JSON
-  object (inline, @file, or @- for stdin) and each --field sets one field, typed by the input's
-  model. --name picks the input when the step has several.
-
-  The step runs once every external input is answered.
-    pl input answer myapp#12/approve --field approved=true --field comment="looks good"`,
+    summary: "Answer a step's external input; the step runs once all are answered",
+    args: '<pipeline>#<run>/<step>',
+    options: {
+      name: { value: 'input', help: 'The input to answer, when the step has several' },
+      value: {
+        value: 'json|@file|@-',
+        help: 'The whole value as a JSON object, a file or stdin',
+      },
+      field: {
+        value: 'k=v',
+        help: "Set one field, typed by the input's model",
+        repeatable: true,
+      },
+    },
+    examples: [
+      'pl input answer myapp#12/approve --field approved=true --field comment="looks good"',
+    ],
     async run(ctx) {
       const addr = await resolveStep(ctx.api, ctx.args.operand(0)!);
       if (addr.address.attempt !== undefined)
@@ -207,12 +194,11 @@ ${pagingHelp('Steps', 100)}`,
     noun: 'input',
     verb: 'decline',
     operands: 1,
-    options: ['comment'],
-    summary: 'Decline a step that waits for input (it fails without running)',
-    detail: `pl input decline <pipeline>#<run>/<step> [--comment <text>]
-
-  Fails the waiting step without running it; the reason names you and the comment. The run
-  fails at the stage barrier, like after any failed step.`,
+    summary: 'Decline a step that waits for input: it fails without running',
+    args: '<pipeline>#<run>/<step>',
+    options: {
+      comment: { value: 'text', help: 'Why; the failure names you and this comment' },
+    },
     async run(ctx) {
       const addr = await resolveStep(ctx.api, ctx.args.operand(0)!);
       if (addr.address.attempt !== undefined)

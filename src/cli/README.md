@@ -33,7 +33,7 @@ src/cli/
 │   ├── api.ts            # The client for an invocation (verbose request log) and call(): data, or a CliError
 │   ├── events.ts         # readChanges: the change events, as CliErrors on failure
 │   ├── address.ts        # <pipeline>#<run>/<step>[@<attempt>] (CI: #ci<run>) and PR parsing, pipeline lookup by name
-│   ├── args.ts, help.ts  # Flags, options, operands; help text
+│   ├── args.ts, help.ts  # Flags, options, operands; --help generated from the command definitions
 │   ├── output.ts         # --json or the human rendering; tables
 │   ├── profiles.ts       # ~/.pl: profiles, logins, token refresh
 │   ├── auth/             # OIDC for `pl login` (loopback, device grant), terminal QR codes
@@ -50,9 +50,11 @@ The client setup and the typed event streams are shared with the frontend in `sr
 
 ## Adding a command
 
-1. Add a `Command` (`noun`, `verb`, `summary`, `detail` for `--help`, `flags` / `options` /
-   `aliases`, `operands`, `run(ctx)`) to its noun's file in `commands/`, or a new file listed in
-   `commands/index.ts`.
+1. Add a `Command` (`noun`, `verb`, `summary`, `args`, `options`, `aliases`, `operands`, `run(ctx)`)
+   to its noun's file in `commands/`, or a new file listed in `commands/index.ts`. `--help` is
+   generated from these (`help.ts`): the usage line, the summary as its one sentence, each option's
+   one-line `help` with its `default` or `env`, and at most two `examples`. There is no free text:
+   `test/help.test.ts` fails on anything else, and the explanations go in `docs/setup`.
 2. In `run`, call the generated operation (`await call(runsGet({ client: ctx.api, path }))`) and
    print with `ctx.out.emit(data, () => ctx.out.line(…))`, so `--json` prints the payload as is.
    Problems are `CliError`s (exit 1), bad invocations `UsageError`s (exit 2). Diagnostics go to

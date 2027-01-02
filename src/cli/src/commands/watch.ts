@@ -22,12 +22,9 @@ const clock = () => {
 
 export const watchCommand: Command = {
   noun: 'watch',
-  summary:
-    'Print live change events (runs, attempts, versions, blocked steps, bindings) until Ctrl+C',
-  detail: `pl watch [<pipeline>] [--json]
-
-  Streams the instance's change notifications (all pipelines, or one). Each line is
-  \`<time> <event> <fields>\`; --json prints {"event": ..., "data": ...} per line.`,
+  summary: 'Print live change events, of all pipelines or one, until Ctrl+C',
+  args: '[<pipeline>]',
+  options: { json: { help: 'One {"event", "data"} JSON object per line' } },
   async run(ctx) {
     const text = ctx.args.operand(0);
     const pipelineId =

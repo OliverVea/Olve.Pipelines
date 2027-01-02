@@ -23,7 +23,7 @@ import {
 import { call } from '../api';
 import { CliError, UsageError } from '../errors';
 import { short } from '../format';
-import type { Command, CommandContext } from '../registry';
+import type { Command, CommandContext, Option } from '../registry';
 import { done, held, needsInput, pending, waitFor, type WaitCheck } from '../wait';
 import { queueState, stepCounts } from './ci';
 import { describePending } from './pipeline';
@@ -207,37 +207,30 @@ function waitQueue(
   });
 }
 
+const timeout: Option = {
+  value: 'dur',
+  help: 'Give up after this long (90s, 30m, 2h): exit 124',
+};
+const noFollow: Option = {
+  help: 'Stop at a superseded run (exit 1) instead of following it',
+};
+
 export const waitCommands: Command[] = [
   {
     noun: 'wait',
     verb: 'run',
     operands: 1,
-    options: ['until', 'timeout'],
-    flags: ['no-follow'],
-    summary:
-      'Wait for a run or step to finish (or --until started/held); exit 0 on success',
-    detail: `pl wait run <pipeline>#<run>[/<step>[@<attempt>]] [--until finished|started|held] [--timeout 45m] [--no-follow]
-
-  <step> may be a matrix cell, quoted: 'olve-pipelines#412/build-cli[os=linux,arch=x64]'. A matrix
-  step's own name waits for all its cells (its status is rolled up from them).
-
-  Blocks until the run (or the step) reaches the state, then prints it. Re-checks on the
-  pipeline's live events, and every minute in case the stream stalls. A superseded run is
-  followed to the run that superseded it (printed on stderr); the result is that run's. A step
-  wait follows its latest attempt, also when that is a rerun in a run that has already ended;
-  @<attempt> must name that attempt.
-
-  --until finished  (default) run: Succeeded → exit 0; Failed or Cancelled → 1.
-                    step: succeeded, skipped or excluded → 0; failed or cancelled, or the run
-                    ended without running it → 1. A step waiting for a person → 3 (answer it
-                    with pl input answer, or decline it). A run held at a blocked step → 4
-                    (a person has to unblock it; wait again afterwards).
-  --until started   the step has an attempt (or the run exists).
-  --until held      the run is held at a blocked step; exits 1 if it finishes first.
-  --timeout <dur>   give up after 90s / 30m / 2h: exit 124.
-  --no-follow       stop at a superseded run instead: exit 1.
-
-  Progress goes to stderr, the result to stdout.`,
+    summary: 'Wait for a run or step to finish (exit 0 ok, 1 failed, 3 input, 4 held)',
+    args: '<pipeline>#<run>[/<step>[@<attempt>]]',
+    options: {
+      until: {
+        value: 'state',
+        help: 'Wait until finished, started or held',
+        default: 'finished',
+      },
+      timeout,
+      'no-follow': noFollow,
+    },
     async run(ctx) {
       const address = parseAddress(ctx.args.operand(0)!);
       const { id } = await resolvePipeline(ctx.api, address.pipeline);
@@ -260,21 +253,18 @@ export const waitCommands: Command[] = [
     noun: 'wait',
     verb: 'push',
     operands: 2,
-    options: ['until', 'timeout'],
-    flags: ['no-follow'],
-    summary:
-      'Wait for a run of a commit to start (or --until finished); prints its address',
-    detail: `pl wait push <pipeline> <sha> [--until started|finished] [--timeout 30m] [--no-follow]
-
-  Blocks until the run the push trigger started for <sha> (a prefix is enough) exists, and
-  prints its address (e.g. olve-pipelines#412): addr=$(pl wait push olve-pipelines 6881313).
-  A run started otherwise counts when its input field \`sha\` is <sha> and it is among the
-  newest 15 runs.
-  --until finished keeps waiting until that run finishes, waits for input or is held (exit
-  as \`pl wait run\`). When a
-  newer push supersedes it, the wait follows the newer run, which contains the commit;
-  --no-follow stops there instead (exit 1).
-  Exits 1 when the binding's reconcile of that commit failed (no run will start).`,
+    summary: 'Wait for the run a pushed commit started, and print its address',
+    args: '<pipeline> <sha>',
+    options: {
+      until: {
+        value: 'state',
+        help: 'Wait until started, or finished and exit as pl wait run does',
+        default: 'started',
+      },
+      timeout,
+      'no-follow': noFollow,
+    },
+    examples: ['addr=$(pl wait push olve-pipelines 6881313)'],
     async run(ctx) {
       const { id, label } = await resolvePipeline(ctx.api, ctx.args.operand(0)!);
       const sha = ctx.args.operand(1)!.toLowerCase();
@@ -359,27 +349,14 @@ export const waitCommands: Command[] = [
     noun: 'wait',
     verb: 'ci',
     operands: 2,
-    options: ['timeout'],
-    flags: ['no-follow', 'queue'],
-    summary: "Wait for a pull request's latest CI run to finish (--queue: to merge)",
-    detail: `pl wait ci <pipeline> <pr> [--timeout 30m] [--no-follow]
-pl wait ci <pipeline> <pr> --queue [--timeout 2h]
-
-  Blocks until the CI run of the pull request's current head finishes, and prints its address
-  and status (e.g. olve-pipelines#ci12  Succeeded). Right after a push, the run of the new
-  head starts once the head has been still for a minute: until then the wait keeps waiting
-  rather than report the previous head's result. A pull request the instance hasn't seen yet
-  (just opened) is waited for too; one that never gets CI keeps the wait going until
-  --timeout. A superseded run is followed to the run
-  that superseded it (printed on stderr); --no-follow stops there instead (exit 1).
-
-  Exit 0: Succeeded. Exit 1: Failed or Cancelled, or no run of the head can come: the PR
-  conflicts with main (no run until a push lets it merge), or it closed without one. A run of
-  the head that started before main moved on still counts. 124: --timeout elapsed.
-
-  --queue waits for the pull request's latest merge-queue entry instead: exit 0 once it merged,
-  1 when it was removed (prints why, and the failed step when a run failed) or the pull request
-  is not in the queue.`,
+    summary: "Wait for the CI run of a pull request's head, or with --queue its merge",
+    args: '<pipeline> <pr>',
+    usage: '<pipeline> <pr> [--timeout <dur>] [--no-follow | --queue]',
+    options: {
+      timeout,
+      'no-follow': noFollow,
+      queue: { help: 'Wait for its merge-queue entry: exit 0 merged, 1 removed' },
+    },
     async run(ctx) {
       const number = parsePull(ctx.args.operand(1)!);
       if (ctx.args.flag('queue') && ctx.args.flag('no-follow'))
@@ -434,13 +411,9 @@ pl wait ci <pipeline> <pr> --queue [--timeout 2h]
     noun: 'wait',
     verb: 'rollback',
     operands: 1,
-    options: ['timeout'],
-    summary: "Wait for the pipeline's rollback run to end; exit 1 if it fails",
-    detail: `pl wait rollback <pipeline> [--timeout 30m]
-
-  Blocks until the pipeline's latest rollback run (\`pl rollback --until-stage\`) ends. Exits 0
-  when every step went back to its target, 1 when a rerun failed or the run was cancelled (the
-  cut stage's steps stay blocked) or no rollback has run.`,
+    summary: "Wait for the pipeline's latest rollback run to end (exit 1 if it fails)",
+    args: '<pipeline>',
+    options: { timeout },
     async run(ctx) {
       const { id, label } = await resolvePipeline(ctx.api, ctx.args.operand(0)!);
       let locked: number | undefined;
@@ -469,14 +442,9 @@ pl wait ci <pipeline> <pr> --queue [--timeout 2h]
     noun: 'wait',
     verb: 'reconcile',
     operands: 2,
-    options: ['timeout'],
-    summary:
-      'Wait for the binding to apply a config commit; exit 1 if its reconcile fails',
-    detail: `pl wait reconcile <pipeline> <sha> [--timeout 20m]
-
-  Blocks until the binding has applied config commit <sha> (a prefix is enough): prints the
-  version it switched to. Exits 1 when that commit's reconcile fails. <sha> must touch the
-  binding path (or its local dependencies); other commits are never reconciled.`,
+    summary: 'Wait for the binding to apply a config commit (exit 1 if it fails)',
+    args: '<pipeline> <sha>',
+    options: { timeout },
     async run(ctx) {
       const { id, label } = await resolvePipeline(ctx.api, ctx.args.operand(0)!);
       const sha = ctx.args.operand(1)!.toLowerCase();

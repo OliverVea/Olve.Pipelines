@@ -32,29 +32,37 @@ pl login --api-url https://pipelines.example.com           # profile 'default'; 
 pl login --profile beta --api-url https://pipelines-beta.example.com
 ```
 
-`pl login` caches the token and the API URL in a **profile** of `~/.pl` (or `$PIPELINES_CONFIG`):
-`default`, or the one named by `--profile <name>` / `PIPELINES_PROFILE`. The profile also keeps the
-flow its last login forced (`--device` or `--browser`), so logging in again is `pl login --profile beta`
-with the same instance and flow; a new `--api-url`, `--device` or `--browser` replaces them. Every command uses the
-selected profile; `pl profile list` shows them. `--api-url` / `PIPELINES_API_URL` override the URL per
-command (the profile's token is sent only to the server it logged in to), `--token` passes a bearer
-directly. There is no default instance: without a URL from any of them, a command that calls the API
-asks for one. Global flags and options (`--profile`, `--api-url`, `--token`, `--json`, `--verbose`) may come
-before or after the command.
+`pl login` saves the instance's URL in a **profile** of `~/.pl` (or `$PIPELINES_CONFIG`; a file only
+you can read): `default`, or the one named by `--profile <name>` / `PIPELINES_PROFILE`. It finds the
+instance's sign-in through `/api/config/frontend` and signs you in through the browser, with a
+redirect to a local port. Over SSH, or on Linux without a display, it uses the device flow instead: scan the QR code
+it prints, or open the URL on another device. `--device` or `--browser` forces one. Logging in again
+is `pl login --profile beta`, with the same instance; a new `--api-url` replaces it. Every command uses
+the selected profile; `pl profile list` shows them. `--api-url` / `PIPELINES_API_URL` override the URL
+per command (the profile's token is sent only to the server it logged in to), `--token` /
+`PIPELINES_API_TOKEN` pass a bearer directly. There is no default instance: without a URL from any of
+them, a command that calls the API asks for one. Global flags and options (`--profile`, `--api-url`,
+`--token`, `--json`, `--verbose`) may come before or after the command.
 
-An instance whose OIDC authority is the central Dex (`https://auth.ovea.pro/dex`, beta
-`https://auth-beta.ovea.pro/dex`) has no `pl` login of its own: `pl login` records it in the profile and in
-the shared Olve session (`~/.olve`), and says to run `olve login` until that session covers it. Commands
-then use a token `olve`'s session mints for Olve.Pipelines alone; `olve logout` signs out. An instance
-with its bundled Dex keeps its own `pl login`.
+Where the tokens live depends on the instance's sign-in:
+
+- **Its bundled Dex:** `pl login` keeps the access and refresh tokens in the profile and refreshes
+  them as they expire. The profile also keeps the flow its last login forced, so a later
+  `pl login --profile beta` uses it again until `--device` or `--browser` replaces it.
+- **The central Dex** (its OIDC authority is `https://auth.ovea.pro/dex`, beta
+  `https://auth-beta.ovea.pro/dex`): the profile holds no tokens. `pl login` records the instance in
+  the profile and in the shared Olve session (`~/.olve`) and, when that session doesn't cover the
+  instance yet, signs in to that Dex itself, as `olve login` does. Commands then use a token the
+  session mints for Olve.Pipelines alone; `olve logout` signs out.
 
 Exit codes: `0` success, `1` the operation failed, `2` usage error (unknown command or option, missing
 argument), `130` cancelled with Ctrl-C; `pl wait` adds its own (below).
 
 ## Commands
 
-Global flags: `--json`, `--verbose`/`-v`, `--help`/`-h`. `pl help`, `pl <noun> --help` and
-`pl <command> --help` print the details.
+Global flags: `--json`, `--verbose`/`-v`, `--help`/`-h`. `pl help` lists every command,
+`pl <noun> --help` a noun's commands, and `pl <command> --help` its usage line and options, with
+their defaults. This page and the ones it links hold the rest.
 
 **Lists are paged.** Every list command takes `--limit <n>` (a page's size, at most 500; the
 default is the list's own, 100 unless the command says otherwise), `--offset <n>` (skip the
@@ -173,3 +181,44 @@ pl bootstrap / pl teardown                             # cold install / remove o
 `pl dev` calls the SDK's `olve-dev` / `olve-build` through Bun (`$OLVE_BUN`, then `PATH`, then
 `~/.bun/bin/bun`; SDK override `$OLVE_SDK`) and writes to `<dir>/.olve/`. Details:
 [Local Development](local-development.md).
+
+## Waiting
+
+`pl wait` blocks until something happens, then prints the result on stdout; progress goes to stderr.
+It re-checks on the pipeline's live events, and every minute in case the stream stalls, and rides
+out the server restarting or answering a 5xx. It exits 0 on success and 1 on failure, 3 when a step
+waits for a person's input (answer it with `pl input answer`, or decline it), 4 when the run is held
+at a blocked step (a person has to unblock it; wait again afterwards) and 124 when `--timeout`
+(`90s`, `30m`, `2h`) passes. Without `--timeout` it waits as long as it takes.
+
+- **A run** (`pl wait run <pipeline>#<run>`): `Succeeded` exits 0, `Failed` or `Cancelled` 1.
+  `--until started` returns once the run exists, `--until held` once it is held at a blocked step
+  (1 if it finishes first).
+- **A step** (`pl wait run <pipeline>#<run>/<step>`): succeeded, skipped or excluded exits 0; failed
+  or cancelled, or the run ended without running it, 1. `--until started` returns once the step has
+  an attempt. The wait follows the step's latest attempt, also a rerun in a run that has already
+  ended, so `@<attempt>` must name that attempt. A matrix cell is a step
+  (`'my-app#412/build-cli[os=linux,arch=x64]'`, quoted); the matrix step's own name waits for every
+  cell, its status rolled up from theirs.
+- **Superseded runs are followed** to the run that superseded them (named on stderr), and the
+  result is that run's. `--no-follow` stops at the superseded run instead, with exit 1.
+- **A push** (`pl wait push <pipeline> <sha>`) waits until the run the push trigger started for that
+  commit (a prefix is enough) exists, and prints its address: `addr=$(pl wait push my-app 6881313)`.
+  A run started otherwise counts when its input field `sha` is that commit and it is among the newest
+  15 runs. It exits 1 when the binding's reconcile of that commit failed, since no run will start.
+  `--until finished` then waits for that run as `pl wait run` does; when a newer push supersedes it,
+  the wait follows the newer run, which contains the commit.
+- **A config commit** (`pl wait reconcile <pipeline> <sha>`) waits until the binding applied it and
+  prints the version it switched to, or exits 1 when its reconcile fails. The commit must touch the
+  binding path or its local dependencies: no other commit is reconciled.
+- **A pull request's CI** (`pl wait ci <pipeline> <pr>`) waits for the run of its current head and
+  prints its address and status (`my-app#ci12  Succeeded`). Right after a push, the new head's run
+  starts once the head has been still for a minute; until then the wait keeps waiting rather than
+  report the previous head's result. A pull request the instance hasn't seen yet (just opened) is
+  waited for too, and one that never gets CI keeps the wait going until `--timeout`. It exits 1 also
+  when no run of the head can come: the pull request conflicts with the branch (no run until a push
+  lets it merge), or it closed without one. A run of the head that started before the branch moved
+  on still counts. With `--queue` it waits for the pull request's latest merge-queue entry instead:
+  0 once it merged, 1 when it was removed (it prints why, and the failed step when a run failed) or
+  isn't in the queue.
+- **A rollback** (`pl wait rollback <pipeline>`): see [Rolling Back](rollback.md).

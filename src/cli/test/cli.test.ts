@@ -65,7 +65,7 @@ describe('runner', () => {
   test('help: `pl help`, `pl <noun> --help`, `pl <noun> <verb> --help`', async () => {
     expect((await pl(['help'])).stdout).toContain('pipeline list');
     expect((await pl(['pipeline', '--help'])).stdout).toContain(
-      'pl pipeline — commands:',
+      'Usage: pl pipeline <command>',
     );
     expect((await pl(['pipeline', 'switch', '--help'])).stdout).toContain(
       '--cancel-running',

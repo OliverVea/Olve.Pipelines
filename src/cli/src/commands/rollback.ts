@@ -183,40 +183,23 @@ export const rollbackCommands: readonly Command[] = [
   {
     noun: 'rollback',
     operands: 1,
-    options: ['until-stage', 'build'],
-    flags: ['yes', 'dry-run'],
     aliases: { y: 'yes' },
-    summary: "Roll a pipeline back until a stage and block that stage's steps",
-    detail: `pl rollback <pipeline> --until-stage <stage> --build <build> [--yes | --dry-run]
-pl rollback <pipeline> --until-stage <stage>
-pl rollback <pipeline>
-
-  --until-stage --build: plans the rollback on the server and prints it. Each step from <stage>
-  to the last goes back to <build> when <build> is older than the newest build that started
-  deploying there (its last success, or a newer attempt that did not succeed); every other step
-  stays. A step that goes back reruns with the input <build> ran it with, on that build's
-  pipeline version and config, without rebuilding. The plan names each step that can't be
-  rerun (<build> never ran it successfully, its recorded input is missing, or an image is a
-  built tarball) and refuses.
-
-  After you confirm (--yes for agents), it blocks every step of <stage> (the ordinary step
-  block: runs wait there, the rollback run does not) and starts a rollback run. Other runs past
-  the cut are cancelled: their steps there that have not started are cancelled, running ones
-  finish, and the rollback waits for them. Then it reruns the plan's steps, the last stage
-  first. The blocks stay until you lift them, step by step: \`pl step unblock
-  "<pipeline>/<step>"\` (it prints each). A refused plan reruns nothing; you are asked whether
-  to block anyway. If what ran changed since the plan, or another rollback is running, nothing
-  is rerun or blocked: plan again. If a step fails, run the same command again. <stage> is the
-  stage's systemName (or its id). --dry-run prints the plan (with --json, the plan's JSON) and
-  changes nothing.
-
-  Without --build, lists the builds to pick from (every build on the same pipeline version,
-  newest first, one per commit) and changes nothing.
-
-  Without --until-stage, prints the pipeline's newest rollback run (\`pl step blocked <pipeline>\`
-  lists the blocked steps).
-
-  Wait for it with \`pl wait rollback <pipeline>\`.`,
+    summary: 'Roll a pipeline back to an older build, from a stage to the last',
+    args: '<pipeline>',
+    usage: '<pipeline> [--until-stage <stage> [--build <run>] [--yes | --dry-run]]',
+    options: {
+      'until-stage': {
+        value: 'stage',
+        help: 'First stage to roll back, by systemName; its steps are blocked',
+      },
+      build: {
+        value: 'run',
+        help: 'Build to go back to (without it: list the builds)',
+      },
+      yes: { help: "Don't ask before blocking and rolling back" },
+      'dry-run': { help: 'Print the plan and change nothing' },
+    },
+    examples: ['pl rollback my-app --until-stage beta --build 41'],
     async run(ctx) {
       const { id, label } = await resolvePipeline(ctx.api, ctx.args.operand(0)!);
       const stage = ctx.args.option('until-stage');

@@ -7,12 +7,7 @@ export const profileCommands: Command[] = [
     noun: 'profile',
     verb: 'list',
     usesApi: false,
-    summary: 'List the profiles in ~/.pl: instance, login state, which one is selected',
-    detail: `pl profile list
-
-  A profile is one instance and its login. Pick one with --profile <name> or
-  PIPELINES_PROFILE; without either, commands use 'default'. Create or refresh one with
-    pl login --profile beta --api-url https://pipelines-beta.example.com`,
+    summary: 'List the profiles in ~/.pl: instance, login, which one is selected',
     async run(ctx) {
       const profiles = loadProfiles(ctx.configPath);
       const selected = resolveProfileName(ctx.args, ctx.env);

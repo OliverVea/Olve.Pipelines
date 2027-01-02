@@ -19,14 +19,7 @@ import { call, downloadStepFile } from '../api';
 import { CliError, describe } from '../errors';
 import { duration, indented, time, withoutEnvelope } from '../format';
 import { table } from '../output';
-import {
-  PAGING_FLAGS,
-  PAGING_OPTIONS,
-  pageFooter,
-  pagingHelp,
-  readEvery,
-  readPaged,
-} from '../paging';
+import { pagingOptions, pageFooter, readEvery, readPaged } from '../paging';
 import type { Command, CommandContext } from '../registry';
 
 export const isActive = (a: Attempt) =>
@@ -77,12 +70,11 @@ export const stepCommands: Command[] = [
     noun: 'step',
     verb: 'output',
     operands: 1,
-    summary: "Print a step's output (latest successful attempt, or @n)",
-    detail: `pl step output <pipeline>#<run>/<step>[@<attempt>]
-
-  Prints the output JSON on stdout (pipe it to jq). Without @attempt: the latest successful
-  attempt — the one later stages consumed. --json prints the full response (run, step,
-  attempt, status, output, outputKey).`,
+    summary: "Print a step's output JSON (latest successful attempt, or @n)",
+    args: '<pipeline>#<run>/<step>[@<attempt>]',
+    options: {
+      json: { help: 'Print the whole response: run, step, attempt, status, output' },
+    },
     async run(ctx) {
       const addr = await resolveStep(ctx.api, ctx.args.operand(0)!);
       const output = await call(
@@ -108,11 +100,8 @@ export const stepCommands: Command[] = [
     noun: 'step',
     verb: 'files',
     operands: 1,
-    summary: "List a step's stored output files",
-    detail: `pl step files <pipeline>#<run>/<step>[@<attempt>]
-
-  Lists the files the attempt stored (a directory ref \`dir/\` is stored as dir.tar).
-  Download one with \`pl step file <address> <path>\`.`,
+    summary: "List a step attempt's stored files",
+    args: '<pipeline>#<run>/<step>[@<attempt>]',
     async run(ctx) {
       const addr = await resolveStep(ctx.api, ctx.args.operand(0)!);
       const files = await call(
@@ -145,14 +134,12 @@ export const stepCommands: Command[] = [
     noun: 'step',
     verb: 'file',
     operands: 1,
-    options: ['output'],
     aliases: { o: 'output' },
-    summary: "Download one of a step's files (to stdout, or -o <file>)",
-    detail: `pl step file <pipeline>#<run>/<step>[@<attempt>] <path> [-o <file>]
-pl step file <pipeline>#<run>/<step>[@<attempt>]/<path> [-o <file>]
-
-  Writes the file to stdout, or to <file> with -o/--output. A directory ref \`dir/\`
-  downloads as a tar.`,
+    summary: "Download one of a step attempt's files (a directory comes as a tar)",
+    args: '<pipeline>#<run>/<step>[@<attempt>] <path>',
+    options: {
+      output: { value: 'file', help: 'Write it to this file', default: 'stdout' },
+    },
     async run(ctx) {
       const addr = await resolveStep(ctx.api, ctx.args.operand(0)!, true);
       const path = ctx.args.operand(1) ?? addr.address.path;
@@ -199,14 +186,13 @@ pl step file <pipeline>#<run>/<step>[@<attempt>]/<path> [-o <file>]
     noun: 'step',
     verb: 'logs',
     operands: 1,
-    options: ['interval'],
-    flags: ['follow'],
     aliases: { f: 'follow' },
-    summary: "Print a step attempt's logs (latest attempt, or @n; --follow polls)",
-    detail: `pl step logs <pipeline>#<run>/<step>[@<attempt>] [--follow] [--interval <seconds>]
-
-  Without @attempt: the latest attempt, whatever its status. A running attempt shows the
-  pod's current logs. --follow/-f polls until the attempt finishes (default every 2s).`,
+    summary: "Print a step attempt's logs (the latest attempt, or @n)",
+    args: '<pipeline>#<run>/<step>[@<attempt>]',
+    options: {
+      follow: { help: 'Keep printing until the attempt finishes' },
+      interval: { value: 'seconds', help: 'How often --follow polls', default: '2' },
+    },
     async run(ctx) {
       const addr = await resolveStep(ctx.api, ctx.args.operand(0)!);
       const path = {
@@ -282,15 +268,9 @@ pl step file <pipeline>#<run>/<step>[@<attempt>]/<path> [-o <file>]
     noun: 'step',
     verb: 'attempts',
     operands: 1,
-    options: [...PAGING_OPTIONS],
-    flags: [...PAGING_FLAGS],
-    summary: "A step's attempts in one run, with the image each ran in",
-    detail: `pl step attempts <pipeline>#<run>/<step> [--limit <n>] [--offset <n>] [--all]
-
-  Oldest first. IMAGE is the image the attempt's Job ran: as the step names it, or for a step
-  whose image comes from an input, \`repository:tag@sha256:…\`; \`-\` before its Job exists.
-
-${pagingHelp('Attempts', 100)}`,
+    summary: "List a step's attempts in one run, with the image each ran in",
+    args: '<pipeline>#<run>/<step>',
+    options: pagingOptions('Attempts', 100),
     async run(ctx) {
       const addr = await resolveStep(ctx.api, ctx.args.operand(0)!);
       const path = {
@@ -328,13 +308,8 @@ ${pagingHelp('Attempts', 100)}`,
     noun: 'step',
     verb: 'rerun',
     operands: 1,
-    summary: 'Rerun one step as a new attempt (a failed or cancelled run continues)',
-    detail: `pl step rerun <pipeline>#<run>/<step>
-
-  Adds an attempt in the same run (same pinned version, current pool input). In a failed or
-  cancelled run the run continues downstream of the step; in a succeeded run only the step
-  reruns. A matrix cell reruns on its own ('olve-pipelines#412/build-cli[os=linux,arch=x64]', quoted for the shell); the
-  matrix step's own name reruns every cell.`,
+    summary: 'Rerun one step as a new attempt; a failed or cancelled run continues',
+    args: '<pipeline>#<run>/<step>',
     async run(ctx) {
       const addr = await resolveStep(ctx.api, ctx.args.operand(0)!);
       if (addr.address.attempt !== undefined)
@@ -371,12 +346,7 @@ ${pagingHelp('Attempts', 100)}`,
     verb: 'cancel',
     operands: 1,
     summary: "Cancel a step's scheduled or in-progress attempt",
-    detail: `pl step cancel <pipeline>#<run>/<step>
-
-  Cancels the step's scheduled or in-progress attempt (its K8s Job is deleted). Like any
-  cancelled attempt, the other steps of its stage keep running and the run ends Cancelled
-  once the stage settles. \`pl step rerun <address>\` re-opens the run. A cell
-  address cancels that cell; the matrix step's own name cancels every cell in flight.`,
+    args: '<pipeline>#<run>/<step>',
     async run(ctx) {
       const addr = await resolveStep(ctx.api, ctx.args.operand(0)!);
       if (addr.address.attempt !== undefined)
@@ -400,15 +370,9 @@ ${pagingHelp('Attempts', 100)}`,
     noun: 'step',
     verb: 'history',
     operands: 1,
-    options: [...PAGING_OPTIONS],
-    flags: [...PAGING_FLAGS],
-    summary: "A step's history across runs, with definition-change markers",
-    detail: `pl step history <pipeline>/<step> [--limit <n>] [--offset <n>] [--all]
-
-  Newest first (by run, then attempt). A \`*\` marks the first row after the step's definition
-  changed (its step version differs from the row below).
-
-${pagingHelp('Attempts', 50)}`,
+    summary: "List a step's attempts across runs, newest first",
+    args: '<pipeline>/<step>',
+    options: pagingOptions('Attempts', 50),
     async run(ctx) {
       const ref = parseStepRef(ctx.args.operand(0)!);
       const { id } = await resolvePipeline(ctx.api, ref.pipeline);
@@ -460,14 +424,8 @@ ${pagingHelp('Attempts', 50)}`,
     verb: 'blocked',
     operands: 1,
     summary: "List a pipeline's blocked steps",
-    options: [...PAGING_OPTIONS],
-    flags: [...PAGING_FLAGS],
-    detail: `pl step blocked <pipeline> [--limit <n>] [--offset <n>] [--all]
-
-  Blocks are keyed on step name and survive version switches. A blocked step gets no
-  attempt: a run reaching it is held there until the step is unblocked. Ordered by name.
-
-${pagingHelp('Steps', 100)}`,
+    args: '<pipeline>',
+    options: pagingOptions('Steps', 100),
     async run(ctx) {
       const { id } = await resolvePipeline(ctx.api, ctx.args.operand(0)!);
       const { slice } = await readPaged(ctx.args, (page) =>
@@ -487,22 +445,16 @@ ${pagingHelp('Steps', 100)}`,
     noun: 'step',
     verb: 'block',
     operands: 1,
-    summary:
-      'Block a step: runs reaching it are held there (while working on the pipeline)',
-    detail: `pl step block <pipeline>/<step>
-
-  Holds every run that reaches the step, however it started, until unblocked. Use it
-  sparingly (while working on the pipeline or its target), not as an approval step.
-  Prints the pipeline's blocked steps afterwards.`,
+    summary: 'Block a step: runs that reach it are held there until it is unblocked',
+    args: '<pipeline>/<step>',
     run: (ctx) => toggleBlock(ctx, true),
   },
   {
     noun: 'step',
     verb: 'unblock',
     operands: 1,
-    summary: 'Unblock a step: held runs resume',
-    detail:
-      "pl step unblock <pipeline>/<step>   Prints the pipeline's blocked steps afterwards.",
+    summary: 'Unblock a step: the runs it held resume',
+    args: '<pipeline>/<step>',
     run: (ctx) => toggleBlock(ctx, false),
   },
 ];

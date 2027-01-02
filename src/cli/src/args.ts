@@ -1,8 +1,32 @@
 import { UsageError } from './errors';
+import { type Option, optionNames } from './registry';
 
-/** Options every command accepts. `--help` is answered by the runner before a command runs. */
-export const globalFlags = new Set(['json', 'verbose', 'help']);
-export const globalOptions = new Set(['api-url', 'token', 'profile']);
+/** The flags and options every command accepts, as `pl --help` lists them. `--help` is answered by the runner before a command runs. */
+export const globals: Readonly<Record<string, Option>> = {
+  profile: {
+    value: 'name',
+    help: 'Profile of ~/.pl to use',
+    env: 'PIPELINES_PROFILE',
+    default: 'default',
+  },
+  'api-url': {
+    value: 'url',
+    help: 'Instance to call',
+    env: 'PIPELINES_API_URL',
+    default: "the profile's",
+  },
+  token: {
+    value: 'token',
+    help: 'Bearer token to send',
+    env: 'PIPELINES_API_TOKEN',
+    default: "the profile's login",
+  },
+  json: { help: 'Machine-readable JSON on stdout' },
+  verbose: { help: 'Diagnostic logging on stderr' },
+  help: { help: "Show help (pl <command> --help: the command's options)" },
+};
+export const globalFlags = new Set(optionNames(globals, true));
+export const globalOptions = new Set(optionNames(globals, false));
 export const globalAliases: Record<string, string> = { h: 'help', v: 'verbose' };
 
 export type CommandOptions = {

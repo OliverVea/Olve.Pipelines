@@ -46,11 +46,9 @@ import { Output, table } from '../output';
 import {
   ALL_PAGE,
   MAX_INT,
-  PAGING_FLAGS,
-  PAGING_OPTIONS,
+  pagingOptions,
   intOption,
   pageFooter,
-  pagingHelp,
   readPaged,
   type Page,
 } from '../paging';
@@ -312,21 +310,14 @@ export const ciCommands: Command[] = [
     noun: 'ci',
     verb: 'ls',
     operands: 1,
-    flags: ['closed', ...PAGING_FLAGS],
-    options: ['page', 'page-size', ...PAGING_OPTIONS],
     summary: "List a pipeline's pull requests with their latest CI run",
-    detail: `pl ci ls <pipeline> [--closed] [--limit <n>] [--offset <n>] [--all]
-
-  Open pull requests into the binding's branch, newest first by number (--closed: closed and
-  merged ones). Per PR: the latest CI run's status, its steps passed out of all, the run (address
-  it as <pipeline>#ci<run>), the PR's head commit, when the run started and how long it took.
-  NOTE says draft, conflict (no run until a push lets it merge), stale (tested on a main
-  that has moved since) and the failed steps.
-
-${pagingHelp('Pull requests', 20)}
-
-  --page <n> and --page-size <n> (default 0 and 20) are the older form of --offset and
-  --limit: --offset is page × page-size.`,
+    args: '<pipeline>',
+    options: {
+      closed: { help: 'Closed and merged pull requests (default: open ones)' },
+      ...pagingOptions('Pull requests', 20),
+      page: { value: 'n', help: 'Older form of --offset: skips page * page-size' },
+      'page-size': { value: 'n', help: 'Older form of --limit', default: '20' },
+    },
     async run(ctx) {
       const { id } = await resolvePipeline(ctx.api, ctx.args.operand(0)!);
       const closed = ctx.args.flag('closed');
@@ -376,11 +367,8 @@ ${pagingHelp('Pull requests', 20)}
     noun: 'ci',
     verb: 'show',
     operands: 2,
-    summary: 'Show a pull request and its CI runs (newest first)',
-    detail: `pl ci show <pipeline> <pr>
-
-  <pr> is the pull request's number (12 or #12). Shows its head, state, whether it conflicts
-  or its result is stale, its place in the merge queue, and every CI run that tested it.`,
+    summary: 'Show a pull request and the CI runs that tested it, newest first',
+    args: '<pipeline> <pr>',
     async run(ctx) {
       const number = parsePull(ctx.args.operand(1)!);
       const { id, label } = await resolvePipeline(ctx.api, ctx.args.operand(0)!);
@@ -409,11 +397,7 @@ ${pagingHelp('Pull requests', 20)}
     verb: 'get',
     operands: 1,
     summary: 'Show a CI run: what it tested, each stage and step, reused steps',
-    detail: `pl ci get <pipeline>#ci<run>
-
-  CI runs are numbered per pipeline in a sequence of their own, so they are addressed
-  <pipeline>#ci<run> (<pipeline>#<run> is a deploy run). A step reused from an earlier run
-  on the same tree names the attempt it reuses.`,
+    args: '<pipeline>#ci<run>',
     async run(ctx) {
       const { id, label, address } = await resolveRun(
         ctx.api,
@@ -430,9 +414,8 @@ ${pagingHelp('Pull requests', 20)}
     noun: 'ci',
     verb: 'cancel',
     operands: 1,
-    summary: 'Cancel a CI run (also its scheduled and in-progress attempts)',
-    detail:
-      "pl ci cancel <pipeline>#ci<run>   Cancels the CI run; in-progress attempts' Jobs are deleted.",
+    summary: 'Cancel a CI run and its scheduled and in-progress attempts',
+    args: '<pipeline>#ci<run>',
     async run(ctx) {
       const { id, label, address } = await resolveRun(
         ctx.api,
@@ -451,11 +434,8 @@ ${pagingHelp('Pull requests', 20)}
     noun: 'ci',
     verb: 'rerun',
     operands: 2,
-    summary: "Run a pull request's CI again (prints the new run's address)",
-    detail: `pl ci rerun <pipeline> <pr>
-
-  A new CI run of the pull request's head; steps that already succeeded on the same tree are
-  reused, so only the rest run. It supersedes the PR's running run.`,
+    summary: "Rerun a pull request's CI, reusing steps that passed on the same tree",
+    args: '<pipeline> <pr>',
     async run(ctx) {
       const number = parsePull(ctx.args.operand(1)!);
       const { id, label } = await resolvePipeline(ctx.api, ctx.args.operand(0)!);
@@ -473,11 +453,7 @@ ${pagingHelp('Pull requests', 20)}
     verb: 'merge',
     operands: 2,
     summary: 'Add a pull request to the merge queue',
-    detail: `pl ci merge <pipeline> <pr>
-
-  The queue tests the pull request rebased onto the current main (in a batch with the ones
-  ahead of it) and merges it when that succeeds. Refused for a draft, a pull request that
-  conflicts with main and one from a fork. Wait for it with \`pl wait ci <pipeline> <pr> --queue\`.`,
+    args: '<pipeline> <pr>',
     async run(ctx) {
       const number = parsePull(ctx.args.operand(1)!);
       const { id, label } = await resolvePipeline(ctx.api, ctx.args.operand(0)!);
@@ -498,9 +474,7 @@ ${pagingHelp('Pull requests', 20)}
     verb: 'dequeue',
     operands: 2,
     summary: 'Take a pull request out of the merge queue',
-    detail: `pl ci dequeue <pipeline> <pr>
-
-  A queue run testing it is cancelled and the rest of its batch queued again.`,
+    args: '<pipeline> <pr>',
     async run(ctx) {
       const number = parsePull(ctx.args.operand(1)!);
       const { id, label } = await resolvePipeline(ctx.api, ctx.args.operand(0)!);
@@ -517,11 +491,7 @@ ${pagingHelp('Pull requests', 20)}
     verb: 'queue',
     operands: 1,
     summary: 'Show the merge queue, then what merged or left it in the last day',
-    detail: `pl ci queue <pipeline>
-
-  The entries still to merge, in order: queued (with their place) or testing, the queue runs
-  that tested each, and how it entered (api with who asked, auto-merge, or the olve-queue label). Then the entries
-  merged or removed in the last day, newest first, with why a removed one left.`,
+    args: '<pipeline>',
     async run(ctx) {
       const { id } = await resolvePipeline(ctx.api, ctx.args.operand(0)!);
       const queue = await call(ciQueueGet({ client: ctx.api, path: { pipelineId: id } }));
@@ -539,25 +509,11 @@ ${pagingHelp('Pull requests', 20)}
     noun: 'ci',
     verb: 'reliability',
     operands: 1,
-    options: ['runs'],
-    summary: 'Which CI steps are flaky, and which catch real problems',
-    detail: `pl ci reliability <pipeline> [--runs <n>]
-
-  Over the latest CI runs (default 200, at most 1000). Each failure is judged by the same
-  step (or matrix cell) on the same tree with the same code. Steps are ranked by how flaky
-  they are, never by how often they fail: a step that fails because it catches real problems
-  is doing its job.
-
-  OWN, INFRA, TIMEOUT  Attempts that failed: the step reported it, the platform around it
-                       (pod, image pull, launch, storage), or it ran out of time
-  FLAKY                Failed, and passed on the same tree and code: a false positive
-  REPRODUCED           Failed again on the same tree and code, and never passed
-  CAUGHT               Not run again on that tree, but a later head of the same pull
-                       request passed: the code changed and the step went green
-  UNVERIFIED           None of the above
-
-  A flaky failure shows only when the same tree runs the step again (a rerun, a push back
-  to an earlier tree, a queue run), so FLAKY is a lower bound. Reused steps aren't counted.`,
+    summary: 'Show which CI steps are flaky and which catch real problems',
+    args: '<pipeline>',
+    options: {
+      runs: { value: 'n', help: 'Latest CI runs to judge, at most 1000', default: '200' },
+    },
     async run(ctx) {
       const runs = ctx.args.option('runs');
       if (runs !== undefined && !/^\d+$/.test(runs))
@@ -577,14 +533,10 @@ ${pagingHelp('Pull requests', 20)}
     noun: 'ci',
     verb: 'logs',
     operands: 1,
-    flags: ['follow'],
     aliases: { f: 'follow' },
-    summary: "Print a CI step's logs (latest attempt, or @n; --follow streams)",
-    detail: `pl ci logs <pipeline>#ci<run>/<step>[@<attempt>] [--follow]
-
-  Without @attempt: the latest attempt, whatever its status. A running attempt shows the
-  pod's current logs. --follow/-f streams the log until the attempt finishes. A reused
-  step's log is that of the attempt it reuses.`,
+    summary: "Print a CI step attempt's logs (the latest attempt, or @n)",
+    args: '<pipeline>#ci<run>/<step>[@<attempt>]',
+    options: { follow: { help: 'Stream the log until the attempt finishes' } },
     async run(ctx) {
       const addr = await resolveStep(ctx.api, ctx.args.operand(0)!, false, 'ci');
       if (ctx.args.flag('follow')) return followLog(ctx, addr);
@@ -607,11 +559,11 @@ ${pagingHelp('Pull requests', 20)}
     noun: 'ci',
     verb: 'output',
     operands: 1,
-    summary: "Print a CI step's output (latest successful attempt, or @n)",
-    detail: `pl ci output <pipeline>#ci<run>/<step>[@<attempt>]
-
-  Prints the output JSON on stdout. Without @attempt: the latest successful attempt. --json
-  prints the full response (run, step, attempt, status, output, outputKey).`,
+    summary: "Print a CI step's output JSON (latest successful attempt, or @n)",
+    args: '<pipeline>#ci<run>/<step>[@<attempt>]',
+    options: {
+      json: { help: 'Print the whole response: run, step, attempt, status, output' },
+    },
     async run(ctx) {
       const addr = await resolveStep(ctx.api, ctx.args.operand(0)!, false, 'ci');
       const output = await call(
@@ -637,10 +589,8 @@ ${pagingHelp('Pull requests', 20)}
     noun: 'ci',
     verb: 'files',
     operands: 1,
-    summary: "List a CI step's stored output files",
-    detail: `pl ci files <pipeline>#ci<run>/<step>[@<attempt>]
-
-  Lists the files the attempt stored. Download one with \`pl ci file <address> <path>\`.`,
+    summary: "List a CI step attempt's stored files",
+    args: '<pipeline>#ci<run>/<step>[@<attempt>]',
     async run(ctx) {
       const addr = await resolveStep(ctx.api, ctx.args.operand(0)!, false, 'ci');
       const files = await call(
@@ -673,14 +623,12 @@ ${pagingHelp('Pull requests', 20)}
     noun: 'ci',
     verb: 'file',
     operands: 1,
-    options: ['output'],
     aliases: { o: 'output' },
-    summary: "Download one of a CI step's files (to stdout, or -o <file>)",
-    detail: `pl ci file <pipeline>#ci<run>/<step>[@<attempt>] <path> [-o <file>]
-pl ci file <pipeline>#ci<run>/<step>[@<attempt>]/<path> [-o <file>]
-
-  Writes the file to stdout, or to <file> with -o/--output. A directory ref \`dir/\`
-  downloads as a tar.`,
+    summary: "Download one of a CI step attempt's files (a directory comes as a tar)",
+    args: '<pipeline>#ci<run>/<step>[@<attempt>] <path>',
+    options: {
+      output: { value: 'file', help: 'Write it to this file', default: 'stdout' },
+    },
     async run(ctx) {
       const addr = await resolveStep(ctx.api, ctx.args.operand(0)!, true, 'ci');
       const path = ctx.args.operand(1) ?? addr.address.path;

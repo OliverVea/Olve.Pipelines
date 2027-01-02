@@ -3,13 +3,7 @@ import { resolvePipeline } from '../address';
 import { call } from '../api';
 import { CliError } from '../errors';
 import { table } from '../output';
-import {
-  PAGING_FLAGS,
-  PAGING_OPTIONS,
-  pageFooter,
-  pagingHelp,
-  readPaged,
-} from '../paging';
+import { pagingOptions, pageFooter, readPaged } from '../paging';
 import type { Command, CommandContext } from '../registry';
 
 export const trailingNewlineWarning = (value: string): string | undefined =>
@@ -78,17 +72,10 @@ export const secretCommands: Command[] = [
   {
     noun: 'secret',
     verb: 'list',
-    flags: [...PAGING_FLAGS],
-    options: [...PAGING_OPTIONS],
     operands: 1,
-    summary:
-      "List a pipeline's secrets: who declares each, whether it is set and when it expires",
-    detail: `pl secret list <pipeline> [--limit <n>] [--offset <n>] [--all]
-
-  Every secret the active version declares (by step, onFailure handler or poll trigger) or
-  the binding uses, plus any set but unused, ordered by name. Values are never returned.
-
-${pagingHelp('Secrets', 100)}`,
+    summary: "List a pipeline's secrets: who uses each, whether it is set, its expiry",
+    args: '<pipeline>',
+    options: pagingOptions('Secrets', 100),
     async run(ctx) {
       const { id } = await resolvePipeline(ctx.api, ctx.args.operand(0)!);
       const { slice } = await readPaged(ctx.args, (page) =>
@@ -130,29 +117,21 @@ ${pagingHelp('Secrets', 100)}`,
     noun: 'secret',
     verb: 'set',
     operands: 2,
-    options: ['from-env', 'from-file', 'expires'],
-    flags: ['trim'],
-    summary: 'Set a secret value (from stdin by default)',
-    detail: `pl secret set <pipeline> <name> [options]
-
-  Reads the value from stdin by default, so it stays out of shell history and
-  the process list. The value is sent verbatim, so multi-line secrets such as
-  PEM keys round-trip intact; a one-line value piped with a trailing newline
-  (\`echo $TOKEN | …\`) gets a warning.
-
-  --from-env <VAR>    Read the value from environment variable VAR
-  --from-file <path>  Read the value from a file (verbatim)
-  --trim              Drop trailing newlines from the value
-  --expires <when>    When the value expires: a date (2027-01-25), a timestamp or
-                      days from now (90d). The pipeline reports it from 14 days
-                      before; nothing is deleted. Setting a value again without
-                      --expires clears it.
-
-  Examples:
-    echo -n "$TOKEN" | pl secret set <pipeline> REGISTRY_TOKEN
-    pl secret set <pipeline> REGISTRY_TOKEN --from-env TOKEN
-    pl secret set <pipeline> DEPLOY_KEY --from-file ./id_ed25519
-    pl secret set <pipeline> NPM_TOKEN --from-env NPM_TOKEN --expires 90d`,
+    summary: 'Set a secret value, read from stdin unless --from-env or --from-file',
+    args: '<pipeline> <name>',
+    usage:
+      '<pipeline> <name> [--from-env <var> | --from-file <path>] [--trim] [--expires <when>]',
+    options: {
+      'from-env': { value: 'var', help: 'Read the value from this environment variable' },
+      'from-file': { value: 'path', help: 'Read the value from this file, verbatim' },
+      trim: { help: 'Drop trailing newlines from the value' },
+      expires: {
+        value: 'when',
+        help: 'When it expires: 2027-01-25, a timestamp or 90d',
+        default: 'never',
+      },
+    },
+    examples: ['pl secret set my-app NPM_TOKEN --from-env NPM_TOKEN --expires 90d'],
     async run(ctx) {
       const { id, label } = await resolvePipeline(ctx.api, ctx.args.operand(0)!);
       const name = ctx.args.operand(1)!;
@@ -182,12 +161,11 @@ ${pagingHelp('Secrets', 100)}`,
     noun: 'secret',
     verb: 'delete',
     operands: 2,
-    flags: ['force'],
-    summary: 'Delete a secret by name',
-    detail: `pl secret delete <pipeline> <name> [--force]
-
-  A secret the current config references (a secretRef) is only deleted with --force; new
-  runs then wait until it is set again.`,
+    summary: 'Delete a secret',
+    args: '<pipeline> <name>',
+    options: {
+      force: { help: 'Delete it even though the current config references it' },
+    },
     async run(ctx) {
       const { id, label } = await resolvePipeline(ctx.api, ctx.args.operand(0)!);
       const name = ctx.args.operand(1)!;
@@ -205,24 +183,16 @@ ${pagingHelp('Secrets', 100)}`,
     noun: 'secret',
     verb: 'copy',
     operands: 2,
-    options: ['name'],
-    flags: ['overwrite'],
-    summary: 'Copy a secret (or all) from another pipeline, server-side',
-    detail: `pl secret copy <source-pipeline>[/<name>] <target-pipeline> [options]
-
-  Copies a secret value from one pipeline to another on the same instance. The copy is
-  done by the service; the value is never returned or printed. Without /<name> every
-  secret of the source is copied. Pipelines by id or name.
-
-  Caveat: anyone who can write the target pipeline can read the copied value from its steps.
-
-  --name <target-name>   Store the copy under a different name (single secret only)
-  --overwrite            Replace secrets the target already has (default: refuse)
-
-  Examples:
-    pl secret copy "Olve.Pipelines v2"/GITHUB_TOKEN my-app
-    pl secret copy shared-creds my-app --overwrite
-    pl secret copy my-app/GITHUB_TOKEN my-app --name GH_READ_TOKEN`,
+    summary: 'Copy a secret, or all of them, from another pipeline on the server',
+    args: '<source-pipeline>[/<name>] <target-pipeline>',
+    options: {
+      name: {
+        value: 'target-name',
+        help: 'Store the copy under this name (one secret only)',
+      },
+      overwrite: { help: 'Replace secrets the target already has (default: refuse)' },
+    },
+    examples: ['pl secret copy "Olve.Pipelines v2"/GITHUB_TOKEN my-app'],
     async run(ctx) {
       const source = splitSource(ctx.args.operand(0)!);
       const targetName = ctx.args.option('name');

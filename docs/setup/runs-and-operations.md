@@ -89,6 +89,9 @@ shows the latest attempt whatever its status; output and files use the latest su
   input model (`sha=0123` stays a string); the model's defaults fill the rest. Invalid input is
   rejected with every problem listed and nothing starts. The response says whether the run
   `started` or was `queued` behind a version switch.
+- **Inspect.** A step with no attempt shows `held` (it is blocked and holds the run there),
+  `pending` (not reached yet), `not-run` (the run finished without it) or `excluded` (its `when`
+  doesn't match the run's input).
 - **Cancel** cancels the run and its scheduled *and in-progress* attempts (their Jobs are deleted). On a run that already finished but still has active attempts (e.g. a superseded
   run's deploy), only those attempts are cancelled.
 - **Rerun run** creates a new run with the same input on the version a run started now would use,
@@ -119,6 +122,13 @@ shows the latest attempt whatever its status; output and files use the latest su
   makes the older waiting attempt obsolete; cancel works as on any attempt. There is no time limit.
   Inputs answered by a callback or a poll need no one: the run view says what a waiting step waits
   for, the UI offers a form only for inputs a person may answer, and `pl wait` exits 3 only then.
+- **Logs.** `pl step logs` of a running attempt shows the pod's logs so far; `--follow` keeps
+  printing until the attempt finishes (every 2 s, `--interval`).
+- **Attempts and history.** `pl step attempts <pipeline>#<run>/<step>` lists the step's attempts in
+  the run, oldest first; IMAGE is the image the attempt's Job ran: as the step names it, or for a step
+  whose image comes from an input, `repository:tag@sha256:…` (`-` before its Job exists).
+  `pl step history <pipeline>/<step>` lists its attempts across runs, newest first, and marks with `*`
+  the first row after the step's definition changed (its step version differs from the row below).
 - **Continue and rerun need the run's version to be active.** After a switch, re-trigger instead.
 - **Continue and step rerun keep the run's config snapshot.** To use newer config, start a new run.
 
@@ -195,8 +205,10 @@ Health (`pl pipeline list`):
 | `Running (Unhealthy)` | a run is running; the latest settled run failed |
 | `Unhealthy` | nothing running; the latest settled run failed |
 | `Idle` | no settled run and nothing running |
+| `Disabled` | [disabled](#disabling-a-pipeline): no new runs start; wins over the others |
 
-Cancelled and superseded runs are ignored; skipped steps never count as unhealthy.
+Cancelled and superseded runs are ignored; skipped steps never count as unhealthy. `pl pipeline
+health <pipeline>` also names the secrets that expire within 14 days or have expired.
 
 What's running across all pipelines: `pl attempts` (`GET /api/attempts?status=active`, paged: see
 [Lists and paging](#lists-and-paging)) lists every
@@ -344,7 +356,8 @@ id: 1761131820000-42
 Every connection starts with `hello`; a reconnect whose `Last-Event-ID` is stale, or from before a
 restart, gets `resync` (refetch everything, nothing is replayed). `ping` arrives every 15 s while
 idle. Open the stream before loading the page's data, so nothing falls between the two.
-`pl watch [<pipeline>]` prints the events, and `pl wait` uses them.
+`pl watch [<pipeline>]` prints the events, one `<time> <event> <fields>` line each (`--json`: one
+`{"event", "data"}` object per line), and `pl wait` uses them.
 
 A running attempt's log streams from `GET …/runs/<n>/steps/<step>/logs/stream[?attempt=]`: `log`
 events carry new text (`reset: true` means replace what you have, e.g. when the step container

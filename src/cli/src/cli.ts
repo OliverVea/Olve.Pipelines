@@ -27,7 +27,7 @@ import {
   resolveToken,
   type Env,
 } from './profiles';
-import { type Command, type CommandContext, commandKey } from './registry';
+import { type Command, type CommandContext, commandKey, optionNames } from './registry';
 
 /** The version stamp the deploy compiled in (`--define process.env.PL_VERSION`). */
 export const VERSION: string = process.env.PL_VERSION || 'dev';
@@ -132,8 +132,8 @@ export async function run(
 
   const key = commandKey(command);
   const spec = {
-    flags: new Set([...globalFlags, ...(command.flags ?? [])]),
-    options: new Set([...globalOptions, ...(command.options ?? [])]),
+    flags: new Set([...globalFlags, ...optionNames(command.options, true)]),
+    options: new Set([...globalOptions, ...optionNames(command.options, false)]),
     aliases: { ...globalAliases, ...(command.aliases ?? {}) },
   };
   const unknown = unknownOptions(args, key, spec);

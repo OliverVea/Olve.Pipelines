@@ -63,7 +63,8 @@ pl bootstrap -n <namespace>                              # --version <release> i
 ```
 
 It installs into the cluster of the current `kubectl` context (`KUBECONFIG` picks another), and
-prints that context first. The server's Service is `olve-pipelines` (the release name), with no
+prints that context first. Both commands refuse the namespace `apps`, where the production instance
+runs, unless `--allow-prod`. The server's Service is `olve-pipelines` (the release name), with no
 Ingress, so reach it with a port-forward. With auth off there is no login (`pl login` refuses): point
 `pl` at the URL with `--api-url` or `PIPELINES_API_URL`:
 

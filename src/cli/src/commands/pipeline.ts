@@ -86,15 +86,17 @@ export function describeDisabled(d: PipelineDisabled): string {
   return `${d.reason} (by ${d.by} ${time(d.at)}, ${until})`;
 }
 
-/** `3 (newest: push abc1234)`; null when nothing was skipped. */
+/** `3 (newest: push abc1234 at 2026-10-28 11:30:00)`, with the trigger's name when it isn't the kind; null when nothing was skipped. */
 export function describeSkipped(d: PipelineDisabled): string | null {
   if (!d.skippedCount) return null;
   const newest = d.skipped[0];
   if (!newest) return `${d.skippedCount}`;
+  const name =
+    newest.trigger && newest.trigger !== newest.kind ? ` '${newest.trigger}'` : '';
   const detail = newest.detail
     ? ` ${newest.kind === 'push' ? short(newest.detail) : newest.detail}`
     : '';
-  return `${d.skippedCount} (newest: ${newest.kind}${detail})`;
+  return `${d.skippedCount} (newest: ${newest.kind}${name}${detail} at ${time(newest.at)})`;
 }
 
 const lastRun = (h: PipelineHealth) =>

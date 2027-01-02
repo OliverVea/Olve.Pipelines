@@ -22,6 +22,14 @@ const bound: PipelineBinding = {
   branch: 'main',
   path: '.pipelines',
   credentialsSecret: 'GITHUB_TOKEN',
+  createdAt: '2026-10-01T00:00:00Z',
+  polls: false,
+};
+
+const fresh: PipelineBinding = { ...bound, credentialsSecret: null, polls: true };
+
+const boundState: PipelineBindingStatus = {
+  branch: 'main',
   lastPushSha: SHA,
   lastReconciledSha: OTHER,
   head: {
@@ -29,36 +37,39 @@ const bound: PipelineBinding = {
     message: 'Fix the thing\n\nAt length.',
     committedAt: '2026-10-28T11:00:00Z',
   },
-  status: {
-    result: 'Error',
-    lastSyncTime: '2026-10-28T11:59:30.123Z',
-    problems: ['[E1] stages[0]: broken'],
-    warnings: ['[W] stages: unused output'],
-    sha: OTHER,
-    inProgress: true,
-    versionNumber: 7,
-  },
-  createdAt: '2026-10-01T00:00:00Z',
-  polls: false,
+  result: 'Error',
+  lastSyncTime: '2026-10-28T11:59:30.123Z',
+  problems: ['[E1] stages[0]: broken'],
+  warnings: ['[W] stages: unused output'],
+  reconcileSha: OTHER,
+  reconcileInProgress: true,
+  reconciledVersion: 7,
+  activation: null,
+  pending: null,
 };
 
-const fresh: PipelineBinding = {
-  ...bound,
-  credentialsSecret: null,
+const freshState: PipelineBindingStatus = {
+  ...boundState,
   lastPushSha: null,
   lastReconciledSha: null,
   head: null,
-  status: {
-    result: 'NeverRun',
-    lastSyncTime: null,
-    problems: [],
-    warnings: [],
-    sha: null,
-    inProgress: false,
-    versionNumber: null,
-  },
-  polls: true,
+  result: 'NeverRun',
+  lastSyncTime: null,
+  problems: [],
+  warnings: [],
+  reconcileSha: null,
+  reconcileInProgress: false,
+  reconciledVersion: null,
 };
+
+const bindingApi = (binding: PipelineBinding, state: PipelineBindingStatus) =>
+  fakeFetch((req) =>
+    onPath(req, '/api/pipelines')
+      ? { body: slice([alpha]) }
+      : req.path.endsWith('/binding/status')
+        ? { body: state }
+        : { body: binding },
+  );
 
 const api = (body: unknown) =>
   fakeFetch((req) =>
@@ -70,6 +81,7 @@ describe('binding get', () => {
     [
       'every field',
       bound,
+      boundState,
       [
         `Binding:     ${BINDING_ID}`,
         `Pipeline:    ${ID}`,
@@ -89,6 +101,7 @@ describe('binding get', () => {
     [
       'a binding that never reconciled',
       fresh,
+      freshState,
       [
         `Binding:     ${BINDING_ID}`,
         `Pipeline:    ${ID}`,
@@ -101,23 +114,34 @@ describe('binding get', () => {
         '  version:   (none)',
       ],
     ],
-  ])('prints %s', async (_, binding, lines) => {
-    const { fetch, requests } = api(binding);
+  ])('prints %s', async (_, binding, state, lines) => {
+    const { fetch, requests } = bindingApi(binding, state);
 
     const out = await pl(['binding', 'get', 'alpha'], { fetch });
 
     expect(out.code).toBe(0);
-    expect(requests.at(-1)!.path).toBe(`/api/pipelines/${ID}/binding`);
+    expect(
+      requests
+        .map((r) => r.path)
+        .filter((p) => p.includes('/binding'))
+        .sort(),
+    ).toEqual([`/api/pipelines/${ID}/binding`, `/api/pipelines/${ID}/binding/status`]);
     expect(out.stdout).toBe(lines.map((l) => `${l}\n`).join(''));
+  });
+
+  test('--json gives the binding and its status', async () => {
+    const { fetch } = bindingApi(bound, boundState);
+
+    const out = await pl(['binding', 'get', 'alpha', '--json'], { fetch });
+
+    expect(out.code).toBe(0);
+    expect(JSON.parse(out.stdout)).toEqual({ binding: bound, status: boundState });
   });
 });
 
 describe('binding status', () => {
   const status: PipelineBindingStatus = {
-    pipelineId: ID,
-    repo: 'OliverVea/app',
     branch: 'main',
-    path: '.pipelines',
     lastPushSha: SHA,
     lastReconciledSha: SHA,
     head: { sha: SHA, message: 'Fix the thing', committedAt: null },
@@ -130,9 +154,7 @@ describe('binding status', () => {
     reconciledVersion: 8,
     activation: {
       type: 'active',
-      versionId: '33333333-3333-3333-3333-333333333333',
       versionNumber: 7,
-      since: '2026-10-28T10:00:00Z',
     },
     pending: null,
   };
@@ -142,8 +164,7 @@ describe('binding status', () => {
       'an applied commit',
       status,
       [
-        `Pipeline:    ${ID}`,
-        'Repo:        OliverVea/app@main (.pipelines)',
+        'Branch:      main',
         'Reconcile:   Success (last sync 2026-10-28 11:59:30Z)',
         `  commit:    ${SHA}`,
         '  version:   v8',
@@ -167,15 +188,13 @@ describe('binding status', () => {
         warnings: ['[W] unused'],
         pending: {
           version: 9,
-          since: '2026-10-28T11:00:00Z',
           held: false,
           reasons: ["secret 'X' is not set"],
           changedDefaults: [],
         },
       },
       [
-        `Pipeline:    ${ID}`,
-        'Repo:        OliverVea/app@main (.pipelines)',
+        'Branch:      main',
         'Reconcile:   Error',
         `  commit:    ${SHA} (in progress)`,
         '  version:   (none)',

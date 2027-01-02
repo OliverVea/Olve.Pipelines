@@ -32,11 +32,6 @@ export function printOutcome(out: Output, label: string, start: RunStart): void 
     out.line(
       `started run #${start.run.number} on v${start.run.versionNumber} (${start.run.versionStamp})`,
     );
-  } else if (start.outcome === 'deduplicated') {
-    out.line(formatAddress(label, start.run.number));
-    out.line(
-      `deduplicated: run #${start.run.number} already has this input (${start.run.status})`,
-    );
   } else if (start.outcome === 'queued') {
     out.line(
       'queued: the pipeline is switching versions; the run starts when the switch completes',

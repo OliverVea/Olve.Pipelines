@@ -20,10 +20,10 @@ describe('watch', () => {
       if (onPath(req, '/api/pipelines')) return { body: slice([alpha]) };
       return {
         stream: [
-          sse('hello', { lastEventId: '1-0' }),
+          sse('hello', {}),
           sse('ping', {}),
           sse('run', { pipelineId: ID, run: 15, status: 'Running' }),
-          sse('resync', { reason: 'missed-events' }),
+          sse('resync', {}),
         ],
         ends: true,
       };

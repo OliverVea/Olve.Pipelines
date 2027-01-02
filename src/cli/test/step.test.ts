@@ -120,7 +120,7 @@ describe('step', () => {
         ? { body: slice([alpha]) }
         : req.method === 'GET'
           ? { body: { status } }
-          : { body: attempt(2, 'scheduled', { submissionAttempts: 0 }) },
+          : { body: attempt(2, 'scheduled') },
     );
     const result = await pl(['step', 'rerun', 'alpha#15/build'], { fetch });
     expect(result.code).toBe(0);
@@ -143,7 +143,7 @@ describe('step', () => {
         ? { body: slice([alpha]) }
         : {
             body: {
-              ...attempt(3, 'scheduled', { submissionAttempts: 0 }),
+              ...attempt(3, 'scheduled'),
               stepName: 'build[os=linux,arch=x64]',
             },
           },

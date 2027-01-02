@@ -49,9 +49,7 @@ describe('pipeline list', () => {
             },
             activation: {
               type: 'active',
-              versionId: ID,
               versionNumber: 7,
-              since: '2026-10-28T09:00:00Z',
             },
           }),
         }),
@@ -96,12 +94,9 @@ describe('pipeline get and switch', () => {
         ? {
             body: {
               type: 'draining',
-              fromVersionId: ID,
               fromVersionNumber: 6,
-              toVersionId: ID,
               toVersionNumber: 7,
               cancelRunning: true,
-              since: null,
             },
           }
         : { body: slice([alpha()]) },
@@ -198,8 +193,6 @@ describe('pipeline reliability', () => {
     flakyFailures: 2,
     reproducedFailures: 1,
     unverifiedFailures: 1,
-    flakyRate: 0.05,
-    flakyRuns: [70, 64],
     ...overrides,
   });
   const report = (overrides: Record<string, unknown> = {}) => ({
@@ -270,7 +263,7 @@ describe('pipeline reliability', () => {
   test('--json emits the report; --runs must be a number', async () => {
     const { fetch } = fake(report());
     const json = await pl(['pipeline', 'reliability', 'alpha', '--json'], { fetch });
-    expect(JSON.parse(json.stdout).steps[0].flakyRuns).toEqual([70, 64]);
+    expect(JSON.parse(json.stdout).steps[0].flakyFailures).toBe(2);
 
     const bad = await pl(['pipeline', 'reliability', 'alpha', '--runs', 'many'], {
       fetch,

@@ -35,23 +35,25 @@ export function printBinding(out: Output, b: PipelineBinding): void {
   out.line(`Repo:        ${b.repo}@${b.branch} (${b.path})`);
   out.line(`Credentials: ${b.credentialsSecret ?? '(none)'}`);
   if (!b.polls) out.line('Polling:     off (syncs only on reconcile or its webhook)');
-  out.line(`Last push:   ${b.lastPushSha ?? '(none)'}`);
-  if (b.head) out.line(`Newest:      ${newest(b.head)}`);
-  out.line(`Reconciled:  ${b.lastReconciledSha ?? '(none)'}`);
-  out.line(`Reconcile:   ${reconcileText(b.status.result, b.status.lastSyncTime)}`);
+}
+
+function printBindingState(out: Output, s: PipelineBindingStatus): void {
+  out.line(`Last push:   ${s.lastPushSha ?? '(none)'}`);
+  if (s.head) out.line(`Newest:      ${newest(s.head)}`);
+  out.line(`Reconciled:  ${s.lastReconciledSha ?? '(none)'}`);
+  out.line(`Reconcile:   ${reconcileText(s.result, s.lastSyncTime)}`);
   out.line(
-    `  commit:    ${b.status.sha ?? '(none)'}${b.status.inProgress ? ' (in progress)' : ''}`,
+    `  commit:    ${s.reconcileSha ?? '(none)'}${s.reconcileInProgress ? ' (in progress)' : ''}`,
   );
   out.line(
-    `  version:   ${b.status.versionNumber != null ? `v${b.status.versionNumber}` : '(none)'}`,
+    `  version:   ${s.reconciledVersion != null ? `v${s.reconciledVersion}` : '(none)'}`,
   );
-  for (const problem of b.status.problems) out.line(`  problem: ${problem}`);
-  for (const warning of b.status.warnings ?? []) out.line(`  warning: ${warning}`);
+  for (const problem of s.problems) out.line(`  problem: ${problem}`);
+  for (const warning of s.warnings) out.line(`  warning: ${warning}`);
 }
 
 export function printStatus(out: Output, s: PipelineBindingStatus): void {
-  out.line(`Pipeline:    ${s.pipelineId}`);
-  out.line(`Repo:        ${s.repo}@${s.branch} (${s.path})`);
+  out.line(`Branch:      ${s.branch}`);
   out.line(`Reconcile:   ${reconcileText(s.result, s.lastSyncTime)}`);
   out.line(
     `  commit:    ${s.reconcileSha ?? '(none)'}${s.reconcileInProgress ? ' (in progress)' : ''}`,
@@ -119,10 +121,14 @@ export const bindingCommands: Command[] = [
     args: '<pipeline>',
     async run(ctx) {
       const { id } = await resolvePipeline(ctx.api, ctx.args.operand(0)!);
-      const binding = await call(
-        bindingsGet({ client: ctx.api, path: { pipelineId: id } }),
-      );
-      ctx.out.emit(binding, () => printBinding(ctx.out, binding));
+      const [binding, status] = await Promise.all([
+        call(bindingsGet({ client: ctx.api, path: { pipelineId: id } })),
+        call(bindingsStatus({ client: ctx.api, path: { pipelineId: id } })),
+      ]);
+      ctx.out.emit({ binding, status }, () => {
+        printBinding(ctx.out, binding);
+        printBindingState(ctx.out, status);
+      });
     },
   },
   {

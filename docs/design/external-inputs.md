@@ -1,12 +1,11 @@
 # External inputs: steps that wait for the outside world
 
-Status: person, callback and poll inputs and the preflight are built. Not built: per-input timeouts, `--reuse-input` on reruns, mappings in titles, callback HMAC secrets, poll headers. Callback URLs are `{Webhooks:PublicBaseUrl}/api/hooks/inputs/{run}/{step}/{input}/{mac}` (HMAC under an instance key kept in storage), not minted tokens; beta-test waits for the test fixture's callback step (which asks for its callback in its preflight) and poll step, answered by a signal-test service deployed next to beta.
+Status: callback and poll inputs and the preflight are built. Not built: per-input timeouts, `--reuse-input` on reruns, mappings in titles, callback HMAC secrets, poll headers. Callback URLs are `{Webhooks:PublicBaseUrl}/api/hooks/inputs/{run}/{step}/{input}/{mac}` (HMAC under an instance key kept in storage), not minted tokens; beta-test waits for the test fixture's callback step (which asks for its callback in its preflight) and poll step, answered by a signal-test service deployed next to beta.
 
 ## 1. Why
 
-Some steps can only run once something outside the pipeline has answered: a review tool accepts screenshots, a smoke check elsewhere reports back, a person
-supplies a value only they know. Today the only way to hold a run is to block a step, which is an
-operator hold, not an answer, and carries no value.
+Some steps can only run once something outside the pipeline has answered: a review tool accepts screenshots, or a smoke check elsewhere reports back.
+Blocking a step holds a run, but that is an operator hold, not an answer, and carries no value.
 
 Olve.Pipelines owns the waiting, not the domain. It doesn't know what a screenshot baseline is: a
 visual-regression tool does. The pipeline submits work to such a tool in one step and waits for the
@@ -36,7 +35,7 @@ export const review = step({
     verdict: external(Verdict, {
       title: "Screenshots accepted?",
       description: "The visual-regression tool compares them with its baselines.",
-      from: [person()],
+      from: [callback()],
     }),
   },
 });
@@ -64,7 +63,6 @@ An external input lists one or more sources; the first value that arrives wins.
 
 | Source | Answered by | Use |
 |---|---|---|
-| `person()` | A signed-in user (allow-list) in the UI or `pl input <addr> --field …` | Choices and forms only a person can give; testing |
 | `callback({ secret? })` | Another system: `POST /api/inputs/{token}` with the value as JSON. The token is a one-time URL handed to earlier steps (see below); `secret` adds an HMAC check like webhook triggers | Review tools (visual regression), CI elsewhere, chat bots |
 | `poll({ url, valuePath, headers?, intervalSeconds })` | The service polls a URL until the value at `valuePath` validates against the model | External checks that expose a status endpoint |
 
@@ -201,12 +199,8 @@ baseline" are the tool's rules.
 
 Each step ships on its own.
 
-1. **The primitive.** Waiting status, external inputs from `person()`, the API, `pl input`, UI form,
+1. **The primitive.** Waiting status, external inputs, the API, `pl input`, UI form,
    events. (Built 2026-10-26.)
 2. **`callback()`** with one-time URLs and `ctx.inputUrl`.
-3. **`poll()`**, reusing the poll-trigger machinery.
+3. **`poll()`**.
 
-## 8. Open questions
-
-- Should a person's answer be restricted to certain users per input (`person({ users })`), or is the
-  instance allow-list enough for now?

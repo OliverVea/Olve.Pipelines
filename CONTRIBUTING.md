@@ -29,15 +29,14 @@ src/
 │   │   ├── Health/                 /api/health, /api/ready
 │   │   ├── Jobs/                   JobRunner, K8s executor, obsoletion, job (attempt) endpoints
 │   │   ├── Kubernetes/             K8s client, pipeline Secrets, in-cluster credentials
-│   │   │   └── Harness/            step / build / map-trigger / failure-handler Job specs, result collection
+│   │   │   └── Harness/            step / build / map-trigger Job specs, result collection
 │   │   ├── Pipelines/              Pipeline entity, summaries, health, storage layout
-│   │   │   ├── Failures/           onFailure dispatch, FailureContext
 │   │   │   ├── Manifests/          manifest parser, validator (reconcile checks), entity versioning, JSON Schema
 │   │   │   ├── Retention/          run/binary/leftover sweeps
 │   │   │   ├── Runs/               Run, Attempt, run/attempt services, run endpoints, views
 │   │   │   ├── Scheduling/         StageScheduler, run start (de-dup), continue/rerun, cancel, blocked steps, switch
 │   │   │   ├── Sync/               bindings, deploy poll, reconcile, binding webhooks, config source
-│   │   │   ├── Triggers/           push / poll / manual triggers, map-trigger, input validation
+│   │   │   ├── Triggers/           push / webhook / manual triggers, map-trigger, input validation
 │   │   │   └── Versions/           PipelineVersion, activation (Active / Draining), version endpoints
 │   │   └── Shared/                 AttachmentStore, startup runner, persistence, S3 presigning
 │   ├── Olve.Pipelines.UnitTests/   Unit tests (TUnit + Rocks)

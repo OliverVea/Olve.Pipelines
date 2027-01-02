@@ -39,8 +39,7 @@ automatically (a new attempt in a fresh pod) until it has failed 1 + n times in 
   an older run keeps moving through the later stages (deploy-beta, then prod) while newer ones build
   behind it; runs only meet at a step, under the two rules above. A run past a step is never
   stopped by a newer one.
-- **De-duplication (automatic triggers only).** The key is the mapped input. A push and a poll for
-  the same commit make one run. An automatic trigger is dropped when a running run on the same
+- **De-duplication (automatic triggers only).** The key is the mapped input. An automatic trigger is dropped when a running run on the same
   version has the same input, or when the most recent automatic run has the same input, wasn't
   cancelled and started less than **1 hour** ago. (Comparing with the latest run only means
   A → B → A deploys A again.)
@@ -159,8 +158,8 @@ pl pipeline disable-history "Olve.AiRpg"
 - **The reason is required.** `--until` (a date, a timestamp, or `90m`, `12h`, `30d`, `2w` from now)
   enables the pipeline by itself at that time, also across restarts; without it, the pipeline stays
   disabled until someone enables it. Disabling a disabled pipeline replaces its reason and `--until`.
-- **Triggers are skipped, not queued.** Pushes, poll and webhook triggers are recorded as skipped
-  (the push's commit, the polled value) and never replayed: enabling doesn't run what arrived
+- **Triggers are skipped, not queued.** Pushes and webhook deliveries are recorded as skipped
+  (the push's commit) and never replayed: enabling doesn't run what arrived
   meanwhile. `pl pipeline enable --push` starts a run for the bound branch's head, as a push would.
   A webhook delivery is still accepted (2xx), so its sender doesn't retry it.
 - **Explicit starts are refused** with the reason (409): `pl trigger`, `pl run rerun`,
@@ -193,7 +192,7 @@ attempts, logs, files, reruns and addresses use that name, and its label is the 
   going keeps it going, and it succeeds when every cell succeeded or was skipped. Its reason names
   the failure: `windows · x64 failed: <reason>`, or `2 cells failed. windows · x64 failed: <reason>`.
   `pl run get` lists the cells under their step, with the cells finished (`3/5 cells`).
-- **Failure.** With `keepRunning()` (the default) every cell runs to the end. With
+- **Failure.** By default every cell runs to the end. With
   `cascadeFailure()`, once a cell's last allowed attempt failed (its `retries` used up), the step's
   other scheduled and running cells are cancelled with the reason `cancelled: <label> failed`. A
   failure that will still be retried cascades nothing.
@@ -417,7 +416,6 @@ runs/<pipelineId>/<run>/run.json                    the run, its attempts and th
 runs/<pipelineId>/<run>/<step>/<attempt>/output.json
 runs/<pipelineId>/<run>/<step>/<attempt>/files/…    a directory ref dir/ is stored as dir.tar
 runs/<pipelineId>/<run>/<step>/<attempt>/log
-runs/<pipelineId>/<run>/_failure/<handler>/<id>/    failure-handler input + log
 ```
 
 A file reference carries its full address (`{ run, step, attempt, path, sha256 }`), so continues and
@@ -430,7 +428,7 @@ ref downloads as a tar). It is the one read outside the OpenAPI document, which 
 A run is deleted only when it is **both** older than the instance's `Retention:MinRunAgeDays`
 (default 183 days) **and** not among its pipeline's `Retention:KeepLatestRuns` newest runs (default
 20); a running run never is. An instance's operator may set other values (see
-[Running an Instance](self-hosting.md#server-configuration)). Its outputs, files, logs and failure-handler objects go with
+[Running an Instance](self-hosting.md#server-configuration)). Its outputs, files and logs go with
 it. A compiled binary is kept while the active/draining version or any retained run uses it, and
 deleted 7 days after that. Leftovers (objects of deleted runs, stale result archives, URL Secrets,
 leaked step Jobs) are swept too. Step and build Jobs are deleted a day after they finish (their logs and outputs are in storage).

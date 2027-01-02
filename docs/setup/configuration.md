@@ -153,7 +153,7 @@ When reconcile produces a new version, it is checked against the current config 
   Saving config or setting the secret re-checks, and the version activates on its own once
   satisfied.
 
-- While a version is pending, automatic triggers (push, poll, webhook) are held, like any unapplied
+- While a version is pending, automatic triggers (push, webhook) are held, like any unapplied
   config commit: the push that produced the version starts its run once the version activates.
   Manual triggers start on the active version.
 - `pl pipeline switch` goes through the same check and is refused with the reasons when the target

@@ -151,8 +151,6 @@ Not planned; picked up only when a need shows.
 
 - Switching back to a version whose binary retention removed fails at launch (only a version no
   retained run used, after the build grace).
-- A failure handler whose dispatch is lost to a crash between the run failing and its Job being
-  created is not retried (handlers are best-effort).
 - Step reliability: the failure kind is counted but not shown on an attempt; matching executions
   across runs needs upstream files to be byte-identical, so non-deterministic artifacts (tarballs
   with mtimes) leave later steps unmatched between runs.

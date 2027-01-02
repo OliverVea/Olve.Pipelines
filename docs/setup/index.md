@@ -29,7 +29,7 @@ source ──> build ∥ test ──> when(deployTo = beta): deploy-beta
 | **Step** | A contract: name, image, inputs, output model, secrets. No behaviour. |
 | **Handler** | The implementation of one step: `implement(step, fn)`. The result is staged like any step. |
 | **Library step** | An SDK step with a built-in handler and typed config (`steps.gitHubSource`, `steps.imageBuild`, …). |
-| **Pipeline** | Input model, triggers, stages, `when` blocks, failure handlers. |
+| **Pipeline** | Input model, triggers, stages, `when` blocks. |
 | **Version** | An immutable snapshot of the pipeline, added whenever the definition changes. One version is active at a time. |
 | **Run** | One execution of one version: its input plus every step's output. Numbered per pipeline (`my-app#12`). |
 | **Attempt** | One execution of one step within a run (one K8s Job). Reruns add attempts. |
@@ -50,7 +50,7 @@ continuing, blocking a step, switching versions, setting secret values — go th
 
 1. **[Getting Started](getting-started.md)** — put a repo under CD, end to end.
 2. **[Pipeline Reference](pipeline-reference.md)** — models, steps, library steps, handlers,
-   stages, mappers, `when`, triggers, `onFailure`, and the checks that reject a pipeline.
+   stages, mappers, `when`, triggers and the checks that reject a pipeline.
 3. **[Local Development](local-development.md)** — `pl dev describe | validate | run | pipeline`:
    run steps from source before you push.
 4. **[Binding, Reconcile & Versions](binding-and-reconcile.md)** — the binding, how changes are noticed
@@ -138,5 +138,5 @@ than Olve.Pipelines: **[Getting Started](getting-started.md)**.
   `deployTo: "prod"`: the same select for prod (without `none`) → custom `promote` ∥ `publish-chart`.
 - [`.pipelines-test/`](https://github.com/OliverVea/Olve.Pipelines/tree/main/.pipelines-test) — the
   v2 fixture: file refs between steps, a parallel stage, `when` and `select` blocks, steps waiting
-  for a callback and a poll input, and a failure handler. The deployer's `beta-test` reconciles and
+  for a callback and a poll input. The deployer's `beta-test` reconciles and
   runs it on beta at every commit.

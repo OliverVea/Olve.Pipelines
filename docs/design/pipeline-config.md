@@ -291,7 +291,7 @@ What steps 1–4 built, where it differs from or adds to the sections above. Use
 (describe rejects input keys starting with `$`). The service adds it at launch, from the run's
 effective config filtered to the step's entries, and only for steps that declare config, so
 binaries built before config existed never see the key. `Attempt.Input` and its hash stay
-config-free. Failure handlers that declare config get it the same way.
+config-free.
 
 **Validation.** The service validates with its own `JsonSchemaValidator`, extended with `oneOf`
 (exactly one branch matches). For a discriminated union, errors come from the branch whose literal
@@ -526,7 +526,7 @@ nest in each other.
 **The effective pipeline.** For each (version, config snapshot) the server resolves every select from
 the effective config: `RunPlanCache.ForRun(run)` (keyed on the version and the run's pinned snapshot,
 both immutable). Every run-scoped path uses it: scheduling, launches, continue/rerun, input changes,
-failure handlers, the run view. A plan built without config (`RunPlanCache.Get`) leaves selects out
+the run view. A plan built without config (`RunPlanCache.Get`) leaves selects out
 entirely, so a forgotten caller can't schedule both variants. The pipeline overview and secret usage
 show the effective pipeline of the current config; `GET …/versions/{n}/effective` and
 `pl pipeline manifest --effective` return it. Unselected branches are not "excluded" steps of a run:

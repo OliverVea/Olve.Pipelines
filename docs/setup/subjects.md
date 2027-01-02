@@ -11,7 +11,7 @@ relative path under `/docs/`, so `GET /docs/<target>` returns that page's raw Ma
 |---|---|
 | [index.md](index.md) | Overview, concepts, GitOps model, minimal example, real pipelines to copy |
 | [getting-started.md](getting-started.md) | Put a repo under CD: `.pipelines/`, local check, bind, secrets, first run |
-| [pipeline-reference.md](pipeline-reference.md) | Models, secrets, steps, library steps, reusable steps, handlers, stages, mappers, `when`, triggers, `onFailure`, checks, versioning |
+| [pipeline-reference.md](pipeline-reference.md) | Models, secrets, steps, library steps, reusable steps, handlers, stages, mappers, `when`, triggers, checks, versioning |
 | [local-development.md](local-development.md) | `pl dev describe \| validate \| run \| pipeline`, `--docker`, the local pool, `testHandler` |
 | [binding-and-reconcile.md](binding-and-reconcile.md) | Binding, how changes are noticed, the reconcile cycle, versions, switch/rollback, status |
 | [configuration.md](configuration.md) | Typed config entries, the YAML document and snapshots, secretRefs, pending versions, runs pinning config, defaults, `pl config` |
@@ -50,7 +50,6 @@ relative path under `/docs/`, so `GET /docs/<target>` returns that page's raw Ma
 | `--docker` (run a step in its image) | [local-development.md#3-run-one-step-in-its-real-image](local-development.md#3-run-one-step-in-its-real-image) |
 | Draining | [binding-and-reconcile.md#switch-and-rollback](binding-and-reconcile.md#switch-and-rollback) |
 | Exit codes (harness) | [troubleshooting.md#a-step-failed](troubleshooting.md#a-step-failed) |
-| Failure handlers (`onFailure`, `FailureContext`) | [pipeline-reference.md#failure-handlers](pipeline-reference.md#failure-handlers) |
 | File references (`fileRef`) | [pipeline-reference.md#models](pipeline-reference.md#models) |
 | Files, outputs, logs of a step | [runs-and-operations.md#operating-runs](runs-and-operations.md#operating-runs) |
 | Flaky steps, failure rates (`pl pipeline reliability`) | [runs-and-operations.md#step-reliability](runs-and-operations.md#step-reliability) |
@@ -72,7 +71,6 @@ relative path under `/docs/`, so `GET /docs/<target>` returns that page's raw Ma
 | Models (nominal, strict outputs, input/output views) | [pipeline-reference.md#models](pipeline-reference.md#models) |
 | `optional(Model)`, skip propagation | [pipeline-reference.md#when-blocks](pipeline-reference.md#when-blocks) |
 | `pl` v2 CLI (build from the branch) | [getting-started.md#prerequisites](getting-started.md#prerequisites) |
-| Poll trigger (`onPoll`, `$SECRET:` headers) | [pipeline-reference.md#triggers](pipeline-reference.md#triggers) |
 | Private repo (token key) | [getting-started.md#step-3--create-a-pipeline-bound-to-your-repo](getting-started.md#step-3--create-a-pipeline-bound-to-your-repo) |
 | Push trigger (`onPush`, event fields) | [pipeline-reference.md#triggers](pipeline-reference.md#triggers) |
 | Reconcile `Error` | [troubleshooting.md#the-reconcile-shows-error](troubleshooting.md#the-reconcile-shows-error) |

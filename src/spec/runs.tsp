@@ -56,7 +56,10 @@ model RunSummary {
   /** For a rollback run: where it cut the pipeline and the builds it reverts; null for any other run. */
   rollback?: RunRollback | null;
 
-  /** When a Running run was paused; null when it isn't paused. A paused run finishes its current stage but starts no later stage. */
+  /**
+   * When the run was paused; null when it isn't paused. A paused run finishes its current stage but starts no later stage.
+   * A run that fails, is cancelled or succeeds keeps its pause (a rerun resumes it still paused) until it is unpaused or superseded.
+   */
   pausedAt?: utcDateTime | null;
 }
 

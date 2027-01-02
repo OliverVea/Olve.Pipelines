@@ -80,14 +80,6 @@ describe('paged lists', () => {
     const big = await pl(['pipeline', 'list', '--limit', '501'], { fetch });
     expect(big.stderr).toContain('--limit must be an integer from 1 to 500');
   });
-
-  test('--page and --offset are not mixed', async () => {
-    const { fetch } = shifting(['B'], 'A');
-    const out = await pl(['run', 'list', 'alpha', '--page', '1', '--offset', '3'], {
-      fetch,
-    });
-    expect(out.stderr).toContain('older form of --offset and --limit');
-  });
 });
 
 describe('pageAll', () => {

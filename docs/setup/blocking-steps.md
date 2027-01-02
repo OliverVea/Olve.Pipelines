@@ -64,7 +64,7 @@ pl step unblock my-app/deploy-beta     # the newest held run deploys
 | Method | Path | |
 |---|---|---|
 | GET | `/api/pipelines/{pipelineId}/blocked-steps` | blocked step names |
-| POST | `/api/pipelines/{pipelineId}/steps/{step}/block` | block (returns the blocked set) |
+| POST | `/api/pipelines/{pipelineId}/steps/{step}/block` | block; answers the step and that it is blocked |
 | POST | `/api/pipelines/{pipelineId}/steps/{step}/unblock` | unblock; held runs resume |
 
 The `blocked` event on `/api/events` carries the pipeline's full blocked list on every change.

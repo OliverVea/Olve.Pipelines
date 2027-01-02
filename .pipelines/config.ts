@@ -1,4 +1,5 @@
 import { config, deployTarget, secret, secretRef, z } from '@olivervea/pipelines';
+import { NPM_TAGS } from './npm';
 
 export const GITHUB_TOKEN = secret(
   'GITHUB_TOKEN',
@@ -8,9 +9,9 @@ export const SSH_PRIVATE_KEY = secret(
   'SSH_PRIVATE_KEY',
   'SSH key for ssh deploy targets: pulling the images and running helm on the host.',
 );
-export const NPM_TOKEN = secret(
-  'NPM_TOKEN',
-  'npm token that publishes @olivervea/pipelines and moves its dist-tags.',
+export const NPM_DISPATCH_TOKEN = secret(
+  'NPM_DISPATCH_TOKEN',
+  'Fine-grained GitHub token, this repo only, Actions write only: dispatches the npm-publish workflow, which publishes @olivervea/pipelines and moves its dist-tags.',
 );
 export const GHCR_TOKEN = secret(
   'GHCR_TOKEN',
@@ -205,10 +206,18 @@ export const PUBLISH = config(
       .prefault({}),
     npm: z
       .object({
-        enabled: z.boolean().default(false),
-        prereleaseTag: z.string().default('next'),
+        enabled: z
+          .boolean()
+          .default(false)
+          .describe(
+            'Publish the SDK and move its dist-tags through the npm-publish GitHub workflow (needs NPM_DISPATCH_TOKEN and the workflow as npm trusted publisher).',
+          ),
+        prereleaseTag: z
+          .enum(NPM_TAGS)
+          .default('next')
+          .describe('The dist-tag publish-sdk publishes under.'),
         releaseTag: z
-          .union([z.string(), z.array(z.string())])
+          .union([z.enum(NPM_TAGS), z.array(z.enum(NPM_TAGS))])
           .default('latest')
           .describe('The dist-tag (or tags) promote moves to the released SDK version.'),
       })

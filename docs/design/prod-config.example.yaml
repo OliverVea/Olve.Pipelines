@@ -1,7 +1,7 @@
 # Config document for "Olve.Pipelines v2" on the prod instance (pipelines-private.ovea.pro):
 #
 #   pl config set "Olve.Pipelines v2" -f docs/design/prod-config.example.yaml
-#   (secrets: GHCR_TOKEN copies released images to ghcr.io, NPM_TOKEN publishes the SDK;
+#   (secrets: GHCR_TOKEN copies released images to ghcr.io, NPM_DISPATCH_TOKEN runs the npm-publish workflow;
 #   registry.ovea.pro takes anonymous pushes)
 #
 # It reproduces what the pipeline deployed before it read config: the same hosts, namespaces,
@@ -72,7 +72,7 @@ publish:
       - repository: ghcr.io/olivervea/olve-pipelines-harness-base
         auth: { username: OliverVea, password: { secret: GHCR_TOKEN } }
   npm:
-    enabled: true                   # needs NPM_TOKEN
+    enabled: true                   # needs NPM_DISPATCH_TOKEN and the npm-publish workflow as trusted publisher
     prereleaseTag: next
     releaseTag: [beta, latest]      # the SDK is a 2.0 beta: promote moves `beta`, and `latest` so a plain install gets it too
   cli:

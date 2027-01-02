@@ -20,7 +20,10 @@ import {
 } from '../../src/index.ts';
 import { COMPOSE_DEPLOY_IMAGE } from '../../src/library/compose-deploy.ts';
 import { HELM_IMAGE } from '../../src/library/helm-deploy.ts';
-import { HELM_DEPLOY_IMAGE } from '../../src/library/helm-deploy-ssh.ts';
+import {
+  HELM_DEPLOY_IMAGE,
+  helmClearPendingUpgradeCommand,
+} from '../../src/library/helm-deploy-ssh.ts';
 import { pipelineData } from '../../src/builder/pipeline.ts';
 import { findStep } from '../../src/harness/main.ts';
 import { configRefPath, isConfigRef } from '../../src/core/config.ts';
@@ -641,7 +644,8 @@ describe('target deploys and select', () => {
         .filter((c): c is string[] => Array.isArray(c) && c[0] === 'ssh')
         .map((c) => c.at(-1)!);
       expect(remote.slice(-2)).toEqual([
-        'cd /tmp/app-helm-apps && helm upgrade --install app . -n apps --set image.repository=registry:5000/app ' +
+        `${helmClearPendingUpgradeCommand('app', 'apps')} && ` +
+          'cd /tmp/app-helm-apps && helm upgrade --install app . -n apps --set image.repository=registry:5000/app ' +
           `--set image.tag=2026.10.24.7 --set image.pullPolicy=IfNotPresent --set-string image.digest=${server.digest} ` +
           '&& cd / && rm -rf /tmp/app-helm-apps',
         `kubectl -n apps rollout status deploy/app --timeout=${timeout}s`,

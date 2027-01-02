@@ -5,6 +5,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  rmSync,
   readFileSync,
   statSync,
   writeFileSync,
@@ -33,6 +34,7 @@ import {
   chartDependencies,
   HELM_DEPLOY_IMAGE,
   helmPullCommand,
+  helmClearPendingUpgradeCommand,
 } from '../../src/library/helm-deploy-ssh.ts';
 import {
   BUILD_RECIPE,
@@ -1565,7 +1567,8 @@ describe('steps.helmDeployOverSsh', () => {
       ssh(`rm -rf ${remote}`),
       ['scp', ...o.split(' '), '-r', join(f.tree, 'helm'), `oliver@bulwark-m2:${remote}`],
       ssh(
-        `cd ${remote} && helm upgrade --install olve-pipelines-v2 . -n apps-beta -f values-beta.yaml -f values-v2-beta.yaml ` +
+        `${helmClearPendingUpgradeCommand('olve-pipelines-v2', 'apps-beta')} && ` +
+          `cd ${remote} && helm upgrade --install olve-pipelines-v2 . -n apps-beta -f values-beta.yaml -f values-v2-beta.yaml ` +
           `--set slo.enabled=false --set image.repository=docker.io/library/olve-pipelines-v2 --set image.tag=2026.10.21.412 ` +
           `--set image.pullPolicy=Never && cd / && rm -rf ${remote}`,
       ),
@@ -2607,5 +2610,45 @@ describe('steps.imageBuild: build args', () => {
     expect(tagOf({ A: '1' })).not.toBe(tagOf());
     expect(tagOf({ A: '1' })).not.toBe(tagOf({ A: '2' }));
     expect(tagOf({ A: '1', B: '2' })).toBe(tagOf({ B: '2', A: '1' }));
+  });
+});
+
+// Rollback case 11: an upgrade killed halfway leaves the release pending-upgrade, and helm refuses the next upgrade.
+describe('helmClearPendingUpgradeCommand', () => {
+  test('quotes the release and namespace', () => {
+    expect(helmClearPendingUpgradeCommand('app', 'apps beta')).toBe(
+      `if helm history app -n 'apps beta' --max 1 -o json 2>/dev/null | grep -q '"status":"pending-upgrade"'; then ` +
+        `echo 'release app is stuck in pending-upgrade: rolling it back to its last deployed revision' >&2; ` +
+        `helm rollback app -n 'apps beta'; fi`,
+    );
+  });
+
+  test.skipIf(process.platform === 'win32').each([
+    ['pending-upgrade', ['history app -n apps --max 1 -o json', 'rollback app -n apps']],
+    ['deployed', ['history app -n apps --max 1 -o json']],
+    ['failed', ['history app -n apps --max 1 -o json']],
+    ['', ['history app -n apps --max 1 -o json']],
+  ])('a release in state %p: helm is called with %p', (status, expected) => {
+    const dir = mkdtempSync(join(tmpdir(), 'olve-helm-'));
+    try {
+      const log = join(dir, 'log');
+      // A stand-in helm: logs its arguments; `history` prints the last revision (none when the release is new).
+      writeFileSync(
+        join(dir, 'helm'),
+        `#!/bin/sh\necho "$*" >> ${log}\n` +
+          `if [ "$1" = history ]; then ${status ? `echo '[{"revision":4,"status":"${status}","chart":"app-1.0.0"}]'` : 'echo "Error: release: not found" >&2; exit 1'}; fi\n`,
+        { mode: 0o755 },
+      );
+      const r = Bun.spawnSync(
+        ['sh', '-c', helmClearPendingUpgradeCommand('app', 'apps')],
+        {
+          env: { PATH: `${dir}:/usr/bin:/bin` },
+        },
+      );
+      expect(r.exitCode).toBe(0);
+      expect(readFileSync(log, 'utf8').trim().split('\n')).toEqual(expected);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

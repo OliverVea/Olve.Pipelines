@@ -183,7 +183,24 @@ export function helmFlags(o: HelmFlagOptions): string[] {
   return flags;
 }
 
-/** Remote `helm upgrade --install`, run from inside the copied chart directory. */
+/**
+ * Shell that clears a release stuck in `pending-upgrade` (an upgrade killed halfway, say by a cancelled step, leaves
+ * it so, and helm refuses the next upgrade): it rolls the release back to its previous, deployed revision. It does
+ * nothing for any other state. Works with helm 3 and 4 (`helm history -o json`, no jq needed).
+ */
+export function helmClearPendingUpgradeCommand(
+  release: string,
+  namespace: string,
+): string {
+  const rn = `${shq(release)} -n ${shq(namespace)}`;
+  return (
+    `if helm history ${rn} --max 1 -o json 2>/dev/null | grep -q '"status":"pending-upgrade"'; then ` +
+    `echo ${shq(`release ${release} is stuck in pending-upgrade: rolling it back to its last deployed revision`)} >&2; ` +
+    `helm rollback ${rn}; fi`
+  );
+}
+
+/** Remote `helm upgrade --install` (a release stuck in pending-upgrade cleared first), run from inside the copied chart directory. */
 export function helmUpgradeCommand(
   o: HelmFlagOptions & {
     remoteChart: string;
@@ -197,6 +214,7 @@ export function helmUpgradeCommand(
     ? [o.wait.atomic ? '--atomic' : '--wait', `--timeout=${o.wait.timeoutSeconds}s`]
     : [];
   return [
+    helmClearPendingUpgradeCommand(o.release, o.namespace),
     `cd ${shq(o.remoteChart)}`,
     ['helm', 'upgrade', '--install', o.release, '.', '-n', o.namespace, ...flags, ...wait]
       .map(shq)

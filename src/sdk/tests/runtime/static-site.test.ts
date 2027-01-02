@@ -31,6 +31,7 @@ import { recordConfigRefs } from '../../src/core/config-refs.ts';
 import { describePipeline } from '../../src/describe/describe.ts';
 import { Manifest } from '../../src/describe/manifest-schema.ts';
 import { SERVICE_ACCOUNT_TOKEN } from '../../src/library/helm-deploy.ts';
+import { helmClearPendingUpgradeCommand } from '../../src/library/helm-deploy-ssh.ts';
 import { KANIKO_IMAGE } from '../../src/library/image-build.ts';
 import {
   CADDY_IMAGE,
@@ -341,7 +342,8 @@ describe('steps.staticSite: deploys', () => {
       expect(remote(f.calls)).toEqual([
         `sudo nerdctl --address /run/k3s/containerd/containerd.sock --namespace k8s.io pull -q ${image.repository}@${DIGEST}`,
         `rm -rf ${chart}`,
-        `cd ${chart} && helm upgrade --install web . -n apps${valuesFlag ?? ''} ` +
+        `${helmClearPendingUpgradeCommand('web', 'apps')} && ` +
+          `cd ${chart} && helm upgrade --install web . -n apps${valuesFlag ?? ''} ` +
           `--set image.repository=${image.repository} --set image.tag=${image.tag} --set image.pullPolicy=IfNotPresent ` +
           `--set-string image.digest=${DIGEST} && cd / && rm -rf ${chart}`,
         'kubectl -n apps rollout status deploy/web --timeout=120s',
@@ -387,6 +389,7 @@ describe('steps.staticSite: deploys', () => {
     const r = await run(calls);
     expect(r).toMatchObject({ status: 'succeeded', output: { release: 'web' } });
     expect(calls.map((c) => c.argv)).toEqual([
+      ['sh', '-c', helmClearPendingUpgradeCommand('web', 'apps')],
       [
         'helm',
         'upgrade',
